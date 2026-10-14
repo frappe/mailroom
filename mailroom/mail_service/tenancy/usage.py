@@ -7,8 +7,8 @@ costs one round trip per ``maxObjectsInGet`` objects instead of one per row.
 import frappe
 from frappe.utils import cint
 
-from suite_cloud.cloud_mail.stalwart.errors import StalwartError
-from suite_cloud.cloud_mail.tenancy import sync
+from suite_cloud.mail.stalwart.errors import StalwartError
+from suite_cloud.mail.tenancy import sync
 
 USAGE_PROPERTIES = ["id", "usedDiskQuota"]
 

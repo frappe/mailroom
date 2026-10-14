@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 
 import frappe
 
-from suite_cloud.cloud_mail.stalwart.client import is_write_only
-from suite_cloud.cloud_mail.stalwart.directory import dkim_management_payload
+from suite_cloud.mail.stalwart.client import is_write_only
+from suite_cloud.mail.stalwart.directory import dkim_management_payload
 from suite_cloud.utils import dkim_algorithms, get_config
 
 if TYPE_CHECKING:
@@ -356,10 +356,10 @@ def spam_settings_operations() -> list[dict]:
 
 
 def egress_operations(cluster: Document) -> list[dict]:
-    """Relay routes and routing rules for egress pools; filled in by suite_cloud.cloud_mail.cluster.egress."""
+    """Relay routes and routing rules for egress pools; filled in by suite_cloud.mail.cluster.egress."""
 
     try:
-        from suite_cloud.cloud_mail.cluster.egress import cluster_operations
+        from suite_cloud.mail.cluster.egress import cluster_operations
     except ImportError:
         return []
     return cluster_operations(cluster)

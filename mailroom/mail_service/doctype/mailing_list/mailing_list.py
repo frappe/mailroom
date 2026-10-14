@@ -7,9 +7,9 @@ from frappe.model.document import Document
 from frappe.query_builder.functions import Count
 from frappe.utils import cint, now
 
-from suite_cloud.cloud_mail.stalwart.directory import MailingList as StalwartMailingList
-from suite_cloud.cloud_mail.tenancy import sync
-from suite_cloud.cloud_mail.tenancy.addresses import (
+from suite_cloud.mail.stalwart.directory import MailingList as StalwartMailingList
+from suite_cloud.mail.tenancy import sync
+from suite_cloud.mail.tenancy.addresses import (
     assert_address_available,
     assert_addresses_deliverable,
     assert_domain_live,
@@ -42,7 +42,7 @@ class MailingList(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.cloud_mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
+        from suite_cloud.mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
 
         aliases: DF.Table[MailAddressAlias]
         cluster: DF.Link | None

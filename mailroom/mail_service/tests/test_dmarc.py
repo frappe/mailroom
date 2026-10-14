@@ -5,10 +5,10 @@ import frappe
 from frappe.utils import add_days
 
 from suite_cloud.api.mail import dmarc, domains
-from suite_cloud.cloud_mail import reports
-from suite_cloud.cloud_mail.doctype.dmarc_report import dmarc_report
-from suite_cloud.cloud_mail.tenancy import sync
-from suite_cloud.cloud_mail.tests.test_site_api import SiteApiTestCase
+from suite_cloud.mail import reports
+from suite_cloud.mail.doctype.dmarc_report import dmarc_report
+from suite_cloud.mail.tenancy import sync
+from suite_cloud.mail.tests.test_site_api import SiteApiTestCase
 
 
 def stalwart_report(
@@ -66,7 +66,7 @@ def record(source_ip: str, count: int, dkim: str = "pass", spf: str = "pass") ->
 # The fixtures cover 16-17 September 2026; the clock is frozen the day after, so the summary
 # windows and the retention cutoffs mean the same thing whenever the tests run.
 NOW = datetime(2026, 9, 18, 12, 0, 0)
-CLOCK = "suite_cloud.cloud_mail.reports.now_datetime"
+CLOCK = "suite_cloud.mail.reports.now_datetime"
 
 
 class TestDmarcReports(SiteApiTestCase):
@@ -335,7 +335,7 @@ class TestDmarcReports(SiteApiTestCase):
         self.fake._add("DmarcExternalReport", stalwart_report("acme.com"))
         self.fetch()
         frappe.db.set_value("DMARC Report", {"cluster": self.cluster.name}, "expires_at", add_days(NOW, -1))
-        with patch("suite_cloud.cloud_mail.reports.get_config", return_value=-30):
+        with patch("suite_cloud.mail.reports.get_config", return_value=-30):
             dmarc_report.prune_expired_reports()
         self.assertEqual(len(self.report_names()), 1)
         settings = frappe.get_doc("Suite Cloud Settings")

@@ -124,7 +124,7 @@
  ],
  "modified": "2026-10-07 15:40:00.000000",
  "modified_by": "Administrator",
- "module": "Cloud Mail",
+ "module": "Mail",
  "name": "Mail Group",
  "naming_rule": "By fieldname",
  "owner": "Administrator",

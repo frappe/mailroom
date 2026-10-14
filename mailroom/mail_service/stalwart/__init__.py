@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import frappe
 
-from suite_cloud.cloud_mail.stalwart.client import StalwartClient
-from suite_cloud.cloud_mail.stalwart.connection import ConnectionInfo, JMAPConnection, SessionStore
+from suite_cloud.mail.stalwart.client import StalwartClient
+from suite_cloud.mail.stalwart.connection import ConnectionInfo, JMAPConnection, SessionStore
 
 if TYPE_CHECKING:
     from frappe.model.document import Document

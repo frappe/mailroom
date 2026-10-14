@@ -14,9 +14,9 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from suite_cloud.cloud_mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.cloud_mail.cluster.reconcile import INFRA_ACCOUNTS
-from suite_cloud.cloud_mail.stalwart.directory import RECEIVE_PERMISSION
+from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from suite_cloud.mail.cluster.reconcile import INFRA_ACCOUNTS
+from suite_cloud.mail.stalwart.directory import RECEIVE_PERMISSION
 
 SAVEPOINT = "adopt_object"
 

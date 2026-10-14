@@ -6,20 +6,20 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from suite_cloud.cloud_mail.cluster import dns as cluster_dns
-from suite_cloud.cloud_mail.cluster import egress
-from suite_cloud.cloud_mail.cluster.zone import GROUPS, build_domain_records, group_summaries
-from suite_cloud.cloud_mail.doctype.dmarc_report.dmarc_report import DMARC_REPORTS
-from suite_cloud.cloud_mail.doctype.tls_report.tls_report import TLS_REPORTS
-from suite_cloud.cloud_mail.stalwart.directory import Domain
-from suite_cloud.cloud_mail.tenancy import ownership, sync
-from suite_cloud.cloud_mail.tenancy.addresses import (
+from suite_cloud.dns.resolver import verify_dns_record
+from suite_cloud.mail.cluster import dns as cluster_dns
+from suite_cloud.mail.cluster import egress
+from suite_cloud.mail.cluster.zone import GROUPS, build_domain_records, group_summaries
+from suite_cloud.mail.doctype.dmarc_report.dmarc_report import DMARC_REPORTS
+from suite_cloud.mail.doctype.tls_report.tls_report import TLS_REPORTS
+from suite_cloud.mail.stalwart.directory import Domain
+from suite_cloud.mail.tenancy import ownership, sync
+from suite_cloud.mail.tenancy.addresses import (
     assert_addresses_deliverable,
     assert_domain_available,
     validate_domain_name,
     validate_email_address,
 )
-from suite_cloud.dns.resolver import verify_dns_record
 from suite_cloud.utils import dkim_algorithms, get_config, log_exception, utc_iso
 
 # A change to any of these reaches the cluster; is_verified is set by hand only by managers.
@@ -44,7 +44,7 @@ class MailDomain(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.cloud_mail.doctype.mail_domain_dns_record.mail_domain_dns_record import (
+        from suite_cloud.mail.doctype.mail_domain_dns_record.mail_domain_dns_record import (
             MailDomainDNSRecord,
         )
 

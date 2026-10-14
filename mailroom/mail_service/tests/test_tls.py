@@ -5,9 +5,9 @@ import frappe
 from frappe.utils import add_days
 
 from suite_cloud.api.mail import domains, tls
-from suite_cloud.cloud_mail import reports
-from suite_cloud.cloud_mail.doctype.tls_report.tls_report import TLS_REPORTS
-from suite_cloud.cloud_mail.tests.test_site_api import SiteApiTestCase
+from suite_cloud.mail import reports
+from suite_cloud.mail.doctype.tls_report.tls_report import TLS_REPORTS
+from suite_cloud.mail.tests.test_site_api import SiteApiTestCase
 
 MX = "mail.c1.example.test"
 
@@ -70,7 +70,7 @@ NOW = datetime(2026, 9, 18, 12, 0, 0)
 class TestTlsReports(SiteApiTestCase):
     def setUp(self) -> None:
         super().setUp()
-        frozen = patch("suite_cloud.cloud_mail.reports.now_datetime", return_value=NOW)
+        frozen = patch("suite_cloud.mail.reports.now_datetime", return_value=NOW)
         frozen.start()
         self.addCleanup(frozen.stop)
         domains.create_domain("acme.com")
@@ -300,7 +300,7 @@ class TestTlsReports(SiteApiTestCase):
 
         def retention(days: int):
             config = {"tls_report_retention_days": days}
-            return patch("suite_cloud.cloud_mail.reports.get_config", side_effect=config.get)
+            return patch("suite_cloud.mail.reports.get_config", side_effect=config.get)
 
         with retention(365):
             TLS_REPORTS.prune_expired()

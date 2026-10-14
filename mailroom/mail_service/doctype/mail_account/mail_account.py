@@ -9,19 +9,19 @@ from frappe.model.document import Document
 from frappe.utils import cint, flt
 from frappe.utils.password import set_encrypted_password
 
-from suite_cloud.cloud_mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.cloud_mail.stalwart import get_account_client
-from suite_cloud.cloud_mail.stalwart.credentials import Credential
-from suite_cloud.cloud_mail.stalwart.directory import DISK_QUOTA, GB, Account
-from suite_cloud.cloud_mail.tenancy import quotas, sync
-from suite_cloud.cloud_mail.tenancy.addresses import (
+from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from suite_cloud.mail.stalwart import get_account_client
+from suite_cloud.mail.stalwart.credentials import Credential
+from suite_cloud.mail.stalwart.directory import DISK_QUOTA, GB, Account
+from suite_cloud.mail.tenancy import quotas, sync
+from suite_cloud.mail.tenancy.addresses import (
     assert_address_available,
     assert_domain_live,
     get_site_domain,
     validate_email_address,
 )
-from suite_cloud.cloud_mail.tenancy.quotas import QuotaHolder
-from suite_cloud.cloud_mail.tenancy.usage import used_disk_by_name
+from suite_cloud.mail.tenancy.quotas import QuotaHolder
+from suite_cloud.mail.tenancy.usage import used_disk_by_name
 from suite_cloud.utils import alias_payloads, child_rows, utc_iso
 
 CREDENTIAL_DESCRIPTION = "Suite Cloud"
@@ -39,9 +39,9 @@ class MailAccount(QuotaHolder, Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.cloud_mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
-        from suite_cloud.cloud_mail.doctype.mail_group_member.mail_group_member import MailGroupMember
-        from suite_cloud.cloud_mail.doctype.mail_quota.mail_quota import MailQuota
+        from suite_cloud.mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
+        from suite_cloud.mail.doctype.mail_group_member.mail_group_member import MailGroupMember
+        from suite_cloud.mail.doctype.mail_quota.mail_quota import MailQuota
 
         aliases: DF.Table[MailAddressAlias]
         api_key: DF.Password | None

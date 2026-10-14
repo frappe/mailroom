@@ -3,10 +3,11 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.cloud_mail.cluster import dns, egress
-from suite_cloud.cloud_mail.stalwart import forget_sessions
-from suite_cloud.cloud_mail.tests.fake_stalwart import FakeStalwart
-from suite_cloud.cloud_mail.tests.fixtures import (
+from suite_cloud.install import SITE_SERVICE_USER
+from suite_cloud.mail.cluster import dns, egress
+from suite_cloud.mail.stalwart import forget_sessions
+from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
+from suite_cloud.mail.tests.fixtures import (
     ROOT_DOMAIN,
     activate_cluster,
     clear_request_cache,
@@ -16,7 +17,6 @@ from suite_cloud.cloud_mail.tests.fixtures import (
     make_site,
     remove_cluster,
 )
-from suite_cloud.install import SITE_SERVICE_USER
 from suite_cloud.utils import user_context
 
 
@@ -127,7 +127,7 @@ class TestEgress(IntegrationTestCase):
         }
         self.assertEqual(frappe.get_all("Comment", audit, pluck="comment_email"), [frappe.session.user])
 
-        module = "suite_cloud.cloud_mail.doctype.egress_gateway.egress_gateway"
+        module = "suite_cloud.mail.doctype.egress_gateway.egress_gateway"
         with (
             patch(f"{module}.scan_host_keys", return_value="203.0.113.50 ssh-ed25519 AAAAnew"),
             patch(f"{module}.ping", return_value=(True, "")),
@@ -399,7 +399,7 @@ class TestEgress(IntegrationTestCase):
         pool = self.make_pool()
         row = pool.addresses[0]
         row.db_set("ptr_verified", 1, update_modified=False)
-        target = "suite_cloud.cloud_mail.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
+        target = "suite_cloud.mail.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
         with patch(target, return_value=None):
             self.assertTrue(pool.verify_ptr(row.name)[row.ip_address])
         self.assertEqual(frappe.db.get_value(row.doctype, row.name, "ptr_verified"), 1)
@@ -410,7 +410,7 @@ class TestEgress(IntegrationTestCase):
     def test_verify_ptr_marks_rows_one_or_all(self) -> None:
         pool = self.make_pool(("203.0.113.51", "203.0.113.52"))
         first, second = pool.addresses
-        target = "suite_cloud.cloud_mail.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
+        target = "suite_cloud.mail.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
 
         with patch(target, side_effect=lambda ip, host: ip == "203.0.113.51") as check:
             self.assertEqual(pool.verify_ptr(first.name), {"203.0.113.51": True})

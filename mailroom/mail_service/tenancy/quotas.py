@@ -13,7 +13,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from suite_cloud.cloud_mail.stalwart.directory import DISK_QUOTA, GB, STORAGE_QUOTAS
+from suite_cloud.mail.stalwart.directory import DISK_QUOTA, GB, STORAGE_QUOTAS
 
 
 class QuotaHolder:

@@ -97,7 +97,7 @@
  ],
  "modified": "2026-09-08 19:20:00.000000",
  "modified_by": "Administrator",
- "module": "Cloud Mail",
+ "module": "Mail",
  "name": "Egress IP Pool",
  "naming_rule": "Expression",
  "owner": "Administrator",

@@ -1,12 +1,12 @@
 from frappe.tests import UnitTestCase
 
-from suite_cloud.cloud_mail.stalwart.client import StalwartClient
-from suite_cloud.cloud_mail.stalwart.connection import ConnectionInfo, JMAPConnection
-from suite_cloud.cloud_mail.stalwart.credentials import Credential
-from suite_cloud.cloud_mail.stalwart.directory import Account, Domain, EmailAlias, Group, MailingList
-from suite_cloud.cloud_mail.stalwart.errors import StalwartRejectedError, StalwartUnauthorizedError
-from suite_cloud.cloud_mail.stalwart.service import CORE_CAPABILITY
-from suite_cloud.cloud_mail.tests.fake_stalwart import FakeStalwart
+from suite_cloud.mail.stalwart.client import StalwartClient
+from suite_cloud.mail.stalwart.connection import ConnectionInfo, JMAPConnection
+from suite_cloud.mail.stalwart.credentials import Credential
+from suite_cloud.mail.stalwart.directory import Account, Domain, EmailAlias, Group, MailingList
+from suite_cloud.mail.stalwart.errors import StalwartRejectedError, StalwartUnauthorizedError
+from suite_cloud.mail.stalwart.service import CORE_CAPABILITY
+from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
 
 
 class TestStalwartClient(UnitTestCase):
@@ -212,7 +212,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual(self.fake.get("ClusterRole", first.ids["full"])["description"], "changed")
 
     def test_tracers_are_matched_by_kind(self) -> None:
-        from suite_cloud.cloud_mail.cluster.plan import tracer_operation
+        from suite_cloud.mail.cluster.plan import tracer_operation
 
         # What bootstrap leaves behind: one Journal tracer at info, no name to match on.
         journal_id = self.fake._add("Tracer", {"@type": "Journal", "enable": True, "level": "info"})
@@ -228,7 +228,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual((second.updated, len(second.unchanged)), ([], 2))
 
     def test_resolver_and_spam_settings_are_updated_as_singletons(self) -> None:
-        from suite_cloud.cloud_mail.cluster.plan import dns_resolver_operation
+        from suite_cloud.mail.cluster.plan import dns_resolver_operation
 
         rules = {"spamFilterRulesUrl": "https://rules.example.test/v3.0.1.json.gz"}
         spam = {"@type": "update", "object": "SpamSettings", "value": rules}

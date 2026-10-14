@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe import _
 
-from suite_cloud.cloud_mail.stalwart import get_client
-from suite_cloud.cloud_mail.stalwart.directory import RECEIVE_PERMISSION, EmailAlias
-from suite_cloud.cloud_mail.stalwart.errors import StalwartRejectedError
-from suite_cloud.cloud_mail.tenancy.addresses import assert_address_available, validate_email_address
+from suite_cloud.mail.stalwart import get_client
+from suite_cloud.mail.stalwart.directory import RECEIVE_PERMISSION, EmailAlias
+from suite_cloud.mail.stalwart.errors import StalwartRejectedError
+from suite_cloud.mail.tenancy.addresses import assert_address_available, validate_email_address
 
 if TYPE_CHECKING:
     from frappe.model.document import Document

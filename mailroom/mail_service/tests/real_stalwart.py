@@ -20,10 +20,10 @@ from urllib.parse import urljoin
 
 import frappe
 
-from suite_cloud.cloud_mail.cluster import plan
-from suite_cloud.cloud_mail.stalwart.client import StalwartClient
-from suite_cloud.cloud_mail.stalwart.connection import ConnectionInfo, JMAPConnection
-from suite_cloud.cloud_mail.tests.mail_sink import MailSink
+from suite_cloud.mail.cluster import plan
+from suite_cloud.mail.stalwart.client import StalwartClient
+from suite_cloud.mail.stalwart.connection import ConnectionInfo, JMAPConnection
+from suite_cloud.mail.tests.mail_sink import MailSink
 
 HOSTNAME = "mail.example.org"
 ADMIN = "admin"

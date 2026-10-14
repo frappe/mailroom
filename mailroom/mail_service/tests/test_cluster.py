@@ -4,8 +4,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.cloud_mail.cluster import dns, plan
-from suite_cloud.cloud_mail.tests.fixtures import (
+from suite_cloud.install import SITE_SERVICE_USER
+from suite_cloud.mail.cluster import dns, plan
+from suite_cloud.mail.tests.fixtures import (
     ROOT_DOMAIN,
     configure_settings,
     make_cluster,
@@ -15,7 +16,6 @@ from suite_cloud.cloud_mail.tests.fixtures import (
     no_dns_provider,
     remove_cluster,
 )
-from suite_cloud.install import SITE_SERVICE_USER
 from suite_cloud.utils import user_context
 
 
@@ -53,7 +53,7 @@ class TestStalwartCluster(IntegrationTestCase):
         audit = {"reference_doctype": "Stalwart Node", "reference_name": node.name, "comment_type": "Info"}
         self.assertEqual(frappe.get_all("Comment", audit, pluck="comment_email"), [frappe.session.user])
 
-        module = "suite_cloud.cloud_mail.doctype.stalwart_node.stalwart_node"
+        module = "suite_cloud.mail.doctype.stalwart_node.stalwart_node"
         with (
             patch(f"{module}.scan_host_keys", return_value="203.0.113.1 ssh-ed25519 AAAAnew"),
             patch(f"{module}.ping", return_value=(True, "")),
@@ -244,7 +244,7 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Stalwart Node", node.name, "in_ingress_dns"), 0)
 
     def test_removing_a_node_updates_spf_and_frees_a_failed_bootstrap(self) -> None:
-        from suite_cloud.cloud_mail.cluster import bootstrap
+        from suite_cloud.mail.cluster import bootstrap
 
         cluster = make_cluster()
         node = make_node(cluster, "203.0.113.10")
@@ -275,7 +275,7 @@ class TestStalwartCluster(IntegrationTestCase):
         )
 
     def test_active_nodes_are_not_failed_by_transient_checks(self) -> None:
-        from suite_cloud.cloud_mail.cluster import bootstrap
+        from suite_cloud.mail.cluster import bootstrap
 
         cluster = make_cluster()
         node = make_node(cluster, "203.0.113.10")
@@ -316,10 +316,10 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertFalse(frappe.db.exists("DNS Record", {"dns_zone": ROOT_DOMAIN, "host": "n1.blr"}))
 
     def test_finish_bootstrap_and_key_rotation_through_the_fake(self) -> None:
-        from suite_cloud.cloud_mail.cluster import bootstrap
-        from suite_cloud.cloud_mail.stalwart import forget_sessions
-        from suite_cloud.cloud_mail.tests.fake_stalwart import FakeStalwart
-        from suite_cloud.cloud_mail.tests.fixtures import clear_request_cache
+        from suite_cloud.mail.cluster import bootstrap
+        from suite_cloud.mail.stalwart import forget_sessions
+        from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
+        from suite_cloud.mail.tests.fixtures import clear_request_cache
 
         cluster = make_cluster()
         node = make_node(cluster, "203.0.113.10")
@@ -403,9 +403,9 @@ class TestStalwartCluster(IntegrationTestCase):
             self.assertEqual(len(fake.all("ApiKey:" + fake.admin_id)), 1)
 
     def test_client_falls_back_to_the_admin_password_without_an_api_key(self) -> None:
-        from suite_cloud.cloud_mail.stalwart import forget_sessions, has_credentials
-        from suite_cloud.cloud_mail.tests.fake_stalwart import FakeStalwart
-        from suite_cloud.cloud_mail.tests.fixtures import clear_request_cache
+        from suite_cloud.mail.stalwart import forget_sessions, has_credentials
+        from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
+        from suite_cloud.mail.tests.fixtures import clear_request_cache
 
         cluster = make_cluster()
         cluster.db_set("status", "Active")
@@ -421,7 +421,7 @@ class TestStalwartCluster(IntegrationTestCase):
             )
 
     def test_reprovisioning_the_node_of_a_single_node_cluster_bootstraps_again(self) -> None:
-        from suite_cloud.cloud_mail.cluster import bootstrap
+        from suite_cloud.mail.cluster import bootstrap
 
         # Its embedded store lives on the node, so the node may come back empty.
         solo = make_cluster(name="solo", hostname=f"mail.solo.{ROOT_DOMAIN}", multi_node=False)
@@ -432,7 +432,7 @@ class TestStalwartCluster(IntegrationTestCase):
             node.db_set("is_bootstrap_node", 1)
             cluster.db_set({"status": "Active", "bootstrap_node": node.name})
 
-        target = "suite_cloud.cloud_mail.cluster.bootstrap.create_server_job"
+        target = "suite_cloud.mail.cluster.bootstrap.create_server_job"
         with patch(target) as create:
             bootstrap.provision_node(frappe.get_doc("Stalwart Node", solo.bootstrap_node))
             bootstrap.provision_node(frappe.get_doc("Stalwart Node", shared.bootstrap_node))
@@ -443,7 +443,7 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Stalwart Cluster", shared.name, "status"), "Active")
 
     def test_retried_bootstrap_recovers_a_failed_cluster(self) -> None:
-        from suite_cloud.cloud_mail.cluster import bootstrap
+        from suite_cloud.mail.cluster import bootstrap
 
         cluster = make_cluster()
         node = make_node(cluster, "203.0.113.10")
@@ -455,9 +455,9 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Stalwart Cluster", cluster.name, "status"), "Failed")
 
         with (
-            patch("suite_cloud.cloud_mail.cluster.bootstrap.check_node", return_value=False),
-            patch("suite_cloud.cloud_mail.cluster.dns.sync_node_records"),
-            patch("suite_cloud.cloud_mail.cluster.dns.sync_spf_record"),
+            patch("suite_cloud.mail.cluster.bootstrap.check_node", return_value=False),
+            patch("suite_cloud.mail.cluster.dns.sync_node_records"),
+            patch("suite_cloud.mail.cluster.dns.sync_spf_record"),
         ):
             bootstrap.after_provision(node, job)
         self.assertEqual(frappe.db.get_value("Stalwart Cluster", cluster.name, "status"), "Bootstrapping")
@@ -466,7 +466,7 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Stalwart Cluster", cluster.name, "status"), "Failed")
 
     def test_outbound_nodes_stay_out_of_ingress(self) -> None:
-        from suite_cloud.cloud_mail.cluster import bootstrap
+        from suite_cloud.mail.cluster import bootstrap
 
         cluster = make_cluster()
         node = make_node(cluster, "203.0.113.20", role="outbound")
