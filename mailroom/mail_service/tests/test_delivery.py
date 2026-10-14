@@ -5,10 +5,10 @@ import unittest
 
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.cloud_mail.cluster import egress
-from suite_cloud.cloud_mail.stalwart.directory import Account, Domain, EmailAlias, Group
-from suite_cloud.cloud_mail.tests.fixtures import configure_settings
-from suite_cloud.cloud_mail.tests.real_stalwart import RealStalwart, pinned_stalwart
+from suite_cloud.mail.cluster import egress
+from suite_cloud.mail.stalwart.directory import Account, Domain, EmailAlias, Group
+from suite_cloud.mail.tests.fixtures import configure_settings
+from suite_cloud.mail.tests.real_stalwart import RealStalwart, pinned_stalwart
 
 SPLIT = "split.example.org"  # relays: some of its mailboxes live on another server
 WHOLE = "whole.example.org"

@@ -277,7 +277,7 @@
  ],
  "modified": "2026-09-30 16:43:06.381861",
  "modified_by": "Administrator",
- "module": "Cloud Mail",
+ "module": "Mail",
  "name": "Mail Domain",
  "naming_rule": "By fieldname",
  "owner": "Administrator",

@@ -5,10 +5,11 @@ import frappe
 from frappe.utils import add_days
 
 from suite_cloud.api.mail import dmarc, domains
-from suite_cloud.cloud_mail import reports
-from suite_cloud.cloud_mail.doctype.dmarc_report import dmarc_report
-from suite_cloud.cloud_mail.tenancy import sync
-from suite_cloud.cloud_mail.tests.test_site_api import SiteApiTestCase
+from suite_cloud.mail import reports
+from suite_cloud.mail.doctype.dmarc_report import dmarc_report
+from suite_cloud.mail.tenancy import sync
+from suite_cloud.mail.tests.fixtures import error_log_count, latest_error_log_method
+from suite_cloud.mail.tests.test_site_api import SiteApiTestCase
 
 
 def stalwart_report(
@@ -66,7 +67,7 @@ def record(source_ip: str, count: int, dkim: str = "pass", spf: str = "pass") ->
 # The fixtures cover 16-17 September 2026; the clock is frozen the day after, so the summary
 # windows and the retention cutoffs mean the same thing whenever the tests run.
 NOW = datetime(2026, 9, 18, 12, 0, 0)
-CLOCK = "suite_cloud.cloud_mail.reports.now_datetime"
+CLOCK = "suite_cloud.mail.reports.now_datetime"
 
 
 class TestDmarcReports(SiteApiTestCase):
@@ -133,10 +134,10 @@ class TestDmarcReports(SiteApiTestCase):
         self.assertEqual((len(paged), set(paged)), (7, ids))
         self.assertEqual(paged, sorted(paged))
         # A cluster that lists an id twice (overlapping pages) stores it once and logs nothing.
-        errors_before = frappe.db.count("Error Log")
+        errors_before = error_log_count()
         with patch.object(type(service), "iter_ids", return_value=iter([*sorted(ids), *sorted(ids)])):
             self.assertEqual(self.fetch(), 7)
-        self.assertEqual((len(self.report_names()), frappe.db.count("Error Log")), (7, errors_before))
+        self.assertEqual((len(self.report_names()), error_log_count()), (7, errors_before))
 
     def test_a_page_holds_up_to_five_hundred_reports(self) -> None:
         self.seed_reports(501)
@@ -198,13 +199,11 @@ class TestDmarcReports(SiteApiTestCase):
             "DmarcExternalReport", {"report": {"policyDomain": "acme.com", "records": {"0": 1}}}
         )
         self.fake._add("DmarcExternalReport", stalwart_report("acme.com", org="yahoo.com"))
-        errors_before = frappe.db.count("Error Log")
+        errors_before = error_log_count()
         self.assertEqual(self.fetch(), 2)
         self.assertEqual(len(self.report_names()), 2)
-        self.assertEqual(frappe.db.count("Error Log"), errors_before + 1)
-        self.assertIn(
-            broken, frappe.db.get_value("Error Log", {"name": ["!=", ""]}, "method", order_by="creation desc")
-        )
+        self.assertEqual(error_log_count(), errors_before + 1)
+        self.assertIn(broken, latest_error_log_method())
 
     def test_site_api_shows_only_the_site_s_reports(self) -> None:
         self.fake._add("DmarcExternalReport", stalwart_report("acme.com"))
@@ -335,7 +334,7 @@ class TestDmarcReports(SiteApiTestCase):
         self.fake._add("DmarcExternalReport", stalwart_report("acme.com"))
         self.fetch()
         frappe.db.set_value("DMARC Report", {"cluster": self.cluster.name}, "expires_at", add_days(NOW, -1))
-        with patch("suite_cloud.cloud_mail.reports.get_config", return_value=-30):
+        with patch("suite_cloud.mail.reports.get_config", return_value=-30):
             dmarc_report.prune_expired_reports()
         self.assertEqual(len(self.report_names()), 1)
         settings = frappe.get_doc("Suite Cloud Settings")

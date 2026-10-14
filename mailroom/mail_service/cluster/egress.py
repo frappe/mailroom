@@ -13,10 +13,10 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now
 
-from suite_cloud.cloud_mail.cluster import dns, plan
-from suite_cloud.cloud_mail.stalwart import has_credentials
-from suite_cloud.cloud_mail.stalwart.directory import dkim_management_payload
-from suite_cloud.cloud_mail.stalwart.errors import StalwartError
+from suite_cloud.mail.cluster import dns, plan
+from suite_cloud.mail.stalwart import has_credentials
+from suite_cloud.mail.stalwart.directory import dkim_management_payload
+from suite_cloud.mail.stalwart.errors import StalwartError
 from suite_cloud.utils import dkim_algorithms
 
 if TYPE_CHECKING:
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 GATEWAY_ROLE = "egress"
 GATEWAY_DEADLINE_MINUTES = 45
-GATEWAY_VARIABLES_BUILDER = "suite_cloud.cloud_mail.cluster.egress.build_gateway_variables"
+GATEWAY_VARIABLES_BUILDER = "suite_cloud.mail.cluster.egress.build_gateway_variables"
 SUITE_RULE_PREFIX = "'egress-"
 # Mail between domains of the cluster never leaves it: without this rule first, a relay fallback
 # would send it out through a gateway only to come back through the cluster's own MX.
@@ -232,7 +232,7 @@ def open_relay_port(gateway: Document, port: int) -> None:
         "run-commands.yml",
         title=f"Open relay port {port} on {gateway.name}",
         context={"commands": [f"ufw allow {int(port)}/tcp"]},
-        variables_builder="suite_cloud.cloud_mail.cluster.bootstrap.build_command_variables",
+        variables_builder="suite_cloud.mail.cluster.bootstrap.build_command_variables",
     )
 
 
@@ -497,7 +497,7 @@ def upgrade_gateway(gateway: Document) -> Document:
 
 
 def build_gateway_variables(context: dict) -> dict:
-    from suite_cloud.cloud_mail.cluster.bootstrap import SECRET_VARIABLES
+    from suite_cloud.mail.cluster.bootstrap import SECRET_VARIABLES
     from suite_cloud.utils import get_config
 
     gateway = frappe.get_doc("Egress Gateway", context["gateway"])
@@ -547,7 +547,7 @@ def after_gateway_provision(gateway: Document, job: Document) -> None:
 def check_gateway(gateway: Document) -> bool:
     """Activates a provisioned gateway once its certificate is live; then wires the cluster to it."""
 
-    from suite_cloud.cloud_mail.cluster.bootstrap import ensure_api_key
+    from suite_cloud.mail.cluster.bootstrap import ensure_api_key
 
     if gateway.status not in ("Provisioned", "Active"):
         return False

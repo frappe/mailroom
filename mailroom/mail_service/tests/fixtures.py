@@ -1,4 +1,4 @@
-"""Fixtures for the Cloud Mail tests; the generic ones are re-exported from the core tests."""
+"""Fixtures for the Mail tests; the generic ones are re-exported from the core tests."""
 
 from unittest.mock import patch
 
@@ -89,7 +89,7 @@ def make_node(cluster, ipv4: str = "203.0.113.10", **fields):
 def verified_ownership():
     """Every domain's ownership record resolves, so tests may add domains without publishing one."""
 
-    return patch("suite_cloud.cloud_mail.tenancy.ownership.verify_dns_record", return_value=True)
+    return patch("suite_cloud.mail.tenancy.ownership.verify_dns_record", return_value=True)
 
 
 def activate_cluster(cluster, token: str = "test-token"):
@@ -107,3 +107,14 @@ def make_site(cluster, name: str = "acme.frappe.test", **fields):
     site = frappe.get_doc({"doctype": "Suite Site", "site_name": name, "cluster": cluster.name, **fields})
     site.insert()
     return site
+
+
+def error_log_count() -> int:
+    """Error Log lives on Frappe's log database as a virtual DocType, so raw SQL cannot see it."""
+
+    return len(frappe.get_all("Error Log", pluck="name", limit_page_length=0))
+
+
+def latest_error_log_method() -> str | None:
+    rows = frappe.get_all("Error Log", pluck="method", order_by="creation desc", limit_page_length=1)
+    return rows[0] if rows else None

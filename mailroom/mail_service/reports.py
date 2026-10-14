@@ -16,7 +16,7 @@ from frappe.model.base_document import get_controller
 from frappe.model.document import Document
 from frappe.utils import add_days, cint, get_datetime, get_system_timezone, now_datetime
 
-from suite_cloud.cloud_mail.stalwart import get_client, has_credentials
+from suite_cloud.mail.stalwart import get_client, has_credentials
 from suite_cloud.utils import get_config, log_exception, utc_iso
 
 DEFAULT_RETENTION_DAYS = 90

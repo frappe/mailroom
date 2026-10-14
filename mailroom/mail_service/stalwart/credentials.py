@@ -7,8 +7,8 @@ belong to (the admin account for Suite Cloud's own key, a master-user login for 
 from dataclasses import dataclass
 from typing import ClassVar
 
-from suite_cloud.cloud_mail.stalwart.errors import StalwartError
-from suite_cloud.cloud_mail.stalwart.service import ManagementService, id_set
+from suite_cloud.mail.stalwart.errors import StalwartError
+from suite_cloud.mail.stalwart.service import ManagementService, id_set
 
 
 @dataclass

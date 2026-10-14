@@ -1,8 +1,8 @@
 from collections.abc import Iterator
 from typing import Any, ClassVar
 
-from suite_cloud.cloud_mail.stalwart.connection import JMAPConnection
-from suite_cloud.cloud_mail.stalwart.errors import StalwartRejectedError, StalwartUnauthorizedError
+from suite_cloud.mail.stalwart.connection import JMAPConnection
+from suite_cloud.mail.stalwart.errors import StalwartRejectedError, StalwartUnauthorizedError
 
 CORE_CAPABILITY = "urn:ietf:params:jmap:core"
 MANAGEMENT_CAPABILITY = "urn:stalwart:jmap"

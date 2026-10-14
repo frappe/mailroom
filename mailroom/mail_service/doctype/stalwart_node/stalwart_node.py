@@ -8,8 +8,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from suite_cloud.cloud_mail.cluster import bootstrap, dns, naming
 from suite_cloud.dns.resolver import verify_ptr_record
+from suite_cloud.mail.cluster import bootstrap, dns, naming
 from suite_cloud.provisioning.ansible import ping
 from suite_cloud.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
 from suite_cloud.utils import log_exception

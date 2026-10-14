@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 
 import requests
 
-from suite_cloud.cloud_mail.stalwart.errors import (
+from suite_cloud.mail.stalwart.errors import (
     StalwartError,
     StalwartUnauthorizedError,
     StalwartUnavailableError,

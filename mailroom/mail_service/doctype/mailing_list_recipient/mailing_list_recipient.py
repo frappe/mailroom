@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from suite_cloud.cloud_mail.tenancy.addresses import assert_addresses_deliverable, validate_email_address
+from suite_cloud.mail.tenancy.addresses import assert_addresses_deliverable, validate_email_address
 
 
 class MailingListRecipient(Document):

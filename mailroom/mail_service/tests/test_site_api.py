@@ -13,16 +13,16 @@ from suite_cloud.api.site import (
     ping,
     update_site_profile,
 )
-from suite_cloud.cloud_mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.cloud_mail.doctype.mail_domain.mail_domain import verify_unverified_domains
-from suite_cloud.cloud_mail.stalwart import forget_sessions
-from suite_cloud.cloud_mail.tenancy.ownership import (
+from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from suite_cloud.mail.doctype.mail_domain.mail_domain import verify_unverified_domains
+from suite_cloud.mail.stalwart import forget_sessions
+from suite_cloud.mail.tenancy.ownership import (
     VALUE_PREFIX,
     DomainNotVerifiedError,
     OwnershipLookupError,
 )
-from suite_cloud.cloud_mail.tests.fake_stalwart import FakeStalwart
-from suite_cloud.cloud_mail.tests.fixtures import (
+from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
+from suite_cloud.mail.tests.fixtures import (
     activate_cluster,
     clear_request_cache,
     configure_settings,
@@ -31,7 +31,7 @@ from suite_cloud.cloud_mail.tests.fixtures import (
     verified_ownership,
 )
 
-MAIL_DOMAIN = "suite_cloud.cloud_mail.doctype.mail_domain.mail_domain"
+MAIL_DOMAIN = "suite_cloud.mail.doctype.mail_domain.mail_domain"
 
 
 class SiteApiTestCase(IntegrationTestCase):
@@ -75,7 +75,7 @@ class SiteApiTestCase(IntegrationTestCase):
 
         frappe.local.suite_site = None
         frappe.set_user(frappe.db.get_single_value("Suite Cloud Settings", "site_service_user"))
-        frappe.local.request = frappe._dict(headers={"Authorization": f"token {site.api_key}:{secret}"})
+        frappe.utils.set_request(headers={"Authorization": f"token {site.api_key}:{secret}"})
         frappe.local.form_dict = frappe._dict()
 
 
@@ -110,12 +110,12 @@ class TestSiteResolution(SiteApiTestCase):
         self.assertEqual(current_site().name, self.site.name)
 
     def test_unknown_key_or_wrong_user_is_rejected(self) -> None:
-        frappe.local.request = frappe._dict(headers={"Authorization": "token nope:secret"})
+        frappe.utils.set_request(headers={"Authorization": "token nope:secret"})
         frappe.local.suite_site = None
         self.assertRaises(SiteAuthError, current_site)
 
         frappe.set_user("Guest")
-        frappe.local.request = frappe._dict(headers={"Authorization": f"token {self.site.api_key}:x"})
+        frappe.utils.set_request(headers={"Authorization": f"token {self.site.api_key}:x"})
         self.assertRaises(SiteAuthError, current_site)
 
     def test_requests_must_come_from_an_allowed_address_when_set(self) -> None:
@@ -169,7 +169,7 @@ class TestSiteResolution(SiteApiTestCase):
     def test_managers_can_act_for_a_site(self) -> None:
         frappe.set_user("Administrator")
         frappe.local.suite_site = None
-        frappe.local.request = frappe._dict(headers={})
+        frappe.utils.set_request(headers={})
         frappe.local.form_dict = frappe._dict(site=self.other.name)
         self.assertEqual(current_site().name, self.other.name)
 
@@ -195,7 +195,7 @@ class TestDomainOwnership(SiteApiTestCase):
         self.assertEqual(answer["ownership_record"]["fqdn"], "taken.com")
         # Only a proven owner learns that it is not available; without the record the answer
         # is the same as for any unproven domain.
-        with patch("suite_cloud.cloud_mail.tenancy.ownership.verify_ownership", return_value=False):
+        with patch("suite_cloud.mail.tenancy.ownership.verify_ownership", return_value=False):
             self.assertRaisesRegex(
                 frappe.ValidationError, "Publish a TXT record", domains.create_domain, "taken.com"
             )
@@ -209,7 +209,7 @@ class TestDomainOwnership(SiteApiTestCase):
         configure_settings(skip_domain_verification=1)
         self.act_as(self.site)
 
-        with patch("suite_cloud.cloud_mail.tenancy.ownership.verify_dns_record", return_value=False):
+        with patch("suite_cloud.mail.tenancy.ownership.verify_dns_record", return_value=False):
             domains.create_domain("acme.com")
         domain = frappe.get_doc("Mail Domain", "acme.com")
         self.assertTrue(domain.is_live())
@@ -231,7 +231,7 @@ class TestDomainOwnership(SiteApiTestCase):
         self.assertFalse(domain.verification_skipped or domain.skip_scheduled_verification)
         self.assertFalse(self.fake.all("Domain")[0]["isEnabled"])
         self.act_as(self.site)
-        with patch("suite_cloud.cloud_mail.tenancy.ownership.verify_dns_record", return_value=False):
+        with patch("suite_cloud.mail.tenancy.ownership.verify_dns_record", return_value=False):
             self.assertRaises(DomainNotVerifiedError, domains.create_domain, "other.com")
 
     def test_the_hourly_check_catches_a_vouched_domain_the_recheck_missed(self) -> None:
@@ -253,7 +253,7 @@ class TestDomainOwnership(SiteApiTestCase):
         self.assertFalse(domain.verification_skipped or domain.skip_scheduled_verification)
 
     def test_domain_is_added_only_once_its_record_resolves(self) -> None:
-        target = "suite_cloud.cloud_mail.tenancy.ownership.verify_dns_record"
+        target = "suite_cloud.mail.tenancy.ownership.verify_dns_record"
         with patch(target, return_value=False):
             self.assertRaisesRegex(
                 DomainNotVerifiedError, self.site.domain_verification_token, domains.create_domain, "acme.com"
@@ -279,7 +279,7 @@ class TestDomainOwnership(SiteApiTestCase):
             )
 
     def test_operators_add_domains_without_the_record(self) -> None:
-        target = "suite_cloud.cloud_mail.tenancy.ownership.verify_dns_record"
+        target = "suite_cloud.mail.tenancy.ownership.verify_dns_record"
         frappe.set_user("Administrator")
         with patch(target, return_value=False) as verify:
             frappe.get_doc(

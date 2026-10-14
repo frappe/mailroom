@@ -5,16 +5,16 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from suite_cloud.cloud_mail.stalwart.directory import DISK_QUOTA, GB, Group
-from suite_cloud.cloud_mail.tenancy import quotas, sync
-from suite_cloud.cloud_mail.tenancy.addresses import (
+from suite_cloud.mail.stalwart.directory import DISK_QUOTA, GB, Group
+from suite_cloud.mail.tenancy import quotas, sync
+from suite_cloud.mail.tenancy.addresses import (
     assert_address_available,
     assert_domain_live,
     get_site_domain,
     validate_email_address,
 )
-from suite_cloud.cloud_mail.tenancy.quotas import QuotaHolder
-from suite_cloud.cloud_mail.tenancy.usage import used_disk_by_name
+from suite_cloud.mail.tenancy.quotas import QuotaHolder
+from suite_cloud.mail.tenancy.usage import used_disk_by_name
 from suite_cloud.utils import alias_payloads, child_rows, utc_iso
 
 
@@ -27,7 +27,7 @@ class MailGroup(QuotaHolder, Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.cloud_mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
+        from suite_cloud.mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
 
         aliases: DF.Table[MailAddressAlias]
         cluster: DF.Link | None

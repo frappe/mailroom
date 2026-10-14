@@ -3,11 +3,11 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.cloud_mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.cloud_mail.stalwart import forget_sessions
-from suite_cloud.cloud_mail.tenancy.addresses import get_site_domain
-from suite_cloud.cloud_mail.tests.fake_stalwart import FakeError, FakeStalwart
-from suite_cloud.cloud_mail.tests.fixtures import (
+from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from suite_cloud.mail.stalwart import forget_sessions
+from suite_cloud.mail.tenancy.addresses import get_site_domain
+from suite_cloud.mail.tests.fake_stalwart import FakeError, FakeStalwart
+from suite_cloud.mail.tests.fixtures import (
     activate_cluster,
     clear_request_cache,
     configure_settings,
@@ -148,7 +148,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertFalse(domain.is_verified)
 
     def test_adoption_records_what_the_cluster_holds_without_pushing(self) -> None:
-        from suite_cloud.cloud_mail.tenancy.adopt import adopt_directory
+        from suite_cloud.mail.tenancy.adopt import adopt_directory
 
         gb = 1024**3
         domain_id = self.fake._add(
@@ -338,7 +338,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertEqual(domain.catch_all_address, "inbox@acme.com")
 
     def test_hourly_refresh_only_touches_domains_that_need_it(self) -> None:
-        from suite_cloud.cloud_mail.doctype.mail_domain.mail_domain import refresh_rotating_domains
+        from suite_cloud.mail.doctype.mail_domain.mail_domain import refresh_rotating_domains
 
         domain = self.make_domain()
         selectors = sorted(
@@ -474,9 +474,7 @@ class TestMailDomain(TenancyTestCase):
             row.is_verified = 1
         domain.save_records()
         # Simulate a verification pass where every record already resolves.
-        with patch(
-            "suite_cloud.cloud_mail.doctype.mail_domain.mail_domain.verify_dns_record", return_value=True
-        ):
+        with patch("suite_cloud.mail.doctype.mail_domain.mail_domain.verify_dns_record", return_value=True):
             result = domain.verify_dns_records()
 
         self.assertTrue(result["is_verified"])
@@ -495,9 +493,7 @@ class TestMailDomain(TenancyTestCase):
         def resolve(fqdn, type, value):
             return None if "_domainkey" in fqdn else True  # DKIM lookups time out
 
-        with patch(
-            "suite_cloud.cloud_mail.doctype.mail_domain.mail_domain.verify_dns_record", side_effect=resolve
-        ):
+        with patch("suite_cloud.mail.doctype.mail_domain.mail_domain.verify_dns_record", side_effect=resolve):
             result = domain.verify_dns_records()
         self.assertTrue(result["is_verified"])  # DKIM rows kept their verified state
         self.assertEqual(result["inconclusive"], 1)  # the one DKIM row
@@ -526,7 +522,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertTrue(domain.compute_is_verified())
 
     def test_hourly_verification_leaves_a_skipped_domain_alone(self) -> None:
-        from suite_cloud.cloud_mail.doctype.mail_domain.mail_domain import domains_due_for_verification
+        from suite_cloud.mail.doctype.mail_domain.mail_domain import domains_due_for_verification
 
         # Verified by hand with no record resolved: the hourly check would take it offline again.
         by_hand = self.make_domain()
@@ -539,9 +535,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertFalse({by_hand.name, unverified.name} & set(domains_due_for_verification()))
 
         # The action is not the schedule: it still resolves the records of a skipped domain.
-        with patch(
-            "suite_cloud.cloud_mail.doctype.mail_domain.mail_domain.verify_dns_record", return_value=False
-        ):
+        with patch("suite_cloud.mail.doctype.mail_domain.mail_domain.verify_dns_record", return_value=False):
             self.assertFalse(by_hand.verify_dns_records()["is_verified"])
 
     def test_reserved_names_cover_every_cluster_zone(self) -> None:
@@ -586,7 +580,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertTrue(domain.is_verified)  # liveness only changes on a verification run
 
     def test_replacement_cut_short_reports_a_keyless_domain_and_reruns(self) -> None:
-        from suite_cloud.cloud_mail.stalwart.errors import StalwartKeylessDomainError
+        from suite_cloud.mail.stalwart.errors import StalwartKeylessDomainError
 
         domain = self.make_domain()
         real_set = FakeStalwart._set
@@ -632,7 +626,7 @@ class TestMailDomain(TenancyTestCase):
 
         with (
             patch.object(FakeStalwart, "_zone_file", lagging_zone_file),
-            patch("suite_cloud.cloud_mail.stalwart.directory.time.sleep") as sleep,
+            patch("suite_cloud.mail.stalwart.directory.time.sleep") as sleep,
         ):
             domain = self.make_domain()
 

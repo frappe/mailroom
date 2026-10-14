@@ -8,9 +8,9 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import now
 
-from suite_cloud.cloud_mail.cluster import bootstrap, dns, egress, naming, plan, reconcile
-from suite_cloud.cloud_mail.stalwart import forget_sessions, get_admin_client, get_client
-from suite_cloud.cloud_mail.stalwart.credentials import Credential
+from suite_cloud.mail.cluster import bootstrap, dns, egress, naming, plan, reconcile
+from suite_cloud.mail.stalwart import forget_sessions, get_admin_client, get_client
+from suite_cloud.mail.stalwart.credentials import Credential
 from suite_cloud.provisioning.ssh import generate_keypair, validate_ssh_user_field
 from suite_cloud.suite_cloud.doctype.dns_zone.dns_zone import get_default_zone
 from suite_cloud.utils import dkim_algorithms, get_config, log_exception, validate_version
@@ -33,7 +33,7 @@ class StalwartCluster(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.cloud_mail.doctype.stalwart_cluster_region.stalwart_cluster_region import (
+        from suite_cloud.mail.doctype.stalwart_cluster_region.stalwart_cluster_region import (
             StalwartClusterRegion,
         )
 

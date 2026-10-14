@@ -9,7 +9,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.cloud_mail.tests.fixtures import configure_settings, make_cluster, make_node
+from suite_cloud.mail.tests.fixtures import configure_settings, make_cluster, make_node
 from suite_cloud.provisioning.ansible import ping
 from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
 

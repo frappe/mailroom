@@ -2,15 +2,15 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
-from suite_cloud.cloud_mail.stalwart.config import (
+from suite_cloud.mail.stalwart.config import (
     SINGLETON_TYPES,
     ActionService,
     ClusterNodeService,
     ClusterRoleService,
 )
-from suite_cloud.cloud_mail.stalwart.connection import JMAPConnection
-from suite_cloud.cloud_mail.stalwart.credentials import ApiKeyService, AppPasswordService
-from suite_cloud.cloud_mail.stalwart.directory import (
+from suite_cloud.mail.stalwart.connection import JMAPConnection
+from suite_cloud.mail.stalwart.credentials import ApiKeyService, AppPasswordService
+from suite_cloud.mail.stalwart.directory import (
     AccountService,
     DkimSignatureService,
     DmarcReportService,
@@ -20,7 +20,7 @@ from suite_cloud.cloud_mail.stalwart.directory import (
     RoleService,
     TlsReportService,
 )
-from suite_cloud.cloud_mail.stalwart.service import ManagementService, SingletonService
+from suite_cloud.mail.stalwart.service import ManagementService, SingletonService
 
 
 class StalwartClient:

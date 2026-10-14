@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""TLS aggregate reports (RFC 8460), copied from the clusters (see ``suite_cloud.cloud_mail.reports``).
+"""TLS aggregate reports (RFC 8460), copied from the clusters (see ``suite_cloud.mail.reports``).
 
 Servers that deliver mail to a domain report once a day how many of their connections to its MX
 hosts negotiated TLS the way the domain's MTA-STS or DANE policy asks for, and why the others
@@ -14,7 +14,7 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import cint
 
-from suite_cloud.cloud_mail.reports import (
+from suite_cloud.mail.reports import (
     ReceivedReports,
     as_list,
     envelope_fields,
@@ -52,8 +52,8 @@ class TLSReport(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.cloud_mail.doctype.tls_report_failure.tls_report_failure import TLSReportFailure
-        from suite_cloud.cloud_mail.doctype.tls_report_policy.tls_report_policy import TLSReportPolicy
+        from suite_cloud.mail.doctype.tls_report_failure.tls_report_failure import TLSReportFailure
+        from suite_cloud.mail.doctype.tls_report_policy.tls_report_policy import TLSReportPolicy
 
         cluster: DF.Link
         contact_info: DF.SmallText | None

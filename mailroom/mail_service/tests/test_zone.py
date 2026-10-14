@@ -1,7 +1,7 @@
 from frappe.tests import UnitTestCase
 
-from suite_cloud.cloud_mail.cluster.zone import build_domain_records, parse_zone_file
-from suite_cloud.cloud_mail.tests.fake_stalwart import FakeStalwart
+from suite_cloud.mail.cluster.zone import build_domain_records, parse_zone_file
+from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
 
 ZONE = """
 example.com. 3600 IN MX 10 mail.blr.example.test.
@@ -95,7 +95,7 @@ class TestZone(UnitTestCase):
 
 class TestSpfTexts(UnitTestCase):
     def test_short_lists_stay_one_record(self) -> None:
-        from suite_cloud.cloud_mail.cluster.dns import spf_texts
+        from suite_cloud.mail.cluster.dns import spf_texts
 
         self.assertEqual(
             spf_texts("spf.c1.example.test", ["ip4:203.0.113.1"]),
@@ -103,7 +103,7 @@ class TestSpfTexts(UnitTestCase):
         )
 
     def test_long_lists_split_into_children_under_the_txt_limit(self) -> None:
-        from suite_cloud.cloud_mail.cluster.dns import SPF_TEXT_LIMIT, spf_texts
+        from suite_cloud.mail.cluster.dns import SPF_TEXT_LIMIT, spf_texts
 
         mechanisms = [f"ip6:2001:db8:{i:x}::{i:x}" for i in range(40)]
         records = spf_texts("spf.c1.example.test", mechanisms)

@@ -5,8 +5,8 @@ import time
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from suite_cloud.cloud_mail.stalwart.errors import StalwartError, StalwartKeylessDomainError
-from suite_cloud.cloud_mail.stalwart.service import ManagementService, id_set, indexed
+from suite_cloud.mail.stalwart.errors import StalwartError, StalwartKeylessDomainError
+from suite_cloud.mail.stalwart.service import ManagementService, id_set, indexed
 
 # Stalwart locales are BCP 47 tags (en-US), not POSIX names (en_US).
 DEFAULT_LOCALE = "en-US"
