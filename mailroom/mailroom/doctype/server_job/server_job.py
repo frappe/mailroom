@@ -10,16 +10,16 @@ from frappe.model.document import Document
 from frappe.utils import cint, now, time_diff_in_seconds
 from frappe.utils.background_jobs import is_job_enqueued
 
-from suite_cloud.provisioning.ansible import PlaybookRun, playbook_path, playbook_task_names
-from suite_cloud.utils import assert_test_host, get_config, log_exception
+from mailroom.provisioning.ansible import PlaybookRun, playbook_path, playbook_task_names
+from mailroom.utils import assert_test_host, get_config, log_exception
 
 # Every function a job may run to build its variables, and every method it may call back on its
 # server. A System Manager can create Server Job rows; a free choice here would be a way to
 # run any callable in the bench as the worker.
 VARIABLES_BUILDERS = (
-    "suite_cloud.mail.cluster.bootstrap.build_node_variables",
-    "suite_cloud.mail.cluster.bootstrap.build_command_variables",
-    "suite_cloud.mail.cluster.egress.build_gateway_variables",
+    "mailroom.mail_service.cluster.bootstrap.build_node_variables",
+    "mailroom.mail_service.cluster.bootstrap.build_command_variables",
+    "mailroom.mail_service.cluster.egress.build_gateway_variables",
 )
 CALLBACKS = ("after_provision", "after_upgrade", "after_install_token", "after_install_outbound_scanner")
 
@@ -35,7 +35,7 @@ class ServerJob(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.suite_cloud.doctype.server_job_task.server_job_task import ServerJobTask
+        from mailroom.mailroom.doctype.server_job_task.server_job_task import ServerJobTask
 
         callback: DF.Data | None
         changed: DF.Int

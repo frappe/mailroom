@@ -7,16 +7,16 @@ from frappe.model.document import Document
 from frappe.query_builder.functions import Count
 from frappe.utils import cint, now
 
-from suite_cloud.mail.stalwart.directory import MailingList as StalwartMailingList
-from suite_cloud.mail.tenancy import sync
-from suite_cloud.mail.tenancy.addresses import (
+from mailroom.mail_service.stalwart.directory import MailingList as StalwartMailingList
+from mailroom.mail_service.tenancy import sync
+from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
     assert_addresses_deliverable,
     assert_domain_live,
     get_tenant_domain,
     validate_email_address,
 )
-from suite_cloud.utils import alias_payloads, child_rows, utc_iso
+from mailroom.utils import alias_payloads, child_rows, utc_iso
 
 # Keys per JMAP patch when recipients change in bulk; keeps requests well under server limits.
 PATCH_BATCH = 1000
@@ -42,7 +42,7 @@ class MailingList(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
+        from mailroom.mail_service.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
 
         aliases: DF.Table[MailAddressAlias]
         cluster: DF.Link | None
@@ -68,7 +68,7 @@ class MailingList(Document):
         self.cluster = domain.cluster
         if self.is_new() and not self.flags.adopting:
             assert_domain_live(domain)
-            frappe.get_cached_doc("Suite Tenant", self.tenant).assert_can_add_mailing_list()
+            frappe.get_cached_doc("Mail Tenant", self.tenant).assert_can_add_mailing_list()
         assert_address_available(self.email, exclude=None if self.is_new() else (self.doctype, self.name))
         sync.validate_aliases(self)
 

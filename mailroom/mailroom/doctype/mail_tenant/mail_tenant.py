@@ -9,13 +9,13 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, get_first_day, now, now_datetime, today
 
-from suite_cloud.mail.doctype.mail_send_limit.mail_send_limit import get_daily_limits, get_default_limit
-from suite_cloud.mail.stalwart import get_client
-from suite_cloud.mail.stalwart.errors import StalwartError
-from suite_cloud.mail.tenancy.permissions import TENANT_ROLE, assert_can_own
-from suite_cloud.mail.tenancy.placement import pick_cluster
-from suite_cloud.mail.tenancy.usage import USAGE_PROPERTIES
-from suite_cloud.utils import get_config, log_exception, utc_iso
+from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_daily_limits, get_default_limit
+from mailroom.mail_service.stalwart import get_client
+from mailroom.mail_service.stalwart.errors import StalwartError
+from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, assert_can_own
+from mailroom.mail_service.tenancy.placement import pick_cluster
+from mailroom.mail_service.tenancy.usage import USAGE_PROPERTIES
+from mailroom.utils import get_config, log_exception, utc_iso
 
 DIRECTORY_DOCTYPES = ("Mail Account", "Mail Group", "Mailing List", "Mail Domain")
 REPORT_DOCTYPES = ("DMARC Report", "TLS Report")
@@ -29,7 +29,7 @@ class MailNotConfiguredError(frappe.ValidationError):
     http_status_code = 422
 
 
-class SuiteTenant(Document):
+class MailTenant(Document):
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.
 
@@ -54,7 +54,6 @@ class SuiteTenant(Document):
         stalwart_cluster: DF.Link | None
         title: DF.Data
         status: DF.Literal["Active", "Suspended", "Archived"]
-        tenant_type: DF.Literal["Suite Site", "Team", "Development"]
         mail_used_disk_bytes: DF.Int
     # end: auto-generated types
 
@@ -69,12 +68,10 @@ class SuiteTenant(Document):
         self.place_on_cluster()
 
     def place_on_cluster(self) -> None:
-        """A Suite Site tenant without a cluster gets the one serving its region (``flags.region``),
+        """A tenant without a cluster gets the one serving its Mail Region (``flags.mail_region``),
         else the default cluster."""
 
-        if self.stalwart_cluster or self.tenant_type != "Suite Site":
-            return
-        self.stalwart_cluster = pick_cluster(self.flags.region or get_config("default_region"))
+        self.stalwart_cluster = self.stalwart_cluster or pick_cluster(self.flags.mail_region)
 
     def validate(self) -> None:
         self.title = (self.title or "").strip()
@@ -115,13 +112,12 @@ class SuiteTenant(Document):
     def on_update(self) -> None:
         before = self.get_doc_before_save()
         if before and before.egress_pool != self.egress_pool:
-            from suite_cloud.mail.cluster import push
+            from mailroom.mail_service.cluster import push
 
             for name in {before.stalwart_cluster, self.stalwart_cluster} - {None}:
                 push.resync_cluster_after_commit(name)
 
     def on_trash(self) -> None:
-        self.assert_no_live_site()
         if self.status != "Archived":
             frappe.throw(_("Archive the tenant before deleting it."))
         if frappe.db.exists("Mail Domain", {"tenant": self.name}):
@@ -139,53 +135,18 @@ class SuiteTenant(Document):
         """Records the domains, accounts, groups and lists the cluster already holds for this tenant."""
 
         frappe.only_for("System Manager")
-        from suite_cloud.mail.tenancy.adopt import adopt_directory
+        from mailroom.mail_service.tenancy.adopt import adopt_directory
 
         return adopt_directory(self.name)
 
     @frappe.whitelist()
     def rotate_secret(self) -> str:
-        """Returns the new secret once; it is stored encrypted and never shown again. A hosted
-        site gets it at once."""
+        """Returns the new secret once; it is stored encrypted and never shown again."""
 
         frappe.only_for("System Manager")
-        from suite_cloud.hosting.central.site import SiteError, get_api_host
-
-        if site := self.get_live_site():
-            try:
-                get_api_host(site)  # checked first: a site that cannot get the new secret keeps the old one
-            except SiteError as e:
-                frappe.throw(str(e))
         secret = self.generate_secret()
         self.save(ignore_permissions=True)
-        if site:
-            push_secret_to_site(site)
         return secret
-
-    # --- hosting ----------------------------------------------------------------
-
-    def get_live_site(self) -> Document | None:
-        name = frappe.db.get_value("Suite Site", {"tenant": self.name, "status": ["!=", "Dropped"]}, "name")
-        return frappe.get_doc("Suite Site", name) if name else None
-
-    def assert_no_live_site(self) -> None:
-        if site := frappe.db.get_value("Suite Site", {"tenant": self.name, "status": ["!=", "Dropped"]}):
-            frappe.throw(_("Drop the tenant's site {0} first.").format(site))
-
-    @frappe.whitelist()
-    def create_hosted_site(self, label: str, region: str | None = None) -> str:
-        """Claims a ready site of the region for the tenant, or creates one."""
-
-        frappe.only_for("System Manager")
-        from suite_cloud.hosting import capacity, labels
-
-        if self.tenant_type != "Suite Site":
-            frappe.throw(_("Only a Suite Site tenant gets a hosted site."))
-        self.assert_no_live_site()
-        label = labels.validate_label(label)
-        labels.assert_label_available(label, tenant=self.name)
-        region = capacity.assert_region_enabled(region or get_config("default_region"))
-        return capacity.claim_site(self.name, label, region)
 
     # --- state ----------------------------------------------------------------
 
@@ -209,7 +170,6 @@ class SuiteTenant(Document):
         """Locks the tenant out; with ``delete_data`` every directory object is removed from Stalwart too."""
 
         frappe.only_for("System Manager")
-        self.assert_no_live_site()
         self.db_set({"enabled": 0, "status": "Archived", "archived_at": now()})
         if delete_data:
             if frappe.flags.do_not_enqueue:
@@ -267,12 +227,6 @@ class SuiteTenant(Document):
     def mailing_list_count(self) -> int:
         return frappe.db.count("Mailing List", {"tenant": self.name})
 
-    def sent_email_count(self) -> int:
-        """Emails the tenant's sites sent through Suite Cloud this calendar month."""
-
-        filters = {"tenant": self.name, "status": "Sent", "sent_at": [">=", get_first_day(today())]}
-        return frappe.db.count("Tenant Email", filters)
-
     def assert_can_add_domain(self) -> None:
         self.lock()
         self.assert_within_limit(self.max_domains, self.domain_count(), _("domains"))
@@ -312,16 +266,14 @@ class SuiteTenant(Document):
         try:
             return self.get_disk_usage()["used_disk_bytes"]
         except StalwartError as e:
-            frappe.log_error(
-                title="[Suite Cloud] Disk usage lookup failed", message=str(e), defer_insert=True
-            )
+            frappe.log_error(title="[Mailroom] Disk usage lookup failed", message=str(e), defer_insert=True)
             return None
 
     def get_disk_usage(self, fresh: bool = False) -> dict:
         """``{used_disk_bytes, fetched_at}`` across the tenant's accounts and groups, kept for
         ``DISK_USAGE_CACHE_TTL`` seconds; ``fresh`` asks the cluster now."""
 
-        key = f"suite_cloud:disk-usage:{self.name}"
+        key = f"mailroom:disk-usage:{self.name}"
         if not fresh and (usage := frappe.cache.get_value(key, expires=True)):
             return usage
 
@@ -346,8 +298,8 @@ class SuiteTenant(Document):
     def lock(self) -> None:
         """Serialises this tenant's limit checks: two requests must not both see room for the last slot."""
 
-        if frappe.db.exists("Suite Tenant", self.name):
-            frappe.db.get_value("Suite Tenant", self.name, "name", for_update=True)
+        if frappe.db.exists("Mail Tenant", self.name):
+            frappe.db.get_value("Mail Tenant", self.name, "name", for_update=True)
 
     def assert_within_limit(self, limit: int, current: int, what: str) -> None:
         """A limit of 0 means unlimited."""
@@ -366,18 +318,6 @@ class SuiteTenant(Document):
     def get_cluster(self) -> Document:
         self.assert_mail_configured()
         return frappe.get_cached_doc("Stalwart Cluster", self.stalwart_cluster)
-
-    def get_site_hosts(self) -> set[str]:
-        """The host names of the tenant's hosted sites; none for a tenant whose site Suite Cloud
-        does not host."""
-
-        sites = frappe.get_all(
-            "Suite Site", {"tenant": self.name, "status": ["!=", "Dropped"]}, ["name", "hostname"]
-        )
-        domains = frappe.get_all(
-            "Suite Site Domain", {"parent": ["in", [s.name for s in sites] or [""]]}, pluck="domain"
-        )
-        return {host.lower() for host in [*(s.hostname for s in sites), *domains] if host}
 
     def allows_ip(self, ip: str | None) -> bool:
         """Whether a request from ``ip`` may use the tenant's secret. No list means any address."""
@@ -419,7 +359,6 @@ class SuiteTenant(Document):
                 "groups": self.group_count(),
                 "mailing_lists": self.mailing_list_count(),
                 "used_disk_bytes": self.get_mail_used_disk_bytes(),
-                "emails_sent": self.sent_email_count(),
             },
         }
 
@@ -429,7 +368,7 @@ class SuiteTenant(Document):
 def owner_query(
     doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None
 ) -> list:
-    """Link search for the owner: enabled users holding the Suite Tenant role. Operators only:
+    """Link search for the owner: enabled users holding the Mail Tenant role. Operators only:
     the list names every tenant owner."""
 
     frappe.only_for("System Manager")
@@ -444,24 +383,6 @@ def owner_query(
         as_list=True,
         distinct=True,
     )
-
-
-def push_secret_to_site(site) -> None:
-    """An Active site gets the new secret now; otherwise Configure runs again and carries it."""
-
-    from suite_cloud.hosting import sites
-
-    if site.status == "Active":
-        try:
-            sites.push_tenant_credentials(site.get_site_client(), frappe.get_doc("Suite Tenant", site.tenant))
-            return
-        except Exception:
-            log_exception(f"New secret could not reach Suite Site {site.name}", site)
-    if site.suite_configured:
-        site.db_set("suite_configured", 0)
-        if site.status == "Active":
-            site.db_set("status", "Assigned")
-        sites.enqueue_provision(site.name)
 
 
 def parse_networks(text: str | None) -> list:

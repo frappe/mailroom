@@ -1,5 +1,5 @@
 """Send usage, for billing: Stalwart enforces each account's Mail Send Limit
-(``suite_cloud.mail.cluster.quota``), and Suite Cloud counts what it accepted, from the queue
+(``mailroom.mail_service.cluster.quota``), and Mailroom counts what it accepted, from the queue
 events a node's WebHook pushes, into Mail Send Usage."""
 
 from collections import Counter
@@ -10,7 +10,7 @@ from typing import NamedTuple
 import frappe
 import redis
 
-from suite_cloud.mail.doctype.mail_send_usage.mail_send_usage import add_usage, utc_date
+from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import add_usage, utc_date
 
 QUEUED_EVENT = "queue.authenticated-message-queued"
 SEEN_TTL = 3 * 86400  # longer than a WebHook keeps a batch it could not send

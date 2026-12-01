@@ -2,8 +2,8 @@
 # For license information, please see license.txt
 
 """What an account sent: one row per account and UTC day, unique on the two, for billing; a month
-is the sum of its days. A row keeps the account's tenant and cluster, and outlives the account. ``suite_cloud.mail.send_usage`` adds the recipients of each message Stalwart
-queued; rows are kept for the retention in Suite Cloud Settings."""
+is the sum of its days. A row keeps the account's tenant and cluster, and outlives the account. ``mailroom.mail_service.send_usage`` adds the recipients of each message Stalwart
+queued; rows are kept for the retention in Mailroom Settings."""
 
 import hashlib
 from collections import defaultdict
@@ -16,7 +16,7 @@ from frappe.query_builder.functions import Sum
 from frappe.utils import add_months, cint
 from pypika.terms import Values
 
-from suite_cloud.utils import get_config
+from mailroom.utils import get_config
 
 DEFAULT_RETENTION_DAYS = 90
 

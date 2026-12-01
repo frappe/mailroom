@@ -38,30 +38,11 @@ CONFIG_KEYS = (
     "telemetry_errors_per_hour",
     "metrics_push_interval_seconds",
     "webhook_discard_after_minutes",
-    "central_url",
-    "central_team",
-    "central_api_key",
-    "default_region",
-    "central_image_offering",
-    "central_plan",
-    "max_sites_per_vm",
-    "reserved_memory_mb",
-    "memory_per_site_mb",
-    "reserved_disk_gb",
-    "disk_per_site_gb",
-    "min_free_site_slots",
-    "auto_create_vms",
-    "suite_app_repo",
-    "suite_app_ref",
-    "ready_sites_per_region",
-    "allow_signup",
-    "allow_subaddressed_signups",
-    "site_dns_zone",
     "tenant_mail_zone",
     "mail_service_tenant",
 )
 
-# The maintainer keeps these current; a value set in Suite Cloud Settings takes their place.
+# The maintainer keeps these current; a value set in Mailroom Settings takes their place.
 DEFAULT_CONFIG = {
     "stalwart_version": "v0.16.27",
     "stalwart_cli_version": "v1.0.12",
@@ -76,12 +57,12 @@ DEFAULT_CONFIG = {
 
 @request_cache
 def get_config(key: str | tuple[str, ...] | None = None) -> dict[str, Any] | tuple | Any:
-    """Fetches configuration values from Suite Cloud Settings.
+    """Fetches configuration values from Mailroom Settings.
 
     Cached per request: the returned dict is shared, so callers must treat it as read-only.
     """
 
-    settings = frappe.get_cached_doc("Suite Cloud Settings")
+    settings = frappe.get_cached_doc("Mailroom Settings")
     config = {field: settings.get(field) for field in CONFIG_KEYS}
     for field, default in DEFAULT_CONFIG.items():
         config[field] = config[field] or default
@@ -92,17 +73,17 @@ def get_config(key: str | tuple[str, ...] | None = None) -> dict[str, Any] | tup
     keys = (key,) if isinstance(key, str) else key
     for k in keys:
         if k not in config:
-            frappe.throw(_("Suite Cloud config key '{0}' not found").format(k))
+            frappe.throw(_("Mailroom config key '{0}' not found").format(k))
 
     return tuple(config[k] for k in keys) if len(keys) > 1 else config[keys[0]]
 
 
 def clear_config_cache() -> None:
-    """Forgets what get_config has read, so a change to Suite Cloud Settings is seen within the
+    """Forgets what get_config has read, so a change to Mailroom Settings is seen within the
     request that saved it: Frappe clears the document's own cache only once its hooks have run,
     and get_config keeps its answer for the rest of the request besides."""
 
-    frappe.clear_document_cache("Suite Cloud Settings", "Suite Cloud Settings")
+    frappe.clear_document_cache("Mailroom Settings", "Mailroom Settings")
     cache = getattr(frappe.local, "request_cache", None)
     if cache is not None:
         cache.pop(get_config.__wrapped__, None)
@@ -114,7 +95,7 @@ def dkim_algorithms() -> tuple[str, ...]:
     Read at registration time only; Stalwart keeps the algorithms a domain was created with.
     """
 
-    from suite_cloud.mail.stalwart.directory import DKIM_ED25519, DKIM_RSA
+    from mailroom.mail_service.stalwart.directory import DKIM_ED25519, DKIM_RSA
 
     return (DKIM_ED25519, DKIM_RSA) if cint(get_config("sign_with_ed25519")) else (DKIM_RSA,)
 
@@ -167,9 +148,9 @@ def password_or_none(doc, field: str) -> str | None:
 
 
 def log_error(title: str | None = None, message: str | None = None, **kwargs) -> None:
-    """Logs an error, prefixing the title with "[Suite Cloud]" so these errors can be filtered out."""
+    """Logs an error, prefixing the title with "[Mailroom]" so these errors can be filtered out."""
 
-    prefix = "[Suite Cloud] "
+    prefix = "[Mailroom] "
     if title and not title.startswith(prefix):
         title = f"{prefix}{title}"
 
@@ -184,7 +165,7 @@ def log_exception(title: str, doc=None) -> None:
     what is needed to find the fault.
     """
 
-    prefix = "[Suite Cloud] "
+    prefix = "[Mailroom] "
     if not title.startswith(prefix):
         title = f"{prefix}{title}"
     frappe.log_error(

@@ -1,4 +1,4 @@
-name: Suite Cloud CI
+name: Mailroom CI
 
 on:
   push:
@@ -20,21 +20,17 @@ jobs:
     # Ubuntu 26.04 has no Python 3.8, which these tests need.
     runs-on: ubuntu-24.04
 
-    # One runner per deployment type. Core covers what every hosted product shares (sites,
-    # zones, settings); each product's tests live in its own module folder and get a runner
-    # of their own, so a Cloud Meet leg is one more row here.
+    # One runner per module folder; Core covers what the other modules share.
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Core
-            tests: suite_cloud/tests
+            tests: mailroom/tests
           - name: Mail
-            tests: suite_cloud/mail/tests
-          - name: Hosting
-            tests: suite_cloud/hosting/tests
+            tests: mailroom/mail_service/tests
           - name: Telemetry
-            tests: suite_cloud/telemetry/tests
+            tests: mailroom/mail_telemetry/tests
 
     services:
       redis-cache:
@@ -95,7 +91,7 @@ jobs:
       - name: Install Stalwart (delivery tests)
         if: matrix.name == 'Mail'
         run: |
-          version="$(grep -oP '"stalwart_version": "\K[^"]+' suite_cloud/utils/__init__.py)"
+          version="$(grep -oP '"stalwart_version": "\K[^"]+' mailroom/utils/__init__.py)"
           test -n "$version"
           archive="https://github.com/stalwartlabs/stalwart/releases/download/${version}/stalwart-x86_64-unknown-linux-gnu.tar.gz"
           curl -fsSL "$archive" | sudo tar -xz -C /usr/local/bin stalwart
@@ -109,14 +105,14 @@ jobs:
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
 
-      - name: Install Suite Cloud
+      - name: Install Mailroom
         working-directory: /home/runner/frappe-bench
         run: |
-          bench get-app insights --branch develop --skip-assets  # required by suite_cloud
-          bench get-app suite_cloud "$GITHUB_WORKSPACE" --skip-assets
+          bench get-app insights --branch develop --skip-assets  # required by mailroom
+          bench get-app mailroom "$GITHUB_WORKSPACE" --skip-assets
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
-          bench --site test_site install-app suite_cloud
+          bench --site test_site install-app mailroom
         env:
           CI: "Yes"
 
@@ -129,7 +125,7 @@ jobs:
             rel="${file#"$GITHUB_WORKSPACE"/}"
             module="$(echo "${rel%.py}" | tr / .)"
             echo "::group::$module"
-            bench --site test_site run-tests --app suite_cloud --module "$module" || status=1
+            bench --site test_site run-tests --app mailroom --module "$module" || status=1
             echo "::endgroup::"
           done
           exit "$status"

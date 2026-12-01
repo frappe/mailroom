@@ -1,9 +1,9 @@
 [project]
-name = "suite_cloud"
+name = "mailroom"
 authors = [
     { name = "Frappe Technologies Pvt Ltd", email = "developers@frappe.io" },
 ]
-description = "Deploys and manages Stalwart mail clusters for Frappe Suite sites: clusters, nodes, DNS, egress gateways and a per-site directory API."
+description = "Deploys and manages Stalwart mail clusters: clusters, nodes, DNS, egress gateways and a directory API for each tenant."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dynamic = ["version"]

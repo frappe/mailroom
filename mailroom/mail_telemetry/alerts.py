@@ -11,6 +11,7 @@ hand.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import frappe
 from frappe import _
@@ -22,11 +23,10 @@ from frappe.utils import (
     now_datetime,
 )
 
-from suite_cloud.mail.cluster import rspamd
-from suite_cloud.suite_cloud.doctype.tenant_email.email_types import get_inline_images
-from suite_cloud.telemetry import status
-from suite_cloud.telemetry.warehouse import Warehouse
-from suite_cloud.utils import get_config, log_exception
+from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_telemetry import status
+from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.utils import get_config, log_exception
 
 ALERT = "Server Alert"
 METRICS_SILENT = "Metrics Silent"
@@ -201,14 +201,14 @@ class Alerts:
                         SCAN_SILENT,
                         node.ipv4_address,
                         node.hostname,
-                        _("No check-in recorded since Suite Cloud's cache was cleared."),
+                        _("No check-in recorded since Mailroom's cache was cleared."),
                     )
                 )
         return findings
 
     def find_error_rates(self) -> list[Finding]:
         """Servers that logged at least the threshold of error events in the last hour. Stalwart
-        pushes only the events Suite Cloud lists, so a share of all events means nothing."""
+        pushes only the events Mailroom lists, so a share of all events means nothing."""
 
         since = now_datetime() - timedelta(hours=1)
         rows = self.warehouse.query(
@@ -253,9 +253,9 @@ class Alerts:
             message = self.get_message(alert)
             frappe.sendmail(
                 recipients=self.recipients,
-                subject=f"[Suite Cloud] {alert.title} {state}",
+                subject=f"[Mailroom] {alert.title} {state}",
                 message=message,
-                inline_images=get_inline_images(message),
+                inline_images=[get_icon()],
                 reference_doctype=ALERT,
                 reference_name=alert.name,
             )
@@ -279,6 +279,13 @@ class Alerts:
                 "link": get_url_to_form(ALERT, alert.name),
             },
         )
+
+
+def get_icon() -> dict:
+    """The icon the mail embeds, as ``get_email`` takes it."""
+
+    path = Path(frappe.get_app_path("mailroom", "public", "images", "emails", "mail.png"))
+    return {"filename": path.name, "filecontent": path.read_bytes()}
 
 
 def format_seen(moment: datetime) -> str:

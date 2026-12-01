@@ -1,7 +1,7 @@
 """An in-process stand-in for Stalwart's JMAP management API.
 
 Mounted as a ``requests`` transport adapter, so the real client code runs unchanged against it.
-It models what Suite Cloud relies on: session discovery, Basic/Bearer/master-user auth,
+It models what Mailroom relies on: session discovery, Basic/Bearer/master-user auth,
 ``x:<Type>/get|set|query`` with creation and result references, JSON-pointer patches,
 server-set fields (ids, emailAddress, dnsZoneFile, credential secrets), singletons and the
 uniqueness rules Stalwart enforces on domains and addresses.
@@ -115,7 +115,7 @@ class FakeStalwart:
             session.mount(self.base_url, adapter)
             return session
 
-        with patch("suite_cloud.mail.stalwart.connection.http_session_factory", factory):
+        with patch("mailroom.mail_service.stalwart.connection.http_session_factory", factory):
             yield self
 
     # --- helpers for tests --------------------------------------------------------

@@ -1,10 +1,10 @@
 ---
-- name: Install the Suite Cloud token
+- name: Install the Mailroom token
   hosts: all
   become: true
   gather_facts: false
   tasks:
-    # The Suite Cloud Agent enforced the sending limits before Suite Cloud did. These three tasks
+    # The Suite Cloud Agent enforced the sending limits before Mailroom did. These three tasks
     # stay until every server ran them once.
     - name: Stop the retired agent
       systemd:
@@ -29,7 +29,7 @@
       systemd:
         daemon_reload: true
 
-    # SUITE_CLOUD_TOKEN is read on start, by the WebHooks, the OTLP push and the sending-limit hook.
+    # MAILROOM_TOKEN is read on start, by the WebHooks, the OTLP push and the sending-limit hook.
     - name: Write the runtime environment
       no_log: true
       copy:

@@ -12,14 +12,14 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 
-from suite_cloud.mail.cluster import rspamd
-from suite_cloud.mail.cluster.telemetry import get_reporting_servers
-from suite_cloud.utils import get_config
+from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_service.cluster.telemetry import get_reporting_servers
+from mailroom.utils import get_config
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
-CACHE_KEY = "suite_cloud_telemetry_contact"  # one hash per stream, host IP to its last batch
+CACHE_KEY = "mailroom_telemetry_contact"  # one hash per stream, host IP to its last batch
 METRICS = "metrics"
 EVENTS = "events"
 SCAN_CHECK_IN = "scan_check_in"  # each run of a node's scan shipper, records or not

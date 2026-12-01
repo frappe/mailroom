@@ -22,7 +22,7 @@
         # A marker left from an earlier data store would skip the cluster plan (domain, ACME, admin
         # password) for this one; every bootstrap is followed by the recovery stage.
         - name: Forget cluster plans applied to an earlier data store
-          command: find /etc/stalwart -maxdepth 1 -name ".suite-cloud-plan-*" -delete
+          command: find /etc/stalwart -maxdepth 1 -name ".mailroom-plan-*" -delete
           changed_when: false
 
         - name: Write the bootstrap environment

@@ -1,4 +1,4 @@
-"""The outbound spam scanner on each Stalwart Node: Rspamd in milter mode on loopback. Suite Cloud
+"""The outbound spam scanner on each Stalwart Node: Rspamd in milter mode on loopback. Mailroom
 renders its ``local.d`` files, ``install-rspamd.yml`` writes them, and a node records the digest of
 what it last wrote."""
 
@@ -13,22 +13,22 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from suite_cloud.mail.cluster import push, server_token, telemetry
-from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
-from suite_cloud.utils import get_config
+from mailroom.mail_service.cluster import push, server_token, telemetry
+from mailroom.mailroom.doctype.server_job.server_job import create_server_job
+from mailroom.utils import get_config
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
 PLAYBOOK = "install-rspamd.yml"
 CALLBACK = "after_install_outbound_scanner"
-NODE_BUILDER = "suite_cloud.mail.cluster.bootstrap.build_node_variables"
+NODE_BUILDER = "mailroom.mail_service.cluster.bootstrap.build_node_variables"
 CONFIG_DIRECTORY = "/etc/rspamd/local.d"
 OVERRIDE_DIRECTORY = "/etc/rspamd/override.d"
 SOURCE_DIRECTORY = Path(__file__).resolve().parents[2] / "provisioning" / "rspamd"
 RECORDER_PATH = "/etc/rspamd/rspamd.local.lua"
-SHIPPER_PATH = "/usr/local/lib/suite-cloud/ship_outbound_scans.py"
-SHIPPER_UNIT = "suite-cloud-scans"
+SHIPPER_PATH = "/usr/local/lib/mailroom/ship_outbound_scans.py"
+SHIPPER_UNIT = "mailroom-scans"
 MILTER_HOST = "127.0.0.1"
 MILTER_PORT = 11332
 CPU_COUNT_PLACEHOLDER = "__CPU_COUNT__"  # the playbook puts the node's vCPU count here
@@ -48,7 +48,7 @@ PRIVATE_FILES = (f"{CONFIG_DIRECTORY}/worker-fuzzy.inc", f"{CONFIG_DIRECTORY}/hi
 def get_rspamd_files(cluster: Document) -> dict[str, str]:
     """``{path: content}`` of every file the playbook writes, from the current settings and the
     cluster's outbound scan store: Rspamd's own, the scan recorder, and the shipper that sends its
-    records to Suite Cloud."""
+    records to Mailroom."""
 
     store = cluster.get_store("outbound_scan_store")
     files = {
@@ -137,22 +137,22 @@ soft_reject_on_timeout = true;
 
 
 def shipper_service() -> str:
-    """The node's Suite Cloud token comes from Stalwart's environment file."""
+    """The node's Mailroom token comes from Stalwart's environment file."""
 
     return f"""[Unit]
-Description=Send the outbound scan records to Suite Cloud
+Description=Send the outbound scan records to Mailroom
 After=network-online.target
 
 [Service]
 Type=oneshot
 EnvironmentFile=-/etc/stalwart/stalwart.env
-Environment=SUITE_CLOUD_SCANS_URL={telemetry.api_url("outbound_scans")}
+Environment=MAILROOM_SCANS_URL={telemetry.api_url("outbound_scans")}
 ExecStart=/usr/bin/python3 {SHIPPER_PATH}
 """
 
 
 SHIPPER_TIMER = """[Unit]
-Description=Send the outbound scan records to Suite Cloud each minute
+Description=Send the outbound scan records to Mailroom each minute
 
 [Timer]
 OnBootSec=1min

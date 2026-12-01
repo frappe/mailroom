@@ -6,13 +6,13 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from suite_cloud.mail.cluster import dns, egress, naming, plan, server_token
-from suite_cloud.mail.doctype.stalwart_node.stalwart_node import validate_ip
-from suite_cloud.mail.stalwart import get_admin_client, get_client
-from suite_cloud.provisioning.ansible import ping
-from suite_cloud.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
-from suite_cloud.telemetry.install import mark_token_installed, rotate_token
-from suite_cloud.utils import dkim_algorithms, get_config, log_exception, validate_version
+from mailroom.mail_service.cluster import dns, egress, naming, old_names, plan, server_token
+from mailroom.mail_service.doctype.stalwart_node.stalwart_node import validate_ip
+from mailroom.mail_service.stalwart import get_admin_client, get_client
+from mailroom.mail_telemetry.install import mark_token_installed, rotate_token
+from mailroom.provisioning.ansible import ping
+from mailroom.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
+from mailroom.utils import dkim_algorithms, get_config, log_exception, validate_version
 
 
 class EgressGateway(Document):
@@ -43,9 +43,9 @@ class EgressGateway(Document):
         ssh_user: DF.Data | None
         ssh_verified: DF.Check
         stalwart_version: DF.Data | None
-        suite_cloud_key: DF.Data | None
-        suite_cloud_secret: DF.Password | None
-        suite_cloud_token_installed: DF.Check
+        mailroom_key: DF.Data | None
+        mailroom_secret: DF.Password | None
+        mailroom_token_installed: DF.Check
         title: DF.Data | None
         status: DF.Literal["Pending", "Provisioning", "Provisioned", "Active", "Failed", "Disabled"]
     # end: auto-generated types
@@ -228,11 +228,13 @@ class EgressGateway(Document):
         client = self.get_client()
         result = client.apply(rendered)
         egress.remove_other_throttles(client)
+        old_names.delete_hooks(client)
         client.reload_settings()
         self.bump_config_version(rendered)
         self.db_set("last_config_sync_at", now(), update_modified=False)
         # Last, so a refused delete leaves the new rules live; the next push retries it.
         destroyed = egress.remove_stale_strategies(client, rendered)
+        old_names.delete_unused(client)
         return {
             "created": result.created,
             "updated": result.updated,
@@ -261,8 +263,8 @@ class EgressGateway(Document):
         return egress.upgrade_gateway(self).name
 
     @frappe.whitelist()
-    def rotate_suite_cloud_token(self) -> str | None:
-        """A new Suite Cloud secret; a job writes it to stalwart.env and restarts Stalwart."""
+    def rotate_mailroom_token(self) -> str | None:
+        """A new Mailroom secret; a job writes it to stalwart.env and restarts Stalwart."""
 
         frappe.only_for("System Manager")
         return rotate_token(self)

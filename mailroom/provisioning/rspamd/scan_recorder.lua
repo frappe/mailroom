@@ -1,11 +1,11 @@
--- Suite Cloud: one JSON line per message a signed-in sender sends, for the outbound scan
--- dashboards, and the SMTP reply of a refused message. suite-cloud-scans.timer sends the lines to
--- Suite Cloud. Written by install-rspamd.yml: do not edit here.
+-- Mailroom: one JSON line per message a signed-in sender sends, for the outbound scan
+-- dashboards, and the SMTP reply of a refused message. mailroom-scans.timer sends the lines to
+-- Mailroom. Written by install-rspamd.yml: do not edit here.
 local rspamd_logger = require "rspamd_logger"
 local rspamd_util = require "rspamd_util"
 local ucl = require "ucl"
 
-local SPOOL = "/var/lib/rspamd/suite-cloud-scans.jsonl"
+local SPOOL = "/var/lib/rspamd/mailroom-scans.jsonl"
 local LINE_BUFFER = 65536 -- one write per line, so the proxy processes never interleave lines
 local REPLY_RULES = 3
 local DESCRIPTION_LENGTH = 80 -- keeps the reply under the 512 bytes an SMTP reply line allows
@@ -128,14 +128,14 @@ local function set_reject_reply(task)
 end
 
 rspamd_config:register_symbol({
-  name = 'SUITE_CLOUD_REJECT_REPLY',
+  name = 'MAILROOM_REJECT_REPLY',
   type = 'idempotent',
   callback = set_reject_reply,
   flags = 'empty,explicit_disable,ignore_passthrough',
 })
 
 rspamd_config:register_symbol({
-  name = 'SUITE_CLOUD_SCAN_RECORD',
+  name = 'MAILROOM_SCAN_RECORD',
   type = 'idempotent',
   callback = record_scan,
   flags = 'empty,explicit_disable,ignore_passthrough',

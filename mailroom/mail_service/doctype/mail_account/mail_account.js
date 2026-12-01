@@ -17,7 +17,7 @@ frappe.ui.form.on('Mail Account', {
 	tenant(frm) {
 		// The tenant follows the domain; a new account starts at its default limit, if it has one.
 		if (!frm.is_new() || !frm.doc.tenant) return
-		frappe.db.get_value('Suite Tenant', frm.doc.tenant, 'default_send_limit').then(({ message }) => {
+		frappe.db.get_value('Mail Tenant', frm.doc.tenant, 'default_send_limit').then(({ message }) => {
 			if (!frm.doc.send_limit && message.default_send_limit) frm.set_value('send_limit', message.default_send_limit)
 		})
 	},

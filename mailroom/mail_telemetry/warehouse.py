@@ -1,6 +1,6 @@
 """Insights' DuckDB: the loader copies staged batches in, and the retention prunes old rows.
 
-Suite Cloud owns one local DuckDB data source in Insights, with one table per kind of telemetry.
+Mailroom owns one local DuckDB data source in Insights, with one table per kind of telemetry.
 Writes go through Insights' write connection, which holds its file lock, so dashboards reading the
 file and this loader never collide: files are checked before the lock is taken, and the lock is
 held only for the insert.
@@ -14,8 +14,8 @@ import pyarrow.parquet as parquet
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
-from suite_cloud.mail.cluster.rspamd import SCAN_FIELDS
-from suite_cloud.telemetry import (
+from mailroom.mail_service.cluster.rspamd import SCAN_FIELDS
+from mailroom.mail_telemetry import (
     CURRENT_METRICS,
     DIMENSIONS,
     EVENTS,
@@ -26,10 +26,10 @@ from suite_cloud.telemetry import (
     TABLES,
     TelemetryTable,
 )
-from suite_cloud.telemetry.spool import Spool
-from suite_cloud.utils import get_config, log_exception
+from mailroom.mail_telemetry.spool import Spool
+from mailroom.utils import get_config, log_exception
 
-DATA_SOURCE = "suite_cloud_telemetry"  # the Insights data source and its file under private files
+DATA_SOURCE = "mailroom_telemetry"  # the Insights data source and its file under private files
 BATCH_FILES = 200  # files loaded under one lock: with 5000 rows each, seconds of hold at most
 DEFAULT_RETENTION_DAYS = 90
 NODE_FIELDS = ("hostname", "cluster", "status", "ipv4_address")
@@ -79,7 +79,7 @@ ATTRIBUTE_REFUSALS = """
 
 
 class Warehouse:
-    """The data source Suite Cloud's telemetry lives in, and the only writer of its file."""
+    """The data source Mailroom's telemetry lives in, and the only writer of its file."""
 
     def __init__(self, data_source: str = DATA_SOURCE, spool: Spool | None = None):
         self.data_source = data_source
@@ -102,7 +102,7 @@ class Warehouse:
         """
 
         if "insights" not in frappe.get_installed_apps():
-            frappe.throw(_("Install the insights app before migrating Suite Cloud: it holds the telemetry."))
+            frappe.throw(_("Install the insights app before migrating Mailroom: it holds the telemetry."))
         if not frappe.db.exists("Insights Data Source v3", self.data_source):
             frappe.get_doc(
                 {
@@ -200,7 +200,7 @@ class Warehouse:
 
     def refresh_tables(self) -> None:
         """Creates the telemetry tables, adds the derived columns an older one lacks, and rewrites
-        the node, mail domain and outbound scan settings tables from Suite Cloud's records.
+        the node, mail domain and outbound scan settings tables from Mailroom's records.
 
         The records are read before the lock is taken. Past a one-time backfill, the file is held
         only for the table checks and three small table swaps.
@@ -401,7 +401,7 @@ def get_scan_settings_row() -> dict:
 
 
 def get_mail_domain_rows() -> list[dict]:
-    titles = dict(frappe.get_all("Suite Tenant", fields=["name", "title"], as_list=True))
+    titles = dict(frappe.get_all("Mail Tenant", fields=["name", "title"], as_list=True))
     return [
         {"domain": domain.name, "tenant": domain.tenant, "tenant_title": titles.get(domain.tenant)}
         for domain in frappe.get_all("Mail Domain", fields=["name", "tenant"])

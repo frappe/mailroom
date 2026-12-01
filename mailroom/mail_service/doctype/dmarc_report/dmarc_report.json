@@ -73,7 +73,7 @@
    "fieldname": "tenant",
    "fieldtype": "Link",
    "label": "Tenant",
-   "options": "Suite Tenant",
+   "options": "Mail Tenant",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "read_only": 1,
@@ -323,7 +323,7 @@
    "fieldtype": "Datetime",
    "label": "Expires On Cluster",
    "read_only": 1,
-   "description": "When Stalwart deletes its copy. The report stays here for the retention set in Suite Cloud Settings."
+   "description": "When Stalwart deletes its copy. The report stays here for the retention set in Mailroom Settings."
   },
   {
    "fieldname": "stalwart_section",
@@ -343,7 +343,7 @@
  "links": [],
  "modified": "2026-10-28 18:40:27.034609",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "DMARC Report",
  "owner": "Administrator",
  "permissions": [
@@ -359,7 +359,7 @@
   },
   {
    "read": 1,
-   "role": "Suite Tenant"
+   "role": "Mail Tenant"
   }
  ],
  "row_format": "Dynamic",

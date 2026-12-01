@@ -5,17 +5,17 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from suite_cloud.mail.stalwart.directory import DISK_QUOTA, GB, Group
-from suite_cloud.mail.tenancy import quotas, sync
-from suite_cloud.mail.tenancy.addresses import (
+from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Group
+from mailroom.mail_service.tenancy import quotas, sync
+from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
     assert_domain_live,
     get_tenant_domain,
     validate_email_address,
 )
-from suite_cloud.mail.tenancy.quotas import QuotaHolder
-from suite_cloud.mail.tenancy.usage import used_disk_by_name
-from suite_cloud.utils import alias_payloads, child_rows, utc_iso
+from mailroom.mail_service.tenancy.quotas import QuotaHolder
+from mailroom.mail_service.tenancy.usage import used_disk_by_name
+from mailroom.utils import alias_payloads, child_rows, utc_iso
 
 
 class MailGroup(QuotaHolder, Document):
@@ -27,7 +27,7 @@ class MailGroup(QuotaHolder, Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
+        from mailroom.mail_service.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
 
         aliases: DF.Table[MailAddressAlias]
         cluster: DF.Link | None
@@ -54,7 +54,7 @@ class MailGroup(QuotaHolder, Document):
         self.cluster = domain.cluster
         if self.is_new() and not self.flags.adopting:
             assert_domain_live(domain)
-        tenant = frappe.get_cached_doc("Suite Tenant", self.tenant)
+        tenant = frappe.get_cached_doc("Mail Tenant", self.tenant)
         if self.is_new() and not self.flags.adopting:
             tenant.assert_can_add_group()
         quotas.validate(self)

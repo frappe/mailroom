@@ -5,13 +5,14 @@ import frappe
 from frappe.query_builder import Table
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.mail.stalwart import forget_sessions
-from suite_cloud.mail.stalwart.credentials import AppPasswordService
-from suite_cloud.mail.stalwart.errors import StalwartRejectedError
-from suite_cloud.mail.tenancy.addresses import get_tenant_domain
-from suite_cloud.mail.tests.fake_stalwart import FakeError, FakeStalwart
-from suite_cloud.mail.tests.fixtures import (
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from mailroom.mail_service.stalwart import forget_sessions
+from mailroom.mail_service.stalwart.credentials import AppPasswordService
+from mailroom.mail_service.stalwart.errors import StalwartRejectedError
+from mailroom.mail_service.tenancy.addresses import get_tenant_domain
+from mailroom.mail_service.tenancy.placement import pick_cluster
+from mailroom.mail_service.tests.fake_stalwart import FakeError, FakeStalwart
+from mailroom.mail_service.tests.fixtures import (
     TENANT_OWNER,
     activate_cluster,
     clear_request_cache,
@@ -19,12 +20,13 @@ from suite_cloud.mail.tests.fixtures import (
     make_cluster,
     make_owner,
     make_tenant,
+    make_zone,
+    no_cluster_to_place_on,
     resolved_domain_records,
 )
-from suite_cloud.patches.v1_0 import add_credential_quotas
-from suite_cloud.suite_cloud.doctype.suite_tenant.suite_tenant import MailNotConfiguredError, owner_query
-from suite_cloud.tests.fixtures import ROOT_DOMAIN
-from suite_cloud.utils import user_context
+from mailroom.mailroom.doctype.mail_tenant.mail_tenant import MailNotConfiguredError, owner_query
+from mailroom.tests.fixtures import ROOT_DOMAIN
+from mailroom.utils import clear_config_cache, user_context
 
 
 class TenancyTestCase(IntegrationTestCase):
@@ -58,7 +60,7 @@ class TenancyTestCase(IntegrationTestCase):
     def tearDown(self) -> None:
         # Only the fixture sites: the dev site holds real accounts, and deleting those even
         # inside the rolled-back transaction serialises each one, which asks the live cluster.
-        tenants = frappe.get_all("Suite Tenant", {"title": ["like", "%.frappe.test"]}, pluck="name")
+        tenants = frappe.get_all("Mail Tenant", {"title": ["like", "%.frappe.test"]}, pluck="name")
         for doctype in ("Mail Account", "Mail Group", "Mailing List", "Mail Domain"):
             for name in frappe.get_all(doctype, {"tenant": ["in", tenants]}, pluck="name"):
                 frappe.delete_doc(doctype, name, force=True, ignore_permissions=True, ignore_on_trash=True)
@@ -84,26 +86,26 @@ class TenancyTestCase(IntegrationTestCase):
         return account
 
 
-class TestSuiteTenant(TenancyTestCase):
+class TestMailTenant(TenancyTestCase):
     def test_site_gets_credentials_and_an_owner(self) -> None:
         self.assertEqual(UUID(self.tenant.name).version, 7)
         self.assertEqual(len(self.tenant.new_secret), 40)
         self.assertEqual(self.tenant.get_password("secret"), self.tenant.new_secret)
         self.assertEqual(self.tenant.user, TENANT_OWNER)
         self.assertEqual(self.tenant.contact_email, TENANT_OWNER)  # the owner's email until set
-        self.assertEqual((self.tenant.tenant_type, self.tenant.status), ("Suite Site", "Active"))
+        self.assertEqual(self.tenant.status, "Active")
         self.assertEqual(self.tenant.to_api()["jmap_url"], self.cluster.base_url)
 
         # One user may own several tenants; a tenant without an owner is refused.
         other = make_tenant(self.cluster, "other.frappe.test")
         self.assertEqual(other.user, TENANT_OWNER)
-        orphan = frappe.get_doc({"doctype": "Suite Tenant", "title": "orphan.frappe.test"})
+        orphan = frappe.get_doc({"doctype": "Mail Tenant", "title": "orphan.frappe.test"})
         self.assertRaises(frappe.MandatoryError, orphan.insert)
 
     def test_owners_need_and_keep_the_tenant_role(self) -> None:
         plain = make_owner("plain@frappe.test", with_role=False)
-        tenant = frappe.get_doc({"doctype": "Suite Tenant", "title": "other.frappe.test", "user": plain})
-        self.assertRaisesRegex(frappe.ValidationError, "Suite Tenant role", tenant.insert)
+        tenant = frappe.get_doc({"doctype": "Mail Tenant", "title": "other.frappe.test", "user": plain})
+        self.assertRaisesRegex(frappe.ValidationError, "Mail Tenant role", tenant.insert)
 
         owner = frappe.get_doc("User", TENANT_OWNER)
         owner.set("roles", [])
@@ -116,13 +118,6 @@ class TestSuiteTenant(TenancyTestCase):
         with user_context(TENANT_OWNER):
             self.assertRaises(frappe.PermissionError, owner_query, "User", "", "name", 0, 20, None)
 
-    def test_owners_from_before_the_role_existed_receive_it(self) -> None:
-        from suite_cloud.patches.v1_0 import grant_owner_role
-
-        frappe.db.delete("Has Role", {"parent": TENANT_OWNER, "role": "Suite Tenant"})
-        grant_owner_role.execute()
-        self.assertTrue(frappe.db.exists("Has Role", {"parent": TENANT_OWNER, "role": "Suite Tenant"}))
-
     def test_owners_reach_only_their_own_tenants_documents(self) -> None:
         mine = self.make_domain()
         other = make_tenant(self.cluster, "other.frappe.test", user=make_owner("other@frappe.test"))
@@ -134,27 +129,42 @@ class TestSuiteTenant(TenancyTestCase):
             self.assertEqual(frappe.get_list("Mail Domain", pluck="name"), [mine.name])
             self.assertTrue(frappe.has_permission("Mail Domain", "write", mine))
             self.assertFalse(frappe.has_permission("Mail Domain", "read", theirs))
-            self.assertEqual(frappe.get_list("Suite Tenant", pluck="name"), [self.tenant.name])
-            self.assertFalse(frappe.has_permission("Suite Tenant", "read", other))
+            self.assertEqual(frappe.get_list("Mail Tenant", pluck="name"), [self.tenant.name])
+            self.assertFalse(frappe.has_permission("Mail Tenant", "read", other))
             # Level 0 holds what a tenant may change about itself; the rest is the operator's.
-            tenant = frappe.get_doc("Suite Tenant", self.tenant.name)
+            tenant = frappe.get_doc("Mail Tenant", self.tenant.name)
             tenant.title, tenant.max_domains = "renamed.frappe.test", 99  # the suffix keeps tearDown's eye
             tenant.save()
             self.assertEqual((tenant.title, tenant.max_domains), ("renamed.frappe.test", 10))
 
-    def test_tenants_from_before_the_type_existed_are_suite_sites(self) -> None:
-        from suite_cloud.patches.v1_0 import fill_tenant_type
+    def test_only_operators_add_a_domain_in_the_tenant_mail_zone(self) -> None:
+        zone = make_zone("tenants.test", is_default=0)
+        frappe.db.set_single_value("Mailroom Settings", "tenant_mail_zone", zone.name)
+        self.addCleanup(clear_config_cache)
+        self.addCleanup(frappe.db.set_single_value, "Mailroom Settings", "tenant_mail_zone", None)
+        clear_config_cache()
+        domain = {
+            "doctype": "Mail Domain",
+            "domain_name": "acme.tenants.test",
+            "tenant": self.tenant.name,
+            "hosted": 1,
+        }
+        with user_context(TENANT_OWNER):
+            self.assertRaisesRegex(frappe.PermissionError, "Only operators", frappe.get_doc(domain).insert)
+        self.assertTrue(frappe.get_doc(domain).insert().hosted)
 
-        self.tenant.db_set("tenant_type", "", update_modified=False)
-        fill_tenant_type.execute()
-        self.assertEqual(frappe.db.get_value("Suite Tenant", self.tenant.name, "tenant_type"), "Suite Site")
+    def test_a_tenant_goes_to_its_mail_region_s_cluster_or_the_default(self) -> None:
+        self.cluster.db_set("is_default", 1)
+        self.assertEqual(pick_cluster(self.cluster.region), self.cluster.name)
+        self.assertEqual(pick_cluster("elsewhere"), pick_cluster())
+        self.assertEqual(pick_cluster(), frappe.db.get_value("Stalwart Cluster", {"is_default": 1}))
 
     def test_site_needs_an_active_cluster(self) -> None:
         self.cluster.db_set("status", "Pending")
         frappe.clear_document_cache("Stalwart Cluster", self.cluster.name)
         tenant = frappe.get_doc(
             {
-                "doctype": "Suite Tenant",
+                "doctype": "Mail Tenant",
                 "title": "other.frappe.test",
                 "stalwart_cluster": self.cluster.name,
                 "user": TENANT_OWNER,
@@ -163,15 +173,15 @@ class TestSuiteTenant(TenancyTestCase):
         self.assertRaisesRegex(frappe.ValidationError, "not active", tenant.insert)
 
     def test_mail_waits_for_a_cluster(self) -> None:
-        # A Suite Site tenant is placed on a cluster at once; a team waits for one to be named.
         tenant = frappe.get_doc(
             {
-                "doctype": "Suite Tenant",
+                "doctype": "Mail Tenant",
                 "title": "other.frappe.test",
-                "tenant_type": "Team",
                 "user": TENANT_OWNER,
             }
-        ).insert()
+        )
+        with no_cluster_to_place_on():
+            tenant.insert()
         profile = tenant.to_api()
         self.assertEqual(
             (profile["cluster"], profile["jmap_url"], profile["mail_hostname"]), (None, None, None)
@@ -201,15 +211,15 @@ class TestSuiteTenant(TenancyTestCase):
 
         self.tenant.suspend()
         self.assertEqual(
-            frappe.db.get_value("Suite Tenant", self.tenant.name, ["enabled", "status"]), (1, "Suspended")
+            frappe.db.get_value("Mail Tenant", self.tenant.name, ["enabled", "status"]), (1, "Suspended")
         )
         self.tenant.resume()
-        self.assertEqual(frappe.db.get_value("Suite Tenant", self.tenant.name, "status"), "Active")
+        self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "status"), "Active")
 
         self.make_domain()
         self.make_account("a@acme.com")
         self.tenant.archive(delete_data=True)
-        self.assertEqual(frappe.db.get_value("Suite Tenant", self.tenant.name, "status"), "Archived")
+        self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "status"), "Archived")
         self.assertFalse(frappe.db.exists("Mail Domain", "acme.com"))
         self.assertEqual(self.fake.all("Domain"), [])
         self.assertEqual([a for a in self.fake.all("Account") if a["name"] != "admin"], [])
@@ -255,7 +265,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertFalse(domain.is_verified)
 
     def test_adoption_records_what_the_cluster_holds_without_pushing(self) -> None:
-        from suite_cloud.mail.tenancy.adopt import adopt_directory
+        from mailroom.mail_service.tenancy.adopt import adopt_directory
 
         gb = 1024**3
         domain_id = self.fake._add(
@@ -443,7 +453,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertEqual(domain.catch_all_address, "inbox@acme.com")
 
     def test_hourly_refresh_only_touches_domains_that_need_it(self) -> None:
-        from suite_cloud.mail.doctype.mail_domain.mail_domain import refresh_rotating_domains
+        from mailroom.mail_service.doctype.mail_domain.mail_domain import refresh_rotating_domains
 
         domain = self.make_domain()
         selectors = sorted(
@@ -501,12 +511,12 @@ class TestMailDomain(TenancyTestCase):
 
     def test_domain_limits_reserved_names_and_ownership(self) -> None:
         self.tenant.db_set("max_domains", 1)
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         self.make_domain()
         self.assertRaisesRegex(frappe.ValidationError, "limit", self.make_domain, "second.com")
 
         self.tenant.db_set("max_domains", 5)
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         self.assertRaisesRegex(
             frappe.ValidationError,
             "belongs to the mail service",
@@ -601,7 +611,7 @@ class TestMailDomain(TenancyTestCase):
         def resolve(fqdn, type, value):
             return None if "_domainkey" in fqdn else True  # DKIM lookups time out
 
-        module = "suite_cloud.mail.doctype.mail_domain.mail_domain"
+        module = "mailroom.mail_service.doctype.mail_domain.mail_domain"
         with (
             patch(f"{module}.verify_dns_record", side_effect=resolve),
             patch(f"{module}.verify_spf_record", return_value=True) as spf,
@@ -636,7 +646,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertTrue(domain.compute_is_verified())
 
     def test_hourly_verification_leaves_a_skipped_domain_alone(self) -> None:
-        from suite_cloud.mail.doctype.mail_domain.mail_domain import domains_due_for_verification
+        from mailroom.mail_service.doctype.mail_domain.mail_domain import domains_due_for_verification
 
         # Verified by hand with no record resolved: the hourly check would take it offline again.
         by_hand = self.make_domain()
@@ -658,7 +668,7 @@ class TestMailDomain(TenancyTestCase):
         )
 
     def test_mail_service_tenant_adds_a_zone_apex_only(self) -> None:
-        from suite_cloud.mail.tenancy.addresses import assert_domain_not_reserved
+        from mailroom.mail_service.tenancy.addresses import assert_domain_not_reserved
 
         other = make_tenant(self.cluster, "other.frappe.test")
         configure_settings(mail_service_tenant=self.tenant.name)
@@ -716,7 +726,7 @@ class TestMailDomain(TenancyTestCase):
         self.assertTrue(domain.is_verified)  # liveness only changes on a verification run
 
     def test_replacement_cut_short_reports_a_keyless_domain_and_reruns(self) -> None:
-        from suite_cloud.mail.stalwart.errors import StalwartKeylessDomainError
+        from mailroom.mail_service.stalwart.errors import StalwartKeylessDomainError
 
         domain = self.make_domain()
         real_set = FakeStalwart._set
@@ -762,7 +772,7 @@ class TestMailDomain(TenancyTestCase):
 
         with (
             patch.object(FakeStalwart, "_zone_file", lagging_zone_file),
-            patch("suite_cloud.mail.stalwart.directory.time.sleep") as sleep,
+            patch("mailroom.mail_service.stalwart.directory.time.sleep") as sleep,
         ):
             domain = self.make_domain()
 
@@ -1065,7 +1075,7 @@ class TestMailAccount(TenancyTestCase):
         self.assertRaisesRegex(frappe.ValidationError, "reserved", account.save)
         account.reload()
 
-        # Rows travel like app passwords; the operator's rotation adds the Suite Cloud key on top.
+        # Rows travel like app passwords; the operator's rotation adds the Mailroom key on top.
         account.append("api_keys", {"description": "Reporting", "expires_at": "2027-01-01 00:00:00"})
         account.save()
         reporting = account.api_keys[0]
@@ -1083,25 +1093,6 @@ class TestMailAccount(TenancyTestCase):
         account.append("quotas", {"quota": "maxApiKeys", "value": 1})
         account.append("api_keys", {"description": "One too many"})
         self.assertRaisesRegex(frappe.ValidationError, "at most 1 API key", account.save)
-
-    def test_patch_adds_the_credential_limits_to_older_accounts(self) -> None:
-        account = self.make_account("erin@acme.com")
-        frappe.db.delete(
-            "Mail Quota", {"parent": account.name, "quota": ["in", ["maxAppPasswords", "maxApiKeys"]]}
-        )
-        live = self.fake.objects["Account"][account.stalwart_id]["quotas"]
-        live.pop("maxAppPasswords")
-        live.pop("maxApiKeys")
-
-        add_credential_quotas.execute()
-        add_credential_quotas.execute()  # a second run changes nothing
-        quota_map = frappe.get_doc("Mail Account", account.name).quota_map()
-        self.assertEqual((quota_map["maxAppPasswords"], quota_map["maxApiKeys"]), (10, 10))
-        live = self.fake.objects["Account"][account.stalwart_id]["quotas"]
-        self.assertEqual((live["maxAppPasswords"], live["maxApiKeys"]), (10, 10))
-        self.assertEqual(
-            len(frappe.get_all("Mail Quota", {"parent": account.name, "quota": ["like", "max%Keys"]})), 1
-        )
 
     def test_address_uniqueness_and_ownership(self) -> None:
         self.make_account("carol@acme.com", aliases=[{"alias_email": "cc@acme.com"}])
@@ -1131,7 +1122,7 @@ class TestMailAccount(TenancyTestCase):
         )
 
         self.tenant.db_set("max_accounts", 1)
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         self.assertRaisesRegex(frappe.ValidationError, "limit", self.make_account, "g@acme.com")
 
     def test_other_quotas_are_known_positive_and_listed_once(self) -> None:
@@ -1167,7 +1158,7 @@ class TestMailAccount(TenancyTestCase):
         self.assertEqual(self.fake.get("Account", group.stalwart_id)["quotas"]["maxEmails"], 100)
 
     def test_disk_quotas_are_what_the_site_asks_for(self) -> None:
-        tenant = frappe.get_doc("Suite Tenant", self.tenant.name)
+        tenant = frappe.get_doc("Mail Tenant", self.tenant.name)
         tenant.max_disk_gb = -1
         self.assertRaisesRegex(frappe.ValidationError, "negative", tenant.save)
         tenant.reload()
@@ -1185,29 +1176,29 @@ class TestMailAccount(TenancyTestCase):
         self.assertEqual(account.to_api()["disk_quota_gb"], 0)
         self.assertEqual(self.make_account("q2@acme.com", disk_quota_gb=0).quota_map()["maxAppPasswords"], 10)
 
-        key = f"suite_cloud:disk-usage:{self.tenant.name}"
+        key = f"mailroom:disk-usage:{self.tenant.name}"
         frappe.cache.delete_value(key)
         self.addCleanup(frappe.cache.delete_value, key)
         self.fake.find("Account", name="q1")["usedDiskQuota"] = 4096
-        usage = frappe.get_doc("Suite Tenant", self.tenant.name).to_api()["usage"]
+        usage = frappe.get_doc("Mail Tenant", self.tenant.name).to_api()["usage"]
         self.assertNotIn("allocated_disk_gb", usage)
         self.assertEqual(usage["used_disk_bytes"], 4096)
 
     def test_group_and_mailing_list_limits(self) -> None:
         self.tenant.db_set({"max_groups": 1, "max_mailing_lists": 0})  # one group exists; lists unlimited
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         group = frappe.get_doc({"doctype": "Mail Group", "email": "ops@acme.com", "tenant": self.tenant.name})
         self.assertRaisesRegex(frappe.ValidationError, "limit of 1 groups", group.insert)
         frappe.get_doc(
             {"doctype": "Mailing List", "email": "news@acme.com", "tenant": self.tenant.name}
         ).insert()
         self.tenant.db_set("max_mailing_lists", 1)
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         more = frappe.get_doc(
             {"doctype": "Mailing List", "email": "more@acme.com", "tenant": self.tenant.name}
         )
         self.assertRaisesRegex(frappe.ValidationError, "mailing lists", more.insert)
-        usage = frappe.get_doc("Suite Tenant", self.tenant.name).to_api()["usage"]
+        usage = frappe.get_doc("Mail Tenant", self.tenant.name).to_api()["usage"]
         self.assertEqual((usage["groups"], usage["mailing_lists"]), (1, 1))
 
     def test_group_delete_clears_membership(self) -> None:

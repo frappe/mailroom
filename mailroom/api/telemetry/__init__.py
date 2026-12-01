@@ -1,10 +1,10 @@
 """The telemetry API: Stalwart pushes its events and metrics, and the messages it queued for the
 sending usage; each node's scan shipper pushes what its Rspamd scored.
 
-Stalwart and the shipper send ``Authorization: Bearer <key>.<secret>``, the Suite Cloud token of the
+Stalwart and the shipper send ``Authorization: Bearer <key>.<secret>``, the Mailroom token of the
 one node or gateway that sent the request (``server_token``). ``webhook``, ``otlp`` and
 ``outbound_scans`` take any server's token
-while telemetry is on; the sending-usage WebHook (``suite_cloud.api.send_usage``) takes a
+while telemetry is on; the sending-usage WebHook (``mailroom.api.send_usage``) takes a
 Stalwart Node's whatever telemetry is set to. The ``authenticate`` auth hook checks the token and runs the
 request as the telemetry user, which holds no role, so a token opens nothing but these methods. A
 batch is staged as one parquet file and acknowledged; the warehouse loads it later. The cache notes
@@ -20,9 +20,9 @@ from frappe.utils import cint, now_datetime
 from google.protobuf.message import DecodeError
 from werkzeug.wrappers import Response
 
-from suite_cloud.api.tenant import InvalidInputError, assert_arguments, throttle
-from suite_cloud.mail.cluster import server_token
-from suite_cloud.telemetry import (
+from mailroom.api.tenant import InvalidInputError, assert_arguments, throttle
+from mailroom.mail_service.cluster import server_token
+from mailroom.mail_telemetry import (
     EVENTS,
     METRICS,
     OUTBOUND_SCAN_SYMBOLS,
@@ -30,19 +30,19 @@ from suite_cloud.telemetry import (
     TELEMETRY_USER,
     status,
 )
-from suite_cloud.telemetry import outbound_scans as scans_module
-from suite_cloud.telemetry.push import (
+from mailroom.mail_telemetry import outbound_scans as scans_module
+from mailroom.mail_telemetry.push import (
     STREAM_EVENTS,
     get_batch_id,
     get_event_rows,
     get_metric_rows,
     get_metrics_batch_id,
 )
-from suite_cloud.telemetry.spool import Spool
-from suite_cloud.utils import get_config, log_error
+from mailroom.mail_telemetry.spool import Spool
+from mailroom.utils import get_config, log_error
 
-API_PATHS = ("/api/v2/method/suite_cloud.api.telemetry.", "/api/method/suite_cloud.api.telemetry.")
-HOOK_PATHS = ("/api/v2/method/suite_cloud.api.send_usage.", "/api/method/suite_cloud.api.send_usage.")
+API_PATHS = ("/api/v2/method/mailroom.api.telemetry.", "/api/method/mailroom.api.telemetry.")
+HOOK_PATHS = ("/api/v2/method/mailroom.api.send_usage.", "/api/method/mailroom.api.send_usage.")
 DEFAULT_REQUESTS_PER_MINUTE = 300  # the settings' defaults, used until the site has them
 WEBHOOK_EVENT_LIMIT = 65536  # what one request may stage; Stalwart sends every waiting event at once
 SCAN_LIMIT = 5000  # the shipper sends 2000 records per request
@@ -51,7 +51,7 @@ SOURCE = "stalwart"
 
 def authenticate() -> None:
     """Frappe auth hook: a bearer token on the telemetry API or the sending-usage WebHook is a
-    server's Suite Cloud token.
+    server's Mailroom token.
 
     Elsewhere a bearer token is Frappe's own OAuth business, so the hook leaves it alone.
     """
@@ -86,7 +86,7 @@ def get_caller(token: str, is_hook: bool) -> frappe._dict | None:
 
 
 def hook_api(fn: Callable) -> Callable:
-    """Only a Stalwart Node, signed in with its Suite Cloud token, may call the method. It is not
+    """Only a Stalwart Node, signed in with its Mailroom token, may call the method. It is not
     throttled: a refused batch would be counted late."""
 
     @wraps(fn)
@@ -102,7 +102,7 @@ def hook_api(fn: Callable) -> Callable:
 
 
 def push_api(fn: Callable) -> Callable:
-    """Only Stalwart, signed in with a server's Suite Cloud token, may call the method. Each server
+    """Only Stalwart, signed in with a server's Mailroom token, may call the method. Each server
     is throttled on its own."""
 
     @wraps(fn)

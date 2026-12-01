@@ -38,16 +38,11 @@
    "group": "Mail",
    "link_doctype": "Stalwart Cluster",
    "link_fieldname": "region"
-  },
-  {
-   "group": "Hosting",
-   "link_doctype": "Region",
-   "link_fieldname": "mail_region"
   }
  ],
- "modified": "2026-10-31 12:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "Mail Region",
  "naming_rule": "By fieldname",
  "owner": "Administrator",

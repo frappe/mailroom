@@ -4,12 +4,12 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import add_days
 
-from suite_cloud.api.mail import dmarc, domains
-from suite_cloud.mail import reports
-from suite_cloud.mail.doctype.dmarc_report import dmarc_report
-from suite_cloud.mail.tenancy import sync
-from suite_cloud.mail.tests.fixtures import error_log_count, latest_error_log_method
-from suite_cloud.mail.tests.test_tenant_api import TenantApiTestCase
+from mailroom.api.mail import dmarc, domains
+from mailroom.mail_service import reports
+from mailroom.mail_service.doctype.dmarc_report import dmarc_report
+from mailroom.mail_service.tenancy import sync
+from mailroom.mail_service.tests.fixtures import error_log_count, latest_error_log_method
+from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 
 
 def stalwart_report(
@@ -67,7 +67,7 @@ def record(source_ip: str, count: int, dkim: str = "pass", spf: str = "pass") ->
 # The fixtures cover 16-17 September 2026; the clock is frozen the day after, so the summary
 # windows and the retention cutoffs mean the same thing whenever the tests run.
 NOW = datetime(2026, 9, 18, 12, 0, 0)
-CLOCK = "suite_cloud.mail.reports.now_datetime"
+CLOCK = "mailroom.mail_service.reports.now_datetime"
 
 
 class TestDmarcReports(TenantApiTestCase):
@@ -334,12 +334,12 @@ class TestDmarcReports(TenantApiTestCase):
         self.fake._add("DmarcExternalReport", stalwart_report("acme.com"))
         self.fetch()
         frappe.db.set_value("DMARC Report", {"cluster": self.cluster.name}, "expires_at", add_days(NOW, -1))
-        with patch("suite_cloud.mail.reports.get_config", return_value=-30):
+        with patch("mailroom.mail_service.reports.get_config", return_value=-30):
             dmarc_report.prune_expired_reports()
         self.assertEqual(len(self.report_names()), 1)
-        settings = frappe.get_doc("Suite Cloud Settings")
+        settings = frappe.get_doc("Mailroom Settings")
         settings.dmarc_report_retention_days = 0
         self.assertRaises(frappe.ValidationError, settings.save, ignore_permissions=True)
-        settings = frappe.get_doc("Suite Cloud Settings")
+        settings = frappe.get_doc("Mailroom Settings")
         settings.dmarc_report_retention_days = None
         self.assertRaises(frappe.ValidationError, settings.save, ignore_permissions=True)

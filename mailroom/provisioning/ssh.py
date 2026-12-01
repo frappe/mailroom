@@ -52,7 +52,7 @@ def known_hosts_file(target: SSHTarget) -> Iterator[str]:
 
     if not target.host_keys:
         raise UnknownHostError(f"{target.host}: verify SSH first so its host key is recorded")
-    fd, path = tempfile.mkstemp(prefix="suite-cloud-", suffix=".known_hosts", dir=scratch_dir())
+    fd, path = tempfile.mkstemp(prefix="mailroom-", suffix=".known_hosts", dir=scratch_dir())
     try:
         with os.fdopen(fd, "w") as f:
             f.write(target.host_keys.rstrip("\n") + "\n")
@@ -81,7 +81,7 @@ def generate_keypair(comment: str) -> tuple[str, str]:
 def private_key_file(private_key: str) -> Iterator[str]:
     """Writes the key to a 0600 temp file for the duration of a play, then removes it."""
 
-    fd, path = tempfile.mkstemp(prefix="suite-cloud-", suffix=".key", dir=scratch_dir())
+    fd, path = tempfile.mkstemp(prefix="mailroom-", suffix=".key", dir=scratch_dir())
     try:
         with os.fdopen(fd, "w") as f:
             f.write(private_key.rstrip("\n") + "\n")

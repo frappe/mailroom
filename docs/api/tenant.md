@@ -1,6 +1,6 @@
 # Tenant
 
-Module `suite_cloud.api.tenant`. The conventions are in the [overview](README.md).
+Module `mailroom.api.tenant`. The conventions are in the [overview](README.md).
 
 ## `ping`
 
@@ -34,13 +34,12 @@ Confirms the credentials and returns the tenant profile, including where its mai
     "accounts": 41,
     "groups": 3,
     "mailing_lists": 1,
-    "used_disk_bytes": 734003200,
-    "emails_sent": 182
+    "used_disk_bytes": 734003200
   }
 }
 ```
 
-`status` is `Active`, `Suspended` or `Archived`. `cluster`, `jmap_url` and `mail_hostname` are `null` until an operator sets the tenant up for Mail; until then every mail call answers a 422 `MailNotConfiguredError`, while the tenant calls on this page keep working. A limit of `null` means no limit. `max_disk_gb` is the disk the tenant's plan includes; it does not cap the quotas of the tenant's accounts and groups. `default_daily_send_limit` is the [send limit](accounts.md#send-limits) a new account starts at (`null` until the tenant has a cluster), `send_limits` the values an account's limit may take (empty until then), and `custom_send_limits` says whether the tenant may set an account's limit itself. `used_disk_bytes` is the figure [`get_disk_usage`](#get_disk_usage) answers, or `null` when the mail server cannot answer. `emails_sent` counts the emails the tenant's sites sent through Suite Cloud this calendar month, by when each was sent; see [Email](email.md).
+`status` is `Active`, `Suspended` or `Archived`. `cluster`, `jmap_url` and `mail_hostname` are `null` until an operator sets the tenant up for Mail; until then every mail call answers a 422 `MailNotConfiguredError`, while the tenant calls on this page keep working. A limit of `null` means no limit. `max_disk_gb` is the disk the tenant's plan includes; it does not cap the quotas of the tenant's accounts and groups. `default_daily_send_limit` is the [send limit](accounts.md#send-limits) a new account starts at (`null` until the tenant has a cluster), `send_limits` the values an account's limit may take (empty until then), and `custom_send_limits` says whether the tenant may set an account's limit itself. `used_disk_bytes` is the figure [`get_disk_usage`](#get_disk_usage) answers, or `null` when the mail server cannot answer.
 
 ## `get_disk_usage`
 
@@ -59,7 +58,7 @@ Answers the disk the tenant's accounts and groups use together, as the mail serv
 }
 ```
 
-Suite Cloud asks the mail server for every account and group of the tenant in as few calls as the server allows, then keeps the sum for 5 minutes. A call inside that time answers the kept figure and `fetched_at` says when it was read. `fresh` reads the mail server again and replaces the kept figure. When the mail server cannot answer, the call fails with a 503 and nothing is kept, so a partial sum is never served.
+Mailroom asks the mail server for every account and group of the tenant in as few calls as the server allows, then keeps the sum for 5 minutes. A call inside that time answers the kept figure and `fetched_at` says when it was read. `fresh` reads the mail server again and replaces the kept figure. When the mail server cannot answer, the call fails with a 503 and nothing is kept, so a partial sum is never served.
 
 ## `get_send_usage`
 
@@ -80,7 +79,7 @@ Answers the recipients the tenant's accounts sent per UTC month, newest first. A
 }
 ```
 
-A month sums the days Suite Cloud keeps, so it reaches back only as far as the Sending Usage Retention, 90 days by default; an older month comes back partly or not at all. A deleted account's usage stays in its tenant's months. [`get_send_usage`](accounts.md#get_send_usage) on an account answers its days.
+A month sums the days Mailroom keeps, so it reaches back only as far as the Sending Usage Retention, 90 days by default; an older month comes back partly or not at all. A deleted account's usage stays in its tenant's months. [`get_send_usage`](accounts.md#get_send_usage) on an account answers its days.
 
 ## `update_tenant_profile`
 
@@ -89,6 +88,6 @@ A month sums the days Suite Cloud keeps, so it reaches back only as far as the S
 | Parameter | Type | Meaning |
 | --- | --- | --- |
 | `title` | string | The tenant's workspace name, shown to operators. It cannot be empty. |
-| `contact_email` | string | Where Suite Cloud sends tenant-specific notices. An empty string puts it back to the owner's email. |
+| `contact_email` | string | Where Mailroom sends tenant-specific notices. An empty string puts it back to the owner's email. |
 
-Only the fields passed change. Returns the tenant profile as `ping` does. The Suite app sends both fields whenever its settings change.
+Only the fields passed change. Returns the tenant profile as `ping` does.

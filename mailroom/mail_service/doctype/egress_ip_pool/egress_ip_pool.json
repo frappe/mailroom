@@ -81,7 +81,7 @@
  "links": [
   {
    "group": "Users",
-   "link_doctype": "Suite Tenant",
+   "link_doctype": "Mail Tenant",
    "link_fieldname": "egress_pool"
   },
   {
@@ -97,7 +97,7 @@
  ],
  "modified": "2026-10-28 18:15:24.800932",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "Egress IP Pool",
  "naming_rule": "Expression",
  "owner": "Administrator",

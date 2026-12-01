@@ -1,11 +1,11 @@
 import frappe
 
-from suite_cloud.telemetry import TELEMETRY_USER
-from suite_cloud.telemetry.warehouse import Warehouse
+from mailroom.mail_telemetry import TELEMETRY_USER
+from mailroom.mail_telemetry.warehouse import Warehouse
 
 # The role every tenant owner holds: no desk, and on each DocType only what a tenant owns
-# (see suite_cloud.mail.tenancy.permissions). Operators are System Managers.
-ROLES = (("Suite Tenant", 0),)
+# (see mailroom.mail_service.tenancy.permissions). Operators are System Managers.
+ROLES = (("Mail Tenant", 0),)
 
 
 def after_install() -> None:
@@ -57,10 +57,10 @@ def ensure_setting_defaults() -> None:
     """Fills settings fields added after the singleton was first saved with their defaults.
 
     Field defaults only apply to new documents, so an existing site would otherwise fail the
-    mandatory check the next time anyone saves Suite Cloud Settings.
+    mandatory check the next time anyone saves Mailroom Settings.
     """
 
-    settings = frappe.get_single("Suite Cloud Settings")
+    settings = frappe.get_single("Mailroom Settings")
     changed = False
     for field in settings.meta.fields:
         if field.default and settings.get(field.fieldname) in (None, ""):
@@ -70,4 +70,4 @@ def ensure_setting_defaults() -> None:
     if changed:
         settings.flags.ignore_mandatory = True
         settings.save(ignore_permissions=True)
-        frappe.clear_document_cache("Suite Cloud Settings", "Suite Cloud Settings")
+        frappe.clear_document_cache("Mailroom Settings", "Mailroom Settings")

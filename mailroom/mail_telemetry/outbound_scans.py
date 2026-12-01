@@ -13,9 +13,9 @@ from uuid import NAMESPACE_URL, uuid5
 import orjson
 from frappe.utils import flt
 
-from suite_cloud.mail.cluster.rspamd import SCAN_FIELDS
-from suite_cloud.telemetry.push import Skipped
-from suite_cloud.utils import get_config, get_system_zone
+from mailroom.mail_service.cluster.rspamd import SCAN_FIELDS
+from mailroom.mail_telemetry.push import Skipped
+from mailroom.utils import get_config, get_system_zone
 
 ADDRESS_LIMIT = 320
 TEXT_LIMIT = 998  # a header line's limit; Message-IDs are shorter in practice

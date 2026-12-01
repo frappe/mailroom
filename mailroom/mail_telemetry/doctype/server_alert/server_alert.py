@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""One condition the alert checker (``suite_cloud.telemetry.alerts``) found on a server: its metrics
+"""One condition the alert checker (``mailroom.mail_telemetry.alerts``) found on a server: its metrics
 or its outbound scan shipper went silent, or it logs too many errors."""
 
 from uuid import uuid7

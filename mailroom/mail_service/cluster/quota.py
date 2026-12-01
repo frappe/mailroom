@@ -1,7 +1,7 @@
 """The sending limits on the cluster's side. Stalwart enforces them: one inbound throttle per Mail
 Send Limit of the cluster counts each signed-in account's recipients per UTC day, and a Memory
 Lookup Key-Value names each account's limit. An account without a key gets the cluster's default. A
-WebHook sends each queued message to Suite Cloud, which counts it. Mail Account owns the limit; the
+WebHook sends each queued message to Mailroom, which counts it. Mail Account owns the limit; the
 keys are a copy."""
 
 from typing import TYPE_CHECKING
@@ -10,32 +10,30 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from suite_cloud.mail.cluster import server_token
-from suite_cloud.mail.cluster.lookup_keys import create_key, delete_key
-from suite_cloud.mail.cluster.plan import as_list, as_set
-from suite_cloud.mail.cluster.telemetry import public_url
-from suite_cloud.mail.send_usage import QUEUED_EVENT
-from suite_cloud.mail.stalwart.errors import StalwartRejectedError
+from mailroom.mail_service.cluster import server_token
+from mailroom.mail_service.cluster.lookup_keys import create_key, delete_key
+from mailroom.mail_service.cluster.plan import as_list, as_set
+from mailroom.mail_service.cluster.telemetry import public_url
+from mailroom.mail_service.send_usage import QUEUED_EVENT
+from mailroom.mail_service.stalwart.errors import StalwartRejectedError
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
-    from suite_cloud.mail.stalwart.client import StalwartClient
+    from mailroom.mail_service.stalwart.client import StalwartClient
 
-LIMIT_NAMESPACE = "suite-cloud-send-limit"
-LIMIT_PREFIX = "suite-cloud-send-limit-"
-SUBMISSION_DESCRIPTION = "suite-cloud-submission-rate"
+LIMIT_NAMESPACE = "mailroom-send-limit"
+LIMIT_PREFIX = "mailroom-send-limit-"
+SUBMISSION_DESCRIPTION = "mailroom-submission-rate"
 LOOKUP_KEY = "MemoryLookupKeyValue"
-USAGE_METHOD = "/api/v2/method/suite_cloud.api.send_usage.record"
+USAGE_METHOD = "/api/v2/method/mailroom.api.send_usage.record"
 # WebHook has no description, and its URL follows the Public URL, so this header names it.
-HOOK_HEADER = "X-Suite-Cloud-Hook"
+HOOK_HEADER = "X-Mailroom-Hook"
 USAGE_DISCARD_AFTER_MS = 24 * 3_600_000  # a lost batch is unbilled mail, so it waits out a long outage
 USAGE_THROTTLE_MS = 30_000
 USAGE_TIMEOUT_MS = 30_000
 DAY_MS = 86_400_000
 MINUTE_MS = 60_000
-# Earlier releases asked Suite Cloud at RCPT; a sync removes the hook.
-OLD_HOOK_HEADERS = {HOOK_HEADER: "sending-limits"}
 NEVER = {"match": as_list([]), "else": "false"}
 
 
@@ -93,7 +91,7 @@ def throttle(description: str, condition: str, count: int, period: int) -> dict:
 
 
 def usage_webhook_operation(cluster: Document) -> dict:
-    """Off until every running node has its Suite Cloud token, as the reload needs it. Telemetry
+    """Off until every running node has its Mailroom token, as the reload needs it. Telemetry
     being off does not switch it off: it bills."""
 
     webhook = {
@@ -125,8 +123,7 @@ def usage_webhook_operation(cluster: Document) -> dict:
 def sync_send_limits(cluster: Document) -> None:
     """Leaves only the plan's throttles, one per limit and the submission rate: Stalwart's own
     defaults, the old backstop and those of deleted limits go. Stalwart adds its defaults again only
-    on a start that finds no throttle. Removes the old hook, then makes the keys match the accounts.
-    Runs after the plan is applied and before the reload."""
+    on a start that finds no throttle. Then makes the keys match the accounts. Runs after the plan is applied and before the reload."""
 
     client = cluster.get_client()
     wanted = {limit_description(limit) for limit in get_cluster_limits(cluster.name)} | {
@@ -139,13 +136,6 @@ def sync_send_limits(cluster: Document) -> None:
     ]
     if stale:
         client.objects("MtaInboundThrottle").delete(stale)
-    old_hooks = [
-        hook["id"]
-        for hook in client.objects("MtaHook").get_all()
-        if hook.get("httpHeaders") == OLD_HOOK_HEADERS
-    ]
-    if old_hooks:
-        client.objects("MtaHook").delete(old_hooks)
     sync_limit_keys(cluster, client)
 
 

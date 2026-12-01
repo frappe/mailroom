@@ -183,7 +183,7 @@
    "label": "Certificates"
   },
   {
-   "description": "Certificate authority. Blank uses Suite Cloud Settings.",
+   "description": "Certificate authority. Blank uses Mailroom Settings.",
    "fieldname": "acme_directory_url",
    "fieldtype": "Data",
    "label": "ACME Directory URL",
@@ -194,7 +194,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Gets notices about expiring certificates. Blank uses Suite Cloud Settings.",
+   "description": "Gets notices about expiring certificates. Blank uses Mailroom Settings.",
    "fieldname": "acme_contact_email",
    "fieldtype": "Data",
    "label": "ACME Contact Email",
@@ -328,7 +328,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Token Suite Cloud uses for management calls. Rotate API Key replaces it.",
+   "description": "Token Mailroom uses for management calls. Rotate API Key replaces it.",
    "fieldname": "api_key",
    "fieldtype": "Password",
    "hidden": 1,
@@ -501,7 +501,7 @@
   },
   {
    "group": "Tenancy",
-   "link_doctype": "Suite Tenant",
+   "link_doctype": "Mail Tenant",
    "link_fieldname": "stalwart_cluster"
   },
   {
@@ -547,7 +547,7 @@
  ],
  "modified": "2026-11-20 14:00:00.000000",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "Stalwart Cluster",
  "naming_rule": "By fieldname",
  "owner": "Administrator",

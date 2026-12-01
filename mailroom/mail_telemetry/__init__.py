@@ -1,4 +1,4 @@
-"""Events and metrics Stalwart nodes and gateways push to Suite Cloud.
+"""Events and metrics Stalwart nodes and gateways push to Mailroom.
 
 A batch arrives through the telemetry API, is staged as a parquet file by the ``Spool`` and is copied into Frappe
 Insights' DuckDB by the ``Warehouse`` loader, where the shipped dashboards read it. The tables
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import pyarrow
 
-TELEMETRY_USER = "stalwart@suite-cloud.internal"  # a server's telemetry token signs this user in
+TELEMETRY_USER = "stalwart@mailroom.internal"  # a server's telemetry token signs this user in
 
 
 # The events the Stalwart workbook and the alerts read, at the level Stalwart logs each. The events
@@ -382,7 +382,7 @@ METRICS = TelemetryTable(
 )
 
 # One row per message a signed-in sender sent, as the node's Rspamd scored it. ``mode`` and
-# ``reject_score`` are Suite Cloud's settings when the batch arrived, so Observe shows what Enforce
+# ``reject_score`` are Mailroom's settings when the batch arrived, so Observe shows what Enforce
 # would have refused.
 OUTBOUND_SCANS = TelemetryTable(
     "outbound_scans",
@@ -445,7 +445,7 @@ CURRENT_METRICS = TelemetryTable(
     ),
 )
 
-# Copies of Suite Cloud's own records beside the telemetry, so a dashboard joins on the cluster
+# Copies of Mailroom's own records beside the telemetry, so a dashboard joins on the cluster
 # or the tenant inside one DuckDB instead of across data sources.
 NODES = TelemetryTable(
     "nodes",

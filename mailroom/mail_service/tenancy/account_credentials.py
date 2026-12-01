@@ -1,8 +1,8 @@
 """An account's app passwords and API keys: the cluster holds them, Mail Credential rows mirror them.
 
 A row without a credential id is created on the cluster when the account saves and its secret is
-shown once; a row taken out is revoked once the save commits. The description "Suite Cloud" is
-reserved for the credential Suite Cloud itself mints: the app password is the tenant's login
+shown once; a row taken out is revoked once the save commits. The description "Suite Cloud"
+is reserved for the credential Mailroom itself mints: the app password is the tenant's login
 and is always present and first; the API key exists only once an operator rotates it.
 """
 
@@ -13,10 +13,12 @@ import frappe
 from frappe import _
 from frappe.utils import escape_html, now_datetime
 
-from suite_cloud.mail.stalwart.credentials import Credential
-from suite_cloud.mail.stalwart.errors import StalwartError, StalwartRejectedError
-from suite_cloud.utils import local_datetime, utc_iso
+from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mail_service.stalwart.errors import StalwartError, StalwartRejectedError
+from mailroom.utils import local_datetime, utc_iso
 
+# Accounts on live clusters hold their login under this name. Under another one, a save would mint a
+# second login and could revoke the one in use to make room for it.
 SITE_LOGIN = "Suite Cloud"
 DEFAULT_LIMIT = 10
 PROPERTIES = ["id", "description", "createdAt", "expiresAt", "allowedIps"]
@@ -28,7 +30,7 @@ class Kind:
     quota: str
     label: str
     plural: str
-    always_present: bool  # the Suite Cloud row is minted whenever it is missing
+    always_present: bool  # the SITE_LOGIN row is minted whenever it is missing
 
 
 APP_PASSWORDS = Kind("app_passwords", "maxAppPasswords", "App password", "app passwords", always_present=True)
@@ -45,7 +47,7 @@ def apply_default_limits(doc) -> None:
 
 
 def validate(doc) -> None:
-    """Well-formed IPs, the Suite Cloud row only where Suite Cloud put it, and rows within the limit."""
+    """Well-formed IPs, the SITE_LOGIN row only where Mailroom put it, and rows within the limit."""
 
     before = doc.get_doc_before_save()
     for kind in KINDS:
@@ -67,7 +69,7 @@ def validate(doc) -> None:
                 and (renamed or not row.credential_id)
             ):
                 frappe.throw(
-                    _("{0} is reserved for the {1} Suite Cloud mints itself.").format(SITE_LOGIN, kind.label)
+                    _("{0} is reserved for the {1} Mailroom mints itself.").format(SITE_LOGIN, kind.label)
                 )
 
         limit = doc.quota_map().get(kind.quota)
@@ -140,7 +142,7 @@ def parse_ips(text: str | None) -> list[str]:
 
 
 def rotate_site_login(doc, kind: Kind) -> str:
-    """Mints the Suite Cloud credential anew; the previous one is revoked once the save commits."""
+    """Mints the SITE_LOGIN credential anew; the previous one is revoked once the save commits."""
 
     if not doc.enabled:
         frappe.throw(_("Enable the account before changing its {0}.").format(kind.plural))
@@ -245,7 +247,7 @@ def refresh(doc) -> None:
     try:
         changed = [kind for kind in KINDS if refresh_kind(doc, kind)]
     except StalwartError as e:
-        frappe.log_error(title="[Suite Cloud] Credential lookup failed", message=str(e))
+        frappe.log_error(title="[Mailroom] Credential lookup failed", message=str(e))
         frappe.msgprint(
             _("The mail server did not answer; the app passwords and API keys shown may be stale."),
             indicator="orange",

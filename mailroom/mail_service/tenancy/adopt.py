@@ -1,7 +1,7 @@
 """Adopts what a cluster already holds into a tenant's directory.
 
 For a tenant whose cluster came from the previous architecture (one Stalwart per tenant, administered
-by the tenant itself), the cluster has domains, accounts, groups and lists that Suite Cloud never
+by the tenant itself), the cluster has domains, accounts, groups and lists that Mailroom never
 created. Adoption records them as Mail Domain, Mail Account, Mail Group and Mailing List with the
 ids the cluster already uses, and pushes nothing back: the cluster is the source here.
 
@@ -14,9 +14,9 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.mail.cluster.reconcile import INFRA_ACCOUNTS
-from suite_cloud.mail.stalwart.directory import RECEIVE_PERMISSION
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from mailroom.mail_service.cluster.reconcile import INFRA_ACCOUNTS
+from mailroom.mail_service.stalwart.directory import RECEIVE_PERMISSION
 
 SAVEPOINT = "adopt_object"
 
@@ -24,11 +24,11 @@ SAVEPOINT = "adopt_object"
 def adopt_directory(tenant_name: str) -> dict:
     """Returns ``{"adopted": {doctype: [names]}, "skipped": {doctype: [[name, reason]]}}``."""
 
-    tenant = frappe.get_doc("Suite Tenant", tenant_name)
+    tenant = frappe.get_doc("Mail Tenant", tenant_name)
     cluster = tenant.get_cluster()
     others = set(
         frappe.get_all(
-            "Suite Tenant", {"stalwart_cluster": cluster.name, "name": ["!=", tenant.name]}, pluck="name"
+            "Mail Tenant", {"stalwart_cluster": cluster.name, "name": ["!=", tenant.name]}, pluck="name"
         )
     )
     for doctype in ("Mail Domain", "Mail Account", "Mail Group", "Mailing List"):

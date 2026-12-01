@@ -5,11 +5,11 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import get_test_client
 
-from suite_cloud.api.mail import domains
-from suite_cloud.mail.tests.test_tenant_api import TenantApiTestCase
-from suite_cloud.tests.fixtures import production_logging
+from mailroom.api.mail import domains
+from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
+from mailroom.tests.fixtures import production_logging
 
-API = "/api/v2/method/suite_cloud.api."
+API = "/api/v2/method/mailroom.api."
 
 
 class TestHttpContract(TenantApiTestCase):

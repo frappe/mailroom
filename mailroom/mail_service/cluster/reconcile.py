@@ -1,4 +1,4 @@
-"""Compares the directory Suite Cloud believes a cluster has with what Stalwart reports.
+"""Compares the directory Mailroom believes a cluster has with what Stalwart reports.
 
 Read-only by design: the report says what is missing or orphaned and an operator decides.
 """

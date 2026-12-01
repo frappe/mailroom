@@ -1,4 +1,4 @@
-"""DNS records Suite Cloud keeps in a cluster's DNS Zone for the cluster, its nodes and pools.
+"""DNS records Mailroom keeps in a cluster's DNS Zone for the cluster, its nodes and pools.
 
 Every record is a DNS Record owned (``managed_by``) by the document that needs it, so
 reconciling an owner's desired set adds, keeps and removes rows (and provider records) exactly.
@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 import frappe
 
-from suite_cloud.suite_cloud.doctype.dns_record.dns_record import (
+from mailroom.mailroom.doctype.dns_record.dns_record import (
     delete_managed_records,
     reconcile_managed_records,
 )
-from suite_cloud.suite_cloud.doctype.dns_zone.dns_zone import relative_host
+from mailroom.mailroom.doctype.dns_zone.dns_zone import relative_host
 
 if TYPE_CHECKING:
     from frappe.model.document import Document

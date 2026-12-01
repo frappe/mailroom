@@ -6,18 +6,18 @@ from typing import TYPE_CHECKING
 
 import frappe
 
-from suite_cloud.mail.cluster import rspamd
-from suite_cloud.mail.cluster.lookup_keys import create_key, delete_key
-from suite_cloud.mail.cluster.plan import as_list, as_set
-from suite_cloud.mail.cluster.quota import NEVER
-from suite_cloud.utils import get_config
+from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_service.cluster.lookup_keys import create_key, delete_key
+from mailroom.mail_service.cluster.plan import as_list, as_set
+from mailroom.mail_service.cluster.quota import NEVER
+from mailroom.utils import get_config
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
-    from suite_cloud.mail.stalwart.client import StalwartClient
+    from mailroom.mail_service.stalwart.client import StalwartClient
 
-EXEMPT_NAMESPACE = "suite-cloud-outbound-scan-exempt"
+EXEMPT_NAMESPACE = "mailroom-outbound-scan-exempt"
 LOOKUP_KEY = "MemoryLookupKey"
 SCANNED = {
     "match": as_list(

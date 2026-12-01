@@ -1,6 +1,6 @@
 # Mailing lists
 
-Module `suite_cloud.api.mail.mailing_lists`. The conventions are in the [overview](README.md). A mailing list is an address that delivers to every recipient address, inside or outside the platform. Recipients are stored one by one, not on the list, so a list can hold hundreds of thousands of addresses.
+Module `mailroom.api.mail.mailing_lists`. The conventions are in the [overview](README.md). A mailing list is an address that delivers to every recipient address, inside or outside the platform. Recipients are stored one by one, not on the list, so a list can hold hundreds of thousands of addresses.
 
 | Method | Verb | Purpose |
 | --- | --- | --- |

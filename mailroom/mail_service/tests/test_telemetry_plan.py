@@ -4,16 +4,21 @@ its telemetry token."""
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.mail.cluster import egress, plan, telemetry
-from suite_cloud.mail.stalwart import forget_sessions
-from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
-from suite_cloud.mail.tests.fixtures import activate_cluster, clear_request_cache, make_cluster, make_node
-from suite_cloud.telemetry import ERROR_EVENTS, WARN_EVENTS, WEBHOOK_EVENTS
-from suite_cloud.tests.fixtures import configure_settings
+from mailroom.mail_service.cluster import egress, plan, telemetry
+from mailroom.mail_service.stalwart import forget_sessions
+from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
+from mailroom.mail_service.tests.fixtures import (
+    activate_cluster,
+    clear_request_cache,
+    make_cluster,
+    make_node,
+)
+from mailroom.mail_telemetry import ERROR_EVENTS, WARN_EVENTS, WEBHOOK_EVENTS
+from mailroom.tests.fixtures import configure_settings
 
 TOKEN = {
     "@type": "Bearer",
-    "bearerToken": {"@type": "EnvironmentVariable", "variableName": "SUITE_CLOUD_TOKEN"},
+    "bearerToken": {"@type": "EnvironmentVariable", "variableName": "MAILROOM_TOKEN"},
 }
 
 
@@ -43,7 +48,7 @@ class TestTelemetryPlan(IntegrationTestCase):
         self.assertEqual(off["Metrics"]["value"]["openTelemetry"], {"@type": "Disabled"})
         self.assertEqual(off["Metrics"]["value"]["prometheus"], {"@type": "Disabled"})
 
-        self.node.db_set("suite_cloud_token_installed", 1)
+        self.node.db_set("mailroom_token_installed", 1)
         make_node(self.cluster, ipv4="203.0.113.11")  # pending: not running, so it does not count
         on = by_object(plan.cluster_plan(self.cluster))
         # The URL follows the Public URL, so a WebHook is found by its stream header instead.
@@ -53,7 +58,7 @@ class TestTelemetryPlan(IntegrationTestCase):
             on["WebHook"]["value"]["telemetry-errors"],
             on["WebHook"]["value"]["telemetry-warnings"],
         )
-        base = "https://cloud.example.test/api/v2/method/suite_cloud.api.telemetry."
+        base = "https://cloud.example.test/api/v2/method/mailroom.api.telemetry."
         self.assertEqual(
             (events["url"], events["level"], events["eventsPolicy"], events["enable"]),
             (f"{base}webhook?stream=events", "info", "include", True),
@@ -92,7 +97,7 @@ class TestTelemetryPlan(IntegrationTestCase):
         # Another running node without its token turns it off again, as does the setting.
         make_node(self.cluster, ipv4="203.0.113.12").db_set("status", "Draining")
         self.assertFalse(telemetry.is_push_enabled(self.cluster))
-        frappe.db.set_value("Stalwart Node", {"cluster": self.cluster.name}, "suite_cloud_token_installed", 1)
+        frappe.db.set_value("Stalwart Node", {"cluster": self.cluster.name}, "mailroom_token_installed", 1)
         self.assertTrue(telemetry.is_push_enabled(self.cluster))
         configure_settings(enable_telemetry=0)
         self.assertFalse(telemetry.is_push_enabled(self.cluster))
@@ -107,7 +112,7 @@ class TestTelemetryPlan(IntegrationTestCase):
         self.assertFalse(
             by_object(egress.gateway_plan(gateway))["WebHook"]["value"]["telemetry-events"]["enable"]
         )
-        gateway.db_set("suite_cloud_token_installed", 1)
+        gateway.db_set("mailroom_token_installed", 1)
         self.assertTrue(
             by_object(egress.gateway_plan(gateway))["WebHook"]["value"]["telemetry-events"]["enable"]
         )
@@ -121,9 +126,9 @@ class TestTelemetryPlan(IntegrationTestCase):
         self.assertIn("metricsPush", role["tasks"]["taskTypes"])
 
     def test_the_token_variable_names_no_secret_in_the_plan(self) -> None:
-        self.node.db_set("suite_cloud_token_installed", 1)
+        self.node.db_set("mailroom_token_installed", 1)
         rendered = plan.cluster_plan(self.cluster)
-        self.assertNotIn(self.node.get_password("suite_cloud_secret"), plan.to_ndjson(rendered))
+        self.assertNotIn(self.node.get_password("mailroom_secret"), plan.to_ndjson(rendered))
         self.assertEqual(plan.marker(rendered), plan.marker(plan.cluster_plan(self.cluster)))
 
     def test_a_new_public_url_moves_the_webhooks_instead_of_adding_more(self) -> None:
@@ -139,7 +144,7 @@ class TestTelemetryPlan(IntegrationTestCase):
             configure_settings(public_url="https://moved.example.test")
             cluster.get_client().apply(webhooks())
 
-        base = "https://moved.example.test/api/v2/method/suite_cloud.api.telemetry.webhook"
+        base = "https://moved.example.test/api/v2/method/mailroom.api.telemetry.webhook"
         self.assertEqual(
             sorted(hook["url"] for hook in fake.objects["WebHook"].values()),
             [f"{base}?stream={stream}" for stream in ("errors", "events", "warnings")],

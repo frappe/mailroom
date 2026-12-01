@@ -1,6 +1,6 @@
-"""Each Stalwart Node and Egress Gateway has its own Suite Cloud token, ``<key>.<secret>``, which
-its ``stalwart.env`` holds as ``SUITE_CLOUD_TOKEN``. Stalwart sends it on every request it makes to
-Suite Cloud: the WebHooks, the OTLP push and the sending-limit hook.
+"""Each Stalwart Node and Egress Gateway has its own Mailroom token, ``<key>.<secret>``, which
+its ``stalwart.env`` holds as ``MAILROOM_TOKEN``. Stalwart sends it on every request it makes to
+Mailroom: the WebHooks, the OTLP push and the sending-limit hook.
 
 A reload that names a variable a running server lacks fails. So a plan switches the objects that
 send the token on only once every running server of the cluster, or the gateway, has it installed.
@@ -16,7 +16,7 @@ from frappe.utils.password import get_decrypted_password
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
-TOKEN_VARIABLE = "SUITE_CLOUD_TOKEN"
+TOKEN_VARIABLE = "MAILROOM_TOKEN"
 RUNNING_STATUSES = ("Provisioned", "Active", "Draining")  # Stalwart runs normally, env file and all
 SERVER_DOCTYPES = ("Stalwart Node", "Egress Gateway")
 SERVER_TTL = 300  # seconds; a save clears it sooner, this only covers a missed clear
@@ -26,13 +26,13 @@ SEPARATOR = "."  # no ":", so the token also passes as Basic userinfo that Frapp
 def fill_token(server: Document) -> None:
     """A Stalwart Node or Egress Gateway gets its own key and secret when it is created."""
 
-    server.suite_cloud_key = server.suite_cloud_key or frappe.generate_hash(length=20)
-    if not server.suite_cloud_secret:
-        server.suite_cloud_secret = frappe.generate_hash(length=40)
+    server.mailroom_key = server.mailroom_key or frappe.generate_hash(length=20)
+    if not server.mailroom_secret:
+        server.mailroom_secret = frappe.generate_hash(length=40)
 
 
 def get_token(server: Document) -> str:
-    return f"{server.suite_cloud_key}{SEPARATOR}{server.get_password('suite_cloud_secret')}"
+    return f"{server.mailroom_key}{SEPARATOR}{server.get_password('mailroom_secret')}"
 
 
 def bearer_auth() -> dict:
@@ -54,10 +54,10 @@ def has_every_token(owner: Document) -> bool:
     """Every server running the cluster's or gateway's plan has its token installed."""
 
     if owner.doctype == "Egress Gateway":
-        return owner.status not in RUNNING_STATUSES or bool(owner.suite_cloud_token_installed)
+        return owner.status not in RUNNING_STATUSES or bool(owner.mailroom_token_installed)
     return not frappe.db.exists(
         "Stalwart Node",
-        {"cluster": owner.name, "status": ("in", RUNNING_STATUSES), "suite_cloud_token_installed": 0},
+        {"cluster": owner.name, "status": ("in", RUNNING_STATUSES), "mailroom_token_installed": 0},
     )
 
 
@@ -90,8 +90,8 @@ def get_server_record(key: str) -> dict:
 def find_server(key: str) -> dict:
     fields = ["name", "cluster", "hostname", "ipv4_address"]
     for doctype in SERVER_DOCTYPES:
-        if server := frappe.db.get_value(doctype, {"suite_cloud_key": key}, fields, as_dict=True):
-            secret = get_decrypted_password(doctype, server.name, "suite_cloud_secret", raise_exception=False)
+        if server := frappe.db.get_value(doctype, {"mailroom_key": key}, fields, as_dict=True):
+            secret = get_decrypted_password(doctype, server.name, "mailroom_secret", raise_exception=False)
             if not secret:
                 return {}
             return {
@@ -105,10 +105,10 @@ def find_server(key: str) -> dict:
 def clear_server_after_commit(server: Document) -> None:
     """After commit: a clear before it would let another worker cache the old secret again."""
 
-    if server.suite_cloud_key:
-        cache_key = get_cache_key(server.suite_cloud_key)
+    if server.mailroom_key:
+        cache_key = get_cache_key(server.mailroom_key)
         frappe.db.after_commit.add(lambda: frappe.cache.delete_value(cache_key))
 
 
 def get_cache_key(key: str) -> str:
-    return f"suite_cloud:server_token:{key}"
+    return f"mailroom:server_token:{key}"

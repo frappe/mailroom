@@ -10,9 +10,9 @@ from uuid import uuid7
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.mail.tests.fixtures import error_log_count
-from suite_cloud.telemetry import EVENTS, METRICS
-from suite_cloud.telemetry.spool import Spool
+from mailroom.mail_service.tests.fixtures import error_log_count
+from mailroom.mail_telemetry import EVENTS, METRICS
+from mailroom.mail_telemetry.spool import Spool
 
 ENVELOPE = {
     "batch_id": "",
@@ -59,7 +59,7 @@ class TestSpool(IntegrationTestCase):
 
     def test_a_failed_write_leaves_nothing_behind(self) -> None:
         with (
-            patch("suite_cloud.telemetry.spool.parquet.write_table", side_effect=OSError("disk full")),
+            patch("mailroom.mail_telemetry.spool.parquet.write_table", side_effect=OSError("disk full")),
             self.assertRaises(OSError),
         ):
             self.write("b1")

@@ -1,8 +1,8 @@
 import frappe
 
-from suite_cloud.api.tenant import current_tenant, mail_api
-from suite_cloud.mail.stalwart import get_client
-from suite_cloud.mail.stalwart.directory import DISK_QUOTA
+from mailroom.api.tenant import current_tenant, mail_api
+from mailroom.mail_service.stalwart import get_client
+from mailroom.mail_service.stalwart.directory import DISK_QUOTA
 
 SCHEMA_CACHE_TTL = 3600
 
@@ -13,7 +13,7 @@ def get_account_options() -> dict:
     """Locales and time zones the cluster accepts for accounts (from Stalwart's schema)."""
 
     cluster = current_tenant().get_cluster()
-    key = f"suite_cloud:schema-enums:{cluster.name}"
+    key = f"mailroom:schema-enums:{cluster.name}"
     cached = frappe.cache.get_value(key)
     if cached:
         return cached

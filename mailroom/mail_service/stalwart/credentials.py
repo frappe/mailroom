@@ -1,14 +1,14 @@
 """Account credentials: app passwords (IMAP/JMAP logins) and API keys (Bearer tokens).
 
 Both are account-scoped objects: the connection must be authenticated as the account they
-belong to (the admin account for Suite Cloud's own key, a master-user login for members).
+belong to (the admin account for Mailroom's own key, a master-user login for members).
 """
 
 from dataclasses import dataclass
 from typing import ClassVar
 
-from suite_cloud.mail.stalwart.errors import StalwartError
-from suite_cloud.mail.stalwart.service import ManagementService, id_set
+from mailroom.mail_service.stalwart.errors import StalwartError
+from mailroom.mail_service.stalwart.service import ManagementService, id_set
 
 
 @dataclass

@@ -2,7 +2,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import cint
 
-from suite_cloud.mail.tests.fixtures import (
+from mailroom.mail_service.tests.fixtures import (
     ROOT_DOMAIN,
     clear_request_cache,
     configure_settings,
@@ -11,10 +11,10 @@ from suite_cloud.mail.tests.fixtures import (
     make_zone,
     remove_cluster,
 )
-from suite_cloud.utils import get_config
+from mailroom.utils import get_config
 
 # Unique to the tests so a site's own records never collide with them.
-TEST_HOST = "suite-cloud-test"
+TEST_HOST = "mailroom-test"
 OTHER_ZONE = "other.test"
 
 
@@ -92,7 +92,7 @@ class TestDNSZone(IntegrationTestCase):
         remove_cluster(cluster.name)
 
     def test_every_zone_is_reserved_for_mail_domains(self) -> None:
-        from suite_cloud.mail.tenancy.addresses import assert_domain_available
+        from mailroom.mail_service.tenancy.addresses import assert_domain_available
 
         make_zone(OTHER_ZONE, is_default=0)
         self.assertRaisesRegex(

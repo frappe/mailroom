@@ -926,31 +926,31 @@
     "limit": 100,
     "number_column_options": [
      {
-      "info": "user.count: the largest any selected host reports, since every node counts the cluster's shared store. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "user.count: the largest any selected host reports, since every node counts the cluster's shared store. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "domain.count: the largest any selected host reports, since every node counts the cluster's shared store. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "domain.count: the largest any selected host reports, since every node counts the cluster's shared store. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "server.memory of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "server.memory of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "delivery.active-connections of the selected hosts, summed: outbound SMTP sessions open now. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "delivery.active-connections of the selected hosts, summed: outbound SMTP sessions open now. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "smtp.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "smtp.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "imap.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "imap.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "pop3.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "pop3.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "http.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "http.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      },
      {
-      "info": "sieve.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Suite Cloud loads every five."
+      "info": "sieve.active-connections of the selected hosts, summed. Up to about six minutes old: Stalwart pushes every minute and Mailroom loads every five."
      }
     ],
     "number_columns": [
@@ -4008,7 +4008,7 @@
    },
    "description": null,
    "folder": null,
-   "info": "Each signed-in sender's scores, highest first. A taken-over account shows as a jump in its highest and median score. Over Reject Score counts the messages at or over the reject score in Suite Cloud Settings now, in Observe too, and each (%) column is that count over Messages.",
+   "info": "Each signed-in sender's scores, highest first. A taken-over account shows as a jump in its highest and median score. Over Reject Score counts the messages at or over the reject score in Mailroom Settings now, in Observe too, and each (%) column is that count over Messages.",
    "name": "stalwart-outbound-accounts",
    "query": "stalwart-outbound-scans",
    "sort_order": 114,
@@ -4358,7 +4358,7 @@
    },
    "description": null,
    "folder": null,
-   "info": "Messages signed-in senders sent, per day, as each node's Rspamd scored them. Over Reject Score, Not Refused is what was let through at or over the reject score in Suite Cloud Settings now, so a new reject score applies to every day shown.",
+   "info": "Messages signed-in senders sent, per day, as each node's Rspamd scored them. Over Reject Score, Not Refused is what was let through at or over the reject score in Mailroom Settings now, so a new reject score applies to every day shown.",
    "name": "stalwart-outbound-scan-results",
    "query": "stalwart-outbound-scans",
    "sort_order": 110,
@@ -5579,7 +5579,7 @@
    },
    "description": null,
    "folder": null,
-   "info": "Recipients sent per UTC day in the Date Range, as far back as the Sending Usage Retention in Suite Cloud Settings.",
+   "info": "Recipients sent per UTC day in the Date Range, as far back as the Sending Usage Retention in Mailroom Settings.",
    "name": "stalwart-sending-by-day",
    "query": "stalwart-sending-usage",
    "sort_order": 93,
@@ -5634,7 +5634,7 @@
    },
    "description": null,
    "folder": null,
-   "info": "Today, the UTC day, as Suite Cloud counted it so far. Recipients count once per address.",
+   "info": "Today, the UTC day, as Mailroom counted it so far. Recipients count once per address.",
    "name": "stalwart-sending-readings",
    "query": "stalwart-sending-usage",
    "sort_order": 89,
@@ -10273,7 +10273,7 @@
  "is_standard": 1,
  "modified": "2026-11-25 16:00:00.000000",
  "modified_by": "Administrator",
- "module": "Telemetry",
+ "module": "Mail Telemetry",
  "name": "stalwart",
  "owner": "Administrator",
  "queries": {
@@ -10286,7 +10286,7 @@
    "operations": [
     {
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "current_metrics",
       "type": "table"
      },
@@ -10368,7 +10368,7 @@
       }
      ],
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "nodes",
       "type": "table"
      },
@@ -10452,7 +10452,7 @@
      ],
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabSuite Tenant",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -10534,7 +10534,7 @@
      ],
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabSuite Tenant",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -10595,7 +10595,7 @@
    "operations": [
     {
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "events",
       "type": "table"
      },
@@ -10719,7 +10719,7 @@
       }
      ],
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "nodes",
       "type": "table"
      },
@@ -10769,7 +10769,7 @@
       }
      ],
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "mail_domains",
       "type": "table"
      },
@@ -10799,7 +10799,7 @@
    "operations": [
     {
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "metrics",
       "type": "table"
      },
@@ -10917,7 +10917,7 @@
       }
      ],
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "nodes",
       "type": "table"
      },
@@ -10938,7 +10938,7 @@
    "operations": [
     {
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "outbound_scan_symbols",
       "type": "table"
      },
@@ -10983,7 +10983,7 @@
    "operations": [
     {
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "outbound_scans",
       "type": "table"
      },
@@ -11004,7 +11004,7 @@
       }
      ],
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "outbound_scan_settings",
       "type": "table"
      },
@@ -11095,7 +11095,7 @@
      ],
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabSuite Tenant",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -11214,7 +11214,7 @@
      ],
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabSuite Tenant",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -11319,7 +11319,7 @@
      ],
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabSuite Tenant",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -11388,7 +11388,7 @@
      ],
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabSuite Tenant",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -11498,7 +11498,7 @@
       }
      ],
      "table": {
-      "data_source": "suite_cloud_telemetry",
+      "data_source": "mailroom_telemetry",
       "table_name": "mail_domains",
       "type": "table"
      },

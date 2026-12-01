@@ -47,9 +47,9 @@
             mode: "0755"
           loop: "{{ rspamd_files.keys() | map('dirname') | unique | list }}"
 
-        # Suite Cloud owns the node's Rspamd configuration. A file it does not write, such as a
+        # Mailroom owns the node's Rspamd configuration. A file it does not write, such as a
         # hand-made actions.conf or rspamd.conf.override, would change what the scanner refuses.
-        - name: Find the Rspamd files Suite Cloud does not write
+        - name: Find the Rspamd files Mailroom does not write
           find:
             paths:
               - /etc/rspamd/local.d
@@ -58,7 +58,7 @@
             excludes: "*.example"
           register: rspamd_local_files
 
-        - name: Remove the Rspamd files Suite Cloud does not write
+        - name: Remove the Rspamd files Mailroom does not write
           file:
             path: "{{ item }}"
             state: absent
@@ -101,7 +101,30 @@
             port: 11332
             timeout: 60
 
-        # Sends the records rspamd.local.lua writes to Suite Cloud each minute.
+        # After Rspamd loaded the new recorder, which no longer writes the old spool. These two tasks
+        # stay until every node ran them once.
+        - name: Stop Suite Cloud's scan shipper
+          systemd:
+            name: "{{ item }}"
+            state: stopped
+            enabled: false
+          loop:
+            - suite-cloud-scans.timer
+            - suite-cloud-scans.service
+          failed_when: false  # no such unit
+
+        - name: Delete Suite Cloud's scan shipper
+          file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/systemd/system/suite-cloud-scans.timer
+            - /etc/systemd/system/suite-cloud-scans.service
+            - /usr/local/lib/suite-cloud
+            - /var/lib/rspamd/suite-cloud-scans.jsonl
+            - /var/lib/rspamd/suite-cloud-scans.pending
+
+        # Sends the records rspamd.local.lua writes to Mailroom each minute.
         - name: Reload systemd with the scan shipper
           when: rspamd_config_files is changed
           systemd:
@@ -109,6 +132,6 @@
 
         - name: Start the scan shipper timer
           systemd:
-            name: suite-cloud-scans.timer
+            name: mailroom-scans.timer
             state: started
             enabled: true

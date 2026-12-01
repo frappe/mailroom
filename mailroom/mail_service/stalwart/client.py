@@ -2,15 +2,15 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
-from suite_cloud.mail.stalwart.config import (
+from mailroom.mail_service.stalwart.config import (
     SINGLETON_TYPES,
     ActionService,
     ClusterNodeService,
     ClusterRoleService,
 )
-from suite_cloud.mail.stalwart.connection import JMAPConnection
-from suite_cloud.mail.stalwart.credentials import ApiKeyService, AppPasswordService
-from suite_cloud.mail.stalwart.directory import (
+from mailroom.mail_service.stalwart.connection import JMAPConnection
+from mailroom.mail_service.stalwart.credentials import ApiKeyService, AppPasswordService
+from mailroom.mail_service.stalwart.directory import (
     AccountService,
     DkimSignatureService,
     DmarcReportService,
@@ -20,7 +20,7 @@ from suite_cloud.mail.stalwart.directory import (
     RoleService,
     TlsReportService,
 )
-from suite_cloud.mail.stalwart.service import ManagementService, SingletonService
+from mailroom.mail_service.stalwart.service import ManagementService, SingletonService
 
 
 class StalwartClient:
@@ -138,7 +138,7 @@ class PlanApplier:
     """Applies a stalwart-cli style plan (list of operations) over JMAP.
 
     Mirrors the CLI's ``upsert``/``update``/``destroy`` semantics for the handful of object
-    types Suite Cloud owns: objects are matched by ``matchOn`` properties (default ``name``),
+    types Mailroom owns: objects are matched by ``matchOn`` properties (default ``name``),
     ``#ref`` strings resolve to the ids of earlier operations, and singleton updates omit the id.
     Only differing properties are sent on a match, so re-applying a plan is a no-op.
     """

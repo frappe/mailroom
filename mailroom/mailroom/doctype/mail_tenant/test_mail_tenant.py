@@ -11,9 +11,9 @@ EXTRA_TEST_RECORD_DEPENDENCIES = []  # eg. ["User"]
 IGNORE_TEST_RECORD_DEPENDENCIES = []  # eg. ["User"]
 
 
-class IntegrationTestSuiteTenant(IntegrationTestCase):
+class IntegrationTestMailTenant(IntegrationTestCase):
     """
-    Integration tests for SuiteTenant.
+    Integration tests for MailTenant.
     Use this class for testing interactions between multiple components.
     """
 

@@ -1,6 +1,6 @@
 # Accounts
 
-Module `suite_cloud.api.mail.accounts`, plus `mail.meta.get_account_options`. The conventions are in the [overview](README.md).
+Module `mailroom.api.mail.accounts`, plus `mail.meta.get_account_options`. The conventions are in the [overview](README.md).
 
 | Method | Verb | Purpose |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Module `suite_cloud.api.mail.accounts`, plus `mail.meta.get_account_options`. Th
 
 ### Quotas
 
-An account's disk quota is whatever the tenant sets: `disk_quota_gb` of 0, or none, means no limit. Suite Cloud applies no default and does not check the quotas against the tenant's `max_disk_gb`.
+An account's disk quota is whatever the tenant sets: `disk_quota_gb` of 0, or none, means no limit. Mailroom applies no default and does not check the quotas against the tenant's `max_disk_gb`.
 
 `quotas` is an object of Stalwart `StorageQuota` names to limits. `maxDiskQuota` (bytes) is the disk quota; the others are counts (messages, mailboxes, Sieve scripts, calendars, contact cards, app passwords and so on). `get_account_options` lists the other names. On a create or update, `quotas` replaces the other rows (`{}` lifts them all) and keeps the disk row unless it names `maxDiskQuota`; `disk_quota_gb` sets the disk row in GB and wins over a `maxDiskQuota` inside `quotas`. A limit of 0 lifts it. A new account gets `maxAppPasswords` and `maxApiKeys` of 10 unless `quotas` names them.
 
@@ -101,7 +101,7 @@ Answers `{"<email>": {"disk_quota_gb": 5, "used_disk_bytes": 734003200}, …}` f
 | `email` | string, required | | The account |
 | `days` | integer | 30 | UTC days back from today, at most 400 |
 
-Answers the account's history, newest first, as far back as Suite Cloud keeps it (the operator's Sending Usage Retention, 90 days by default):
+Answers the account's history, newest first, as far back as Mailroom keeps it (the operator's Sending Usage Retention, 90 days by default):
 
 ```json
 {
@@ -117,7 +117,7 @@ Answers the account's history, newest first, as far back as Suite Cloud keeps it
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `email` | string, required | | On an active domain of the tenant |
-| `password` | string, required | | At least 8 characters; never stored by Suite Cloud |
+| `password` | string, required | | At least 8 characters; never stored by Mailroom |
 | `display_name` | string | | |
 | `description` | string | | |
 | `aliases` | array | | See aliases |
@@ -130,7 +130,7 @@ Answers the account's history, newest first, as far back as Suite Cloud keeps it
 | `disable_receiving` | boolean | `false` | Send-only: the account logs in and sends, and mail addressed to it bounces |
 | `daily_send_limit` | integer | the tenant's default | Recipients per UTC day, one of the tenant object's `send_limits`. Needs `custom_send_limits`. See send limits |
 
-Answers 201 with the account object plus `app_password`, the password the tenant uses for the account's mail access. It is returned only here; `rotate_app_password` issues a fresh one. Suite Cloud stores neither the app password nor the account's own password. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
+Answers 201 with the account object plus `app_password`, the password the tenant uses for the account's mail access. It is returned only here; `rotate_app_password` issues a fresh one. Mailroom stores neither the app password nor the account's own password. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
 
 ## `update_account`
 
@@ -146,7 +146,7 @@ Takes `email` and `password` (at least 8 characters). Answers 200 with `{"data":
 
 ## App passwords and API keys
 
-An app password is a login for the account's mail clients; an API key is a Bearer token for its JMAP access. The cluster holds both; Suite Cloud keeps their descriptions and never a secret. The description `Suite Cloud` is reserved: the app password with it is the tenant's own login, which `create_account` returns once and `rotate_app_password` replaces, and an API key with it exists only when a Suite Cloud operator mints one. Creating or renaming a credential to `Suite Cloud` is a 422. The account's `maxAppPasswords` and `maxApiKeys` quotas, 10 each unless `quotas` set another value, count the tenant's login too; one more is a 422.
+An app password is a login for the account's mail clients; an API key is a Bearer token for its JMAP access. The cluster holds both; Mailroom keeps their descriptions and never a secret. The description `Suite Cloud` is reserved: the app password with it is the tenant's own login, which `create_account` returns once and `rotate_app_password` replaces, and an API key with it exists only when a Mailroom operator mints one. Creating or renaming a credential to `Mailroom` is a 422. The account's `maxAppPasswords` and `maxApiKeys` quotas, 10 each unless `quotas` set another value, count the tenant's login too; one more is a 422.
 
 ```json
 {

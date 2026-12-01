@@ -3,8 +3,8 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.api.mail import accounts, domains, groups, mailing_lists, meta
-from suite_cloud.api.tenant import (
+from mailroom.api.mail import accounts, domains, groups, mailing_lists, meta
+from mailroom.api.tenant import (
     ClusterUnavailableError,
     TenantAddressError,
     TenantAuthError,
@@ -15,31 +15,32 @@ from suite_cloud.api.tenant import (
     ping,
     update_tenant_profile,
 )
-from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.mail.doctype.mail_domain.mail_domain import verify_unverified_domains
-from suite_cloud.mail.stalwart import forget_sessions
-from suite_cloud.mail.stalwart.errors import StalwartUnavailableError
-from suite_cloud.mail.stalwart.service import ManagementService
-from suite_cloud.mail.tenancy.ownership import (
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from mailroom.mail_service.doctype.mail_domain.mail_domain import verify_unverified_domains
+from mailroom.mail_service.stalwart import forget_sessions
+from mailroom.mail_service.stalwart.errors import StalwartUnavailableError
+from mailroom.mail_service.stalwart.service import ManagementService
+from mailroom.mail_service.tenancy.ownership import (
     VALUE_PREFIX,
     DomainNotVerifiedError,
     OwnershipLookupError,
 )
-from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
-from suite_cloud.mail.tests.fixtures import (
+from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
+from mailroom.mail_service.tests.fixtures import (
     activate_cluster,
     clear_request_cache,
     configure_settings,
     make_cluster,
     make_owner,
     make_tenant,
+    no_cluster_to_place_on,
     resolved_domain_records,
     verified_ownership,
 )
-from suite_cloud.suite_cloud.doctype.suite_tenant.suite_tenant import MailNotConfiguredError
+from mailroom.mailroom.doctype.mail_tenant.mail_tenant import MailNotConfiguredError
 
-MAIL_DOMAIN = "suite_cloud.mail.doctype.mail_domain.mail_domain"
-SUITE_TENANT = "suite_cloud.suite_cloud.doctype.suite_tenant.suite_tenant"
+MAIL_DOMAIN = "mailroom.mail_service.doctype.mail_domain.mail_domain"
+MAIL_TENANT = "mailroom.mailroom.doctype.mail_tenant.mail_tenant"
 
 
 class TenantApiTestCase(IntegrationTestCase):
@@ -71,12 +72,12 @@ class TenantApiTestCase(IntegrationTestCase):
         self.act_as(self.tenant)
 
     def tearDown(self) -> None:
-        frappe.local.suite_tenant = None
+        frappe.local.mail_tenant = None
         frappe.local.request = None
         frappe.set_user("Administrator")
         # Only the fixture sites: the dev site holds real accounts, and deleting those even
         # inside the rolled-back transaction serialises each one, which asks the live cluster.
-        tenants = frappe.get_all("Suite Tenant", {"title": ["like", "%.frappe.test"]}, pluck="name")
+        tenants = frappe.get_all("Mail Tenant", {"title": ["like", "%.frappe.test"]}, pluck="name")
         for doctype in ("Mail Account", "Mail Group", "Mailing List", "Mail Domain"):
             for name in frappe.get_all(doctype, {"tenant": ["in", tenants]}, pluck="name"):
                 frappe.delete_doc(doctype, name, force=True, ignore_permissions=True, ignore_on_trash=True)
@@ -85,7 +86,7 @@ class TenantApiTestCase(IntegrationTestCase):
     def act_as(self, tenant, secret: str = "any") -> None:
         """Simulates a request the auth hook already signed in for the tenant."""
 
-        frappe.local.suite_tenant = None
+        frappe.local.mail_tenant = None
         frappe.set_user(tenant.user)
         frappe.utils.set_request(headers={"Authorization": f"Tenant {tenant.name}:{secret}"})
         frappe.local.form_dict = frappe._dict()
@@ -100,10 +101,10 @@ class TenantApiTestCase(IntegrationTestCase):
 
 class TestTenantResolution(TenantApiTestCase):
     def test_disk_usage_is_summed_in_one_call_and_cached(self) -> None:
-        key = f"suite_cloud:disk-usage:{self.tenant.name}"
+        key = f"mailroom:disk-usage:{self.tenant.name}"
         frappe.cache.delete_value(key)
         self.addCleanup(frappe.cache.delete_value, key)
-        with patch(f"{SUITE_TENANT}.get_client") as get_client:
+        with patch(f"{MAIL_TENANT}.get_client") as get_client:
             self.assertEqual(get_disk_usage()["used_disk_bytes"], 0)
         get_client.assert_not_called()  # nothing to ask, so not even the session is fetched
 
@@ -125,13 +126,13 @@ class TestTenantResolution(TenantApiTestCase):
         self.assertEqual(get_disk_usage(fresh="1")["used_disk_bytes"], 8704)
         self.assertEqual(get_disk_usage()["used_disk_bytes"], 8704)
         # The desk form shows the same figure; nothing else that reads the document asks for it.
-        doc = frappe.get_doc("Suite Tenant", self.tenant.name)
+        doc = frappe.get_doc("Mail Tenant", self.tenant.name)
         self.assertIsNone(doc.mail_used_disk_bytes)
         doc.run_method("onload")
         self.assertEqual(doc.mail_used_disk_bytes, 8704)
 
     def test_disk_usage_is_not_cached_when_the_cluster_cannot_answer(self) -> None:
-        key = f"suite_cloud:disk-usage:{self.tenant.name}"
+        key = f"mailroom:disk-usage:{self.tenant.name}"
         frappe.cache.delete_value(key)
         domains.create_domain("acme.com")
         self.verify("acme.com")
@@ -139,7 +140,7 @@ class TestTenantResolution(TenantApiTestCase):
         with patch.object(ManagementService, "get_many", side_effect=StalwartUnavailableError()):
             self.assertRaises(ClusterUnavailableError, get_disk_usage)
             # The form still opens; the figure is simply absent.
-            doc = frappe.get_doc("Suite Tenant", self.tenant.name)
+            doc = frappe.get_doc("Mail Tenant", self.tenant.name)
             doc.run_method("onload")
             self.assertIsNone(doc.mail_used_disk_bytes)
         self.assertIsNone(frappe.cache.get_value(key, expires=True))
@@ -147,7 +148,7 @@ class TestTenantResolution(TenantApiTestCase):
     def test_site_profile_follows_the_workspace(self) -> None:
         profile = update_tenant_profile(title="  Acme Corp ", contact_email="Ops@Acme.test")
         self.assertEqual((profile["title"], profile["contact_email"]), ("Acme Corp", "ops@acme.test"))
-        self.assertEqual(frappe.db.get_value("Suite Tenant", self.tenant.name, "title"), "Acme Corp")
+        self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "title"), "Acme Corp")
         # Only the fields passed change; a blank puts the contact back to the owner's email.
         profile = update_tenant_profile(contact_email="")
         self.assertEqual((profile["title"], profile["contact_email"]), ("Acme Corp", self.tenant.user))
@@ -165,7 +166,7 @@ class TestTenantResolution(TenantApiTestCase):
         self.assertRaises(frappe.ValidationError, update_tenant_profile, title="")
 
     def test_page_sizes_stay_between_one_and_the_cap(self) -> None:
-        from suite_cloud.api.tenant import page_size
+        from mailroom.api.tenant import page_size
 
         self.assertEqual(page_size(0, 200), 1)  # 0 would mean "no limit" to Frappe
         self.assertEqual(page_size(-5, 200), 1)
@@ -173,7 +174,7 @@ class TestTenantResolution(TenantApiTestCase):
         self.assertEqual(page_size("x", 200), 200)
 
     def test_list_params_are_json_arrays_or_their_text(self) -> None:
-        from suite_cloud.api.tenant import InvalidInputError, as_alias_rows, as_list
+        from mailroom.api.tenant import InvalidInputError, as_alias_rows, as_list
 
         self.assertEqual(as_list('["a@x.com", "b@x.com"]'), ["a@x.com", "b@x.com"])
         self.assertEqual(as_list(["a@x.com", " "]), ["a@x.com"])
@@ -187,7 +188,7 @@ class TestTenantResolution(TenantApiTestCase):
 
     def test_unknown_tenant_or_wrong_user_is_rejected(self) -> None:
         frappe.utils.set_request(headers={"Authorization": "Tenant nope:secret"})
-        frappe.local.suite_tenant = None
+        frappe.local.mail_tenant = None
         self.assertRaises(TenantAuthError, current_tenant)
 
         frappe.set_user("Guest")
@@ -203,7 +204,7 @@ class TestTenantResolution(TenantApiTestCase):
         authenticate()  # another scheme is left to Frappe
         self.assertEqual(frappe.session.user, "Guest")
 
-        ping_path = "/api/v2/method/suite_cloud.api.tenant.ping"
+        ping_path = "/api/v2/method/mailroom.api.tenant.ping"
         for credential in (f"{self.tenant.name}:wrong", f"nope:{secret}", self.tenant.name):
             frappe.utils.set_request(path=ping_path, headers={"Authorization": f"Tenant {credential}"})
             self.assertRaisesRegex(frappe.AuthenticationError, "authentication failed", authenticate)
@@ -231,12 +232,13 @@ class TestTenantResolution(TenantApiTestCase):
         # setUp left the session as the fixture owner, who may not create tenants.
         tenant = frappe.get_doc(
             {
-                "doctype": "Suite Tenant",
+                "doctype": "Mail Tenant",
                 "title": "new.frappe.test",
-                "tenant_type": "Team",
                 "user": make_owner(),
             }
-        ).insert(ignore_permissions=True)
+        )
+        with no_cluster_to_place_on():
+            tenant.insert(ignore_permissions=True)
         self.act_as(tenant)
         self.assertIsNone(ping()["cluster"])
         with self.assertRaises(MailNotConfiguredError) as ctx:
@@ -253,9 +255,9 @@ class TestTenantResolution(TenantApiTestCase):
             self.act_as(self.tenant)
             frappe.local.request_ip = ip
             self.assertEqual(ping()["tenant"], self.tenant.name)
-        for key in frappe.cache.get_keys("suite_cloud:refused:*"):
+        for key in frappe.cache.get_keys("mailroom:refused:*"):
             frappe.cache.delete_value(key)
-        mock_log = patch("suite_cloud.api.tenant.frappe.log_error").start()
+        mock_log = patch("mailroom.api.tenant.frappe.log_error").start()
         self.addCleanup(patch.stopall)
         for ip in ("203.0.113.11", "192.168.1.1", None, "garbage"):
             self.act_as(self.tenant)
@@ -275,25 +277,25 @@ class TestTenantResolution(TenantApiTestCase):
         # Operators acting for the site from the desk are not the site's server.
         frappe.local.request_ip = "192.168.1.1"
         frappe.set_user("Administrator")
-        frappe.local.suite_tenant = None
+        frappe.local.mail_tenant = None
         frappe.local.form_dict = frappe._dict(tenant=self.tenant.name)
         self.assertEqual(ping()["tenant"], self.tenant.name)
         # No list means any address.
-        frappe.db.set_value("Suite Tenant", self.tenant.name, "allowed_ips", "")
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
+        frappe.db.set_value("Mail Tenant", self.tenant.name, "allowed_ips", "")
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         self.act_as(self.tenant)
         self.assertEqual(ping()["tenant"], self.tenant.name)
         frappe.local.request_ip = None
 
     def test_suspended_site_is_refused(self) -> None:
         self.tenant.db_set({"enabled": 0, "status": "Suspended"})
-        frappe.clear_document_cache("Suite Tenant", self.tenant.name)
-        frappe.local.suite_tenant = None
+        frappe.clear_document_cache("Mail Tenant", self.tenant.name)
+        frappe.local.mail_tenant = None
         self.assertRaises(TenantSuspendedError, current_tenant)
 
     def test_managers_can_act_for_a_site(self) -> None:
         frappe.set_user("Administrator")
-        frappe.local.suite_tenant = None
+        frappe.local.mail_tenant = None
         frappe.utils.set_request(headers={})
         frappe.local.form_dict = frappe._dict(tenant=self.other.name)
         self.assertEqual(current_tenant().name, self.other.name)
@@ -320,7 +322,7 @@ class TestDomainOwnership(TenantApiTestCase):
         self.assertEqual(answer["ownership_record"]["fqdn"], "taken.com")
         # Only a proven owner learns that it is not available; without the record the answer
         # is the same as for any unproven domain.
-        with patch("suite_cloud.mail.tenancy.ownership.verify_ownership", return_value=False):
+        with patch("mailroom.mail_service.tenancy.ownership.verify_ownership", return_value=False):
             self.assertRaisesRegex(
                 frappe.ValidationError, "Publish a TXT record", domains.create_domain, "taken.com"
             )
@@ -334,7 +336,7 @@ class TestDomainOwnership(TenantApiTestCase):
         configure_settings(skip_domain_verification=1)
         self.act_as(self.tenant)
 
-        with patch("suite_cloud.mail.tenancy.ownership.verify_dns_record", return_value=False):
+        with patch("mailroom.mail_service.tenancy.ownership.verify_dns_record", return_value=False):
             domains.create_domain("acme.com")
         domain = frappe.get_doc("Mail Domain", "acme.com")
         self.assertTrue(domain.is_live())
@@ -355,7 +357,7 @@ class TestDomainOwnership(TenantApiTestCase):
         self.assertFalse(domain.verification_skipped or domain.skip_scheduled_verification)
         self.assertFalse(self.fake.all("Domain")[0]["isEnabled"])
         self.act_as(self.tenant)
-        with patch("suite_cloud.mail.tenancy.ownership.verify_dns_record", return_value=False):
+        with patch("mailroom.mail_service.tenancy.ownership.verify_dns_record", return_value=False):
             self.assertRaises(DomainNotVerifiedError, domains.create_domain, "other.com")
 
     def test_the_hourly_check_catches_a_vouched_domain_the_recheck_missed(self) -> None:
@@ -377,7 +379,7 @@ class TestDomainOwnership(TenantApiTestCase):
         self.assertFalse(domain.verification_skipped or domain.skip_scheduled_verification)
 
     def test_domain_is_added_only_once_its_record_resolves(self) -> None:
-        target = "suite_cloud.mail.tenancy.ownership.verify_dns_record"
+        target = "mailroom.mail_service.tenancy.ownership.verify_dns_record"
         with patch(target, return_value=False):
             self.assertRaisesRegex(
                 DomainNotVerifiedError, self.tenant.name, domains.create_domain, "acme.com"
@@ -401,7 +403,7 @@ class TestDomainOwnership(TenantApiTestCase):
             )
 
     def test_operators_add_domains_without_the_record(self) -> None:
-        target = "suite_cloud.mail.tenancy.ownership.verify_dns_record"
+        target = "mailroom.mail_service.tenancy.ownership.verify_dns_record"
         frappe.set_user("Administrator")
         with patch(target, return_value=False) as verify:
             frappe.get_doc(
@@ -579,7 +581,7 @@ class TestDirectoryApi(TenantApiTestCase):
         frappe.db.after_commit.run()
         self.assertEqual([c["description"] for c in live.values()], ["Suite Cloud"])
 
-        # A credential made outside Suite Cloud is listed, and its id works for a change or a revoke.
+        # A credential made outside Mailroom is listed, and its id works for a change or a revoke.
         live["ap-watch"] = {"id": "ap-watch", "description": "Watch", "createdAt": "2026-02-01T00:00:00Z"}
         self.assertIn("ap-watch", [p["id"] for p in accounts.list_app_passwords("alice@acme.com")["items"]])
         self.assertEqual(

@@ -8,7 +8,7 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
-        files: "suite_cloud.*"
+        files: "mailroom.*"
         exclude: ".*json$|.*txt$|.*csv|.*md|.*svg"
       - id: check-merge-conflict
       - id: check-ast
@@ -38,11 +38,11 @@ repos:
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
-                suite_cloud/public/dist/.*|
+                mailroom/public/dist/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
-                suite_cloud/templates/includes/.*|
-                suite_cloud/public/js/lib/.*
+                mailroom/templates/includes/.*|
+                mailroom/public/js/lib/.*
             )$
 
 
@@ -55,12 +55,12 @@ repos:
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
-                suite_cloud/public/dist/.*|
+                mailroom/public/dist/.*|
                 cypress/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
-                suite_cloud/templates/includes/.*|
-                suite_cloud/public/js/lib/.*
+                mailroom/templates/includes/.*|
+                mailroom/public/js/lib/.*
             )$
 
 ci:

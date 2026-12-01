@@ -145,7 +145,7 @@
    "fieldtype": "Select",
    "in_standard_filter": 1,
    "label": "Managed By Type",
-   "options": "\nStalwart Cluster\nStalwart Node\nEgress Gateway\nEgress IP Pool\nMail Domain\nSuite Site",
+   "options": "\nStalwart Cluster\nStalwart Node\nEgress Gateway\nEgress IP Pool\nMail Domain",
    "read_only": 1,
    "set_only_once": 1
   },
@@ -170,7 +170,7 @@
  "links": [],
  "modified": "2026-10-28 18:40:27.034609",
  "modified_by": "Administrator",
- "module": "Suite Cloud",
+ "module": "Mailroom",
  "name": "DNS Record",
  "owner": "Administrator",
  "permissions": [

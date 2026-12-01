@@ -21,16 +21,16 @@ from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, sbool
 from frappe.utils.password import get_decrypted_password
 
-from suite_cloud.mail.doctype.mail_send_usage.mail_send_usage import tenant_usage_by_month
-from suite_cloud.mail.stalwart.errors import (
+from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import tenant_usage_by_month
+from mailroom.mail_service.stalwart.errors import (
     StalwartError,
     StalwartRejectedError,
     StalwartUnauthorizedError,
     StalwartUnavailableError,
 )
-from suite_cloud.mail.tenancy.addresses import NOUNS
+from mailroom.mail_service.tenancy.addresses import NOUNS
 
-API_PATHS = ("/api/v2/method/suite_cloud.api.", "/api/method/suite_cloud.api.")
+API_PATHS = ("/api/v2/method/mailroom.api.", "/api/method/mailroom.api.")
 ERROR_KEYS = ("type", "message", "exception")
 
 OWNED_DOCTYPES = {"Mail Domain", "Mail Account", "Mail Group", "Mailing List"}
@@ -83,19 +83,19 @@ class ClusterFailedError(frappe.ValidationError):
 
 
 class ClusterMisconfiguredError(frappe.ValidationError):
-    """Suite Cloud's own credentials for the cluster are wrong: an operator problem."""
+    """Mailroom's own credentials for the cluster are wrong: an operator problem."""
 
     http_status_code = 502
 
 
 def current_tenant():
-    """The Suite Tenant behind this request (cached for the request)."""
+    """The Mail Tenant behind this request (cached for the request)."""
 
-    if tenant := getattr(frappe.local, "suite_tenant", None):
+    if tenant := getattr(frappe.local, "mail_tenant", None):
         return tenant
 
     tenant = _resolve_tenant()
-    frappe.local.suite_tenant = tenant
+    frappe.local.mail_tenant = tenant
     return tenant
 
 
@@ -113,9 +113,9 @@ def authenticate() -> None:
         raise frappe.AuthenticationError(_("Tenant credentials are accepted only by the tenant API."))
 
     stored = None
-    tenant = frappe.db.get_value("Suite Tenant", name, ["enabled", "user"], as_dict=True)
+    tenant = frappe.db.get_value("Mail Tenant", name, ["enabled", "user"], as_dict=True)
     if tenant and tenant.enabled:
-        stored = get_decrypted_password("Suite Tenant", name, "secret", raise_exception=False)
+        stored = get_decrypted_password("Mail Tenant", name, "secret", raise_exception=False)
     if not stored or not secrets.compare_digest(stored, secret):
         request_ip = getattr(frappe.local, "request_ip", None)
         throttle(f"address:{request_ip or 'unknown'}")  # guessing secrets is paced like everything else
@@ -130,7 +130,7 @@ def _tenant_from_secret() -> str | None:
     """The tenant whose secret signed this request in: the auth hook ran it as the tenant's owner."""
 
     name = _credentials_from_header()[0]
-    if name and frappe.session.user == frappe.db.get_value("Suite Tenant", name, "user"):
+    if name and frappe.session.user == frappe.db.get_value("Mail Tenant", name, "user"):
         return name
     return None
 
@@ -140,7 +140,7 @@ def _tenant_from_operator() -> str | None:
 
     if frappe.session.user == "Guest" or not set(frappe.get_roles()) & set(MANAGER_ROLES):
         return None
-    return frappe.form_dict.get("tenant") or frappe.get_request_header("X-Suite-Tenant")
+    return frappe.form_dict.get("tenant") or frappe.get_request_header("X-Mail-Tenant")
 
 
 def _resolve_tenant():
@@ -148,11 +148,11 @@ def _resolve_tenant():
     name = via_secret or _tenant_from_operator()
 
     request_ip = getattr(frappe.local, "request_ip", None)
-    if not name or not frappe.db.exists("Suite Tenant", name):
+    if not name or not frappe.db.exists("Mail Tenant", name):
         throttle(f"address:{request_ip or 'unknown'}")  # guessing keys is paced like everything else
         frappe.throw(_("Tenant authentication failed."), TenantAuthError)
 
-    tenant = frappe.get_cached_doc("Suite Tenant", name)
+    tenant = frappe.get_cached_doc("Mail Tenant", name)
     throttle(f"tenant:{tenant.name}")  # counted before any refusal, so refusals cannot be free
     if not tenant.enabled or tenant.status != "Active":
         frappe.throw(
@@ -186,7 +186,7 @@ def throttle(subject: str, limit: int = RATE_LIMIT) -> None:
         return
 
     window = frappe.utils.now_datetime().strftime("%Y%m%d%H%M")
-    key = frappe.cache.make_key(f"suite_cloud:ratelimit:{subject}:{window}")
+    key = frappe.cache.make_key(f"mailroom:ratelimit:{subject}:{window}")
     count = frappe.cache.incr(key)
     if count == 1:
         frappe.cache.expire(key, 90)
@@ -201,12 +201,12 @@ def log_refusal_once(tenant_name: str, request_ip: str | None, allowed: str) -> 
     """One Error Log per tenant and address per ten minutes: a flood must not drown the signal,
     and the row is inserted on the side so the refusal's rollback cannot discard it."""
 
-    key = f"suite_cloud:refused:{tenant_name}:{request_ip or 'unknown'}"
+    key = f"mailroom:refused:{tenant_name}:{request_ip or 'unknown'}"
     if frappe.cache.get_value(key):
         return
     frappe.cache.set_value(key, 1, expires_in_sec=600)
     frappe.log_error(
-        title=f"[Suite Cloud] {tenant_name}: request from an address outside its allowed list",
+        title=f"[Mailroom] {tenant_name}: request from an address outside its allowed list",
         message=_("Request from {0} to {1}; allowed: {2}").format(
             request_ip or _("an unknown address"),
             getattr(getattr(frappe.local, "request", None), "path", None) or "?",
@@ -253,7 +253,7 @@ def assert_arguments(fn: Callable, args: tuple, kwargs: dict) -> None:
 @contextmanager
 def api_errors():
     """The mail server's refusals become 422, its outages 503 and its other failures 502. A refusal
-    of Suite Cloud's own leaves as 422 too: Frappe's 417 for a validation error means nothing to a
+    of Mailroom's own leaves as 422 too: Frappe's 417 for a validation error means nothing to a
     REST client."""
 
     try:
@@ -267,15 +267,15 @@ def api_errors():
             ClusterUnavailableError,
         )
     except StalwartUnauthorizedError as e:
-        frappe.log_error(title="[Suite Cloud] Cluster credentials rejected", message=str(e))
+        frappe.log_error(title="[Mailroom] Cluster credentials rejected", message=str(e))
         frappe.throw(
-            _("The mail server did not accept Suite Cloud's credentials. Contact the Suite Cloud operators."),
+            _("The mail server did not accept Mailroom's credentials. Contact the Mailroom operators."),
             ClusterMisconfiguredError,
         )
     except StalwartError as e:
-        frappe.log_error(title="[Suite Cloud] Cluster call failed", message=str(e))
+        frappe.log_error(title="[Mailroom] Cluster call failed", message=str(e))
         frappe.throw(
-            _("The mail server could not complete the change. Contact the Suite Cloud operators."),
+            _("The mail server could not complete the change. Contact the Mailroom operators."),
             ClusterFailedError,
         )
     except frappe.ValidationError as e:

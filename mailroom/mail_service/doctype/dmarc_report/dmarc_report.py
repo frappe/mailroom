@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""DMARC aggregate reports, copied from the clusters (see ``suite_cloud.mail.reports``)."""
+"""DMARC aggregate reports, copied from the clusters (see ``mailroom.mail_service.reports``)."""
 
 import json
 from uuid import uuid7
@@ -10,7 +10,7 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from suite_cloud.mail.reports import (
+from mailroom.mail_service.reports import (
     ReceivedReports,
     as_list,
     envelope_fields,
@@ -20,7 +20,7 @@ from suite_cloud.mail.reports import (
     normalize_domain,
     sender_address,
 )
-from suite_cloud.utils import local_datetime
+from mailroom.utils import local_datetime
 
 PASS = "pass"
 
@@ -34,7 +34,7 @@ class DMARCReport(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.mail.doctype.dmarc_report_record.dmarc_report_record import (
+        from mailroom.mail_service.doctype.dmarc_report_record.dmarc_report_record import (
             DMARCReportRecord,
         )
 

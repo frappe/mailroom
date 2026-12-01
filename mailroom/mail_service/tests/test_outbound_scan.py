@@ -7,18 +7,26 @@ from unittest.mock import call, patch
 
 import frappe
 
-from suite_cloud.api.mail import accounts, domains
-from suite_cloud.mail.cluster import bootstrap, egress, outbound_scan, plan, push, quota, rspamd, telemetry
-from suite_cloud.mail.stalwart.errors import StalwartError
-from suite_cloud.mail.stalwart.service import ManagementService
-from suite_cloud.mail.tests import fake_stalwart
-from suite_cloud.mail.tests.fixtures import make_node, make_store
-from suite_cloud.mail.tests.test_tenant_api import TenantApiTestCase
-from suite_cloud.patches.v1_0 import fill_outbound_scan_defaults
-from suite_cloud.provisioning.ansible import playbook_task_names
-from suite_cloud.tests.fixtures import configure_settings
+from mailroom.api.mail import accounts, domains
+from mailroom.mail_service.cluster import (
+    bootstrap,
+    egress,
+    outbound_scan,
+    plan,
+    push,
+    quota,
+    rspamd,
+    telemetry,
+)
+from mailroom.mail_service.stalwart.errors import StalwartError
+from mailroom.mail_service.stalwart.service import ManagementService
+from mailroom.mail_service.tests import fake_stalwart
+from mailroom.mail_service.tests.fixtures import make_node, make_store
+from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
+from mailroom.provisioning.ansible import playbook_task_names
+from mailroom.tests.fixtures import configure_settings
 
-EXECUTE = "suite_cloud.suite_cloud.doctype.server_job.server_job.ServerJob.execute"
+EXECUTE = "mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"
 TRUSTED = "alice@acme.com"
 
 
@@ -89,8 +97,7 @@ class TestMilterPlan(OutboundScanTestCase):
         condition = outbound_scan.SCANNED["match"]["0"]["if"]
         self.assertEqual(
             condition,
-            "!is_empty(authenticated_as) && "
-            "!key_exists('suite-cloud-outbound-scan-exempt', authenticated_as)",
+            "!is_empty(authenticated_as) && !key_exists('mailroom-outbound-scan-exempt', authenticated_as)",
         )
         # The recovery plan carries it too, off until a node has the scanner.
         self.assertIn("MtaMilter", [op["object"] for op in plan.recovery_plan(self.cluster)])
@@ -128,18 +135,6 @@ class TestMilterPlan(OutboundScanTestCase):
         self.resync.reset_mock()
         configure_settings(outbound_scan_reject_score=10)  # in the Rspamd files only
         self.resync.assert_not_called()
-
-    def test_existing_sites_get_the_defaults(self) -> None:
-        settings = fill_outbound_scan_defaults.SETTINGS
-        for field in fill_outbound_scan_defaults.FIELDS:
-            frappe.db.set_single_value(settings, field, None)
-        fill_outbound_scan_defaults.execute()
-        self.assertEqual(frappe.db.get_single_value(settings, "outbound_scan_mode"), "Enforce")
-        self.assertEqual(frappe.db.get_single_value(settings, "outbound_scan_reject_score"), 15)
-
-        frappe.db.set_single_value(settings, "outbound_scan_mode", "Observe")
-        fill_outbound_scan_defaults.execute()
-        self.assertEqual(frappe.db.get_single_value(settings, "outbound_scan_mode"), "Observe")
 
     def test_a_scanning_mode_needs_a_reject_score(self) -> None:
         for mode in ("Observe", "Enforce"):
@@ -357,7 +352,7 @@ class TestRspamd(OutboundScanTestCase):
 
         names = playbook_task_names("install-rspamd.yml")
         self.assertLess(
-            names.index("Remove the Rspamd files Suite Cloud does not write"),
+            names.index("Remove the Rspamd files Mailroom does not write"),
             names.index("Write the Rspamd configuration"),
         )
         playbook = (rspamd.SOURCE_DIRECTORY.parent / "playbooks" / "install-rspamd.yml").read_text()
@@ -366,23 +361,23 @@ class TestRspamd(OutboundScanTestCase):
         self.assertIn("rspamd_removed_files is changed", playbook)  # a removal alone reloads Rspamd
 
     def test_the_node_records_each_scan_and_ships_it(self) -> None:
-        from suite_cloud.telemetry.tests.test_outbound_scans import load_shipper
+        from mailroom.mail_telemetry.tests.test_outbound_scans import load_shipper
 
         files = rspamd.get_rspamd_files(self.cluster)
         recorder = files[rspamd.RECORDER_PATH]
         self.assertIn("type = 'idempotent'", recorder)  # runs after the score, refused mail too
         self.assertIn(f'local SPOOL = "{load_shipper().SPOOL}"', recorder)
-        self.assertIn("name = 'SUITE_CLOUD_REJECT_REPLY'", recorder)  # the top rules in the refusal
+        self.assertIn("name = 'MAILROOM_REJECT_REPLY'", recorder)  # the top rules in the refusal
         self.assertIn("'smtp_message'", recorder)  # the milter sends it instead of reject_message
         self.assertIn("local TIMEOUT_MODULE = 'task timeout'", recorder)  # soft_reject_on_timeout's
         self.assertEqual(
             files[rspamd.SHIPPER_PATH], (rspamd.SOURCE_DIRECTORY / "ship_outbound_scans.py").read_text()
         )
-        service = files["/etc/systemd/system/suite-cloud-scans.service"]
-        self.assertIn(f"Environment=SUITE_CLOUD_SCANS_URL={telemetry.api_url('outbound_scans')}", service)
+        service = files["/etc/systemd/system/mailroom-scans.service"]
+        self.assertIn(f"Environment=MAILROOM_SCANS_URL={telemetry.api_url('outbound_scans')}", service)
         self.assertIn("EnvironmentFile=-/etc/stalwart/stalwart.env", service)  # the node's token
         self.assertIn(f"ExecStart=/usr/bin/python3 {rspamd.SHIPPER_PATH}", service)
-        self.assertIn("OnUnitActiveSec=1min", files["/etc/systemd/system/suite-cloud-scans.timer"])
+        self.assertIn("OnUnitActiveSec=1min", files["/etc/systemd/system/mailroom-scans.timer"])
 
         names = playbook_task_names("install-rspamd.yml")
         self.assertLess(

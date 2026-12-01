@@ -45,7 +45,7 @@
    "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "Tenant",
-   "options": "Suite Tenant",
+   "options": "Mail Tenant",
    "read_only": 1,
    "search_index": 1,
    "description": "Set from the domain."
@@ -114,7 +114,7 @@
  ],
  "modified": "2026-10-28 18:40:27.034609",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "Mailing List",
  "naming_rule": "By fieldname",
  "owner": "Administrator",
@@ -135,7 +135,7 @@
    "create": 1,
    "delete": 1,
    "read": 1,
-   "role": "Suite Tenant",
+   "role": "Mail Tenant",
    "write": 1
   }
  ],

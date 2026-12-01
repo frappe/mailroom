@@ -9,11 +9,11 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.mail.tests.fixtures import configure_settings, make_cluster, make_node
-from suite_cloud.provisioning.ansible import ping
-from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
+from mailroom.mail_service.tests.fixtures import configure_settings, make_cluster, make_node
+from mailroom.mailroom.doctype.server_job.server_job import create_server_job
+from mailroom.provisioning.ansible import ping
 
-INVENTORY_LINE = "suite_cloud.provisioning.ansible.inventory_line"
+INVENTORY_LINE = "mailroom.provisioning.ansible.inventory_line"
 PLAYBOOK = """\
 - name: Smoke
   hosts: all
@@ -55,7 +55,7 @@ class TestPinnedAnsible(IntegrationTestCase):
         with tempfile.TemporaryDirectory() as playbooks:
             with open(os.path.join(playbooks, "smoke.yml"), "w") as f:
                 f.write(PLAYBOOK)
-            with patch("suite_cloud.provisioning.ansible.PLAYBOOKS_DIR", playbooks):
+            with patch("mailroom.provisioning.ansible.PLAYBOOKS_DIR", playbooks):
                 job = create_server_job(self.node, "smoke.yml", title="Smoke")
 
         job.reload()

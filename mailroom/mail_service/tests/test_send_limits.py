@@ -1,5 +1,5 @@
 """Sending limits: Stalwart enforces each account's Mail Send Limit with a throttle per limit of the
-cluster, picked by a lookup key, and Suite Cloud counts the messages Stalwart queued, which a node's
+cluster, picked by a lookup key, and Mailroom counts the messages Stalwart queued, which a node's
 WebHook sends, into Mail Send Usage."""
 
 import json
@@ -9,26 +9,25 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import get_test_client
 
-from suite_cloud.api import send_usage as send_usage_api
-from suite_cloud.api import tenant as tenant_api
-from suite_cloud.api.mail import accounts, domains
-from suite_cloud.api.telemetry import authenticate
-from suite_cloud.api.tenant import SendLimitsNotAllowedError
-from suite_cloud.mail import send_usage
-from suite_cloud.mail.cluster import plan, push, quota, server_token
-from suite_cloud.mail.doctype.mail_send_usage import mail_send_usage
-from suite_cloud.mail.doctype.mail_send_usage.mail_send_usage import (
+from mailroom.api import send_usage as send_usage_api
+from mailroom.api import tenant as tenant_api
+from mailroom.api.mail import accounts, domains
+from mailroom.api.telemetry import authenticate
+from mailroom.api.tenant import SendLimitsNotAllowedError
+from mailroom.mail_service import send_usage
+from mailroom.mail_service.cluster import plan, push, quota, server_token
+from mailroom.mail_service.doctype.mail_send_usage import mail_send_usage
+from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import (
     add_usage,
     prune_usage_job,
     usage_name,
 )
-from suite_cloud.mail.tests.fixtures import make_cluster, make_node
-from suite_cloud.mail.tests.test_tenant_api import TenantApiTestCase
-from suite_cloud.patches.v1_0 import create_default_mail_send_limits
-from suite_cloud.telemetry import TELEMETRY_USER
-from suite_cloud.tests.fixtures import ROOT_DOMAIN, configure_settings, production_logging
+from mailroom.mail_service.tests.fixtures import make_cluster, make_node
+from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
+from mailroom.mail_telemetry import TELEMETRY_USER
+from mailroom.tests.fixtures import ROOT_DOMAIN, configure_settings, production_logging
 
-USAGE_HOOK = "/api/v2/method/suite_cloud.api.send_usage.record"
+USAGE_HOOK = "/api/v2/method/mailroom.api.send_usage.record"
 DEFAULT_LIMITS = [50, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000]  # what a new cluster gets
 
 
@@ -197,7 +196,7 @@ class TestUsageHook(SendingLimitsTestCase):
         gateway = frappe.get_doc(
             {"doctype": "Egress Gateway", "cluster": self.cluster.name, "ipv4_address": "203.0.113.50"}
         ).insert()
-        key, secret = self.node.suite_cloud_key, self.node.get_password("suite_cloud_secret")
+        key, secret = self.node.mailroom_key, self.node.get_password("mailroom_secret")
         for token in ("wrong", f"{key}.wrong", f"{key}:{secret}", server_token.get_token(gateway)):
             with self.subTest(token=token[:24]), self.assertRaises(frappe.AuthenticationError) as raised:
                 self.sign_in(token)
@@ -268,13 +267,13 @@ class TestLimitKeys(SendingLimitsTestCase):
         frappe.get_doc(
             {"doctype": "Mail Send Limit", "cluster": self.cluster.name, "daily_limit": 750}
         ).insert()
-        self.assertNotIn("suite-cloud-send-limit-750", self.throttle_descriptions())
+        self.assertNotIn("mailroom-send-limit-750", self.throttle_descriptions())
         reloads = self.actions("ReloadSettings")
 
         self.set_limit("bob@acme.com", 750)
         self.set_limit("carol@acme.com", 750)
-        self.assertEqual(self.throttle_descriptions().count("suite-cloud-send-limit-750"), 1)
-        throttle = self.fake.find("MtaInboundThrottle", description="suite-cloud-send-limit-750")
+        self.assertEqual(self.throttle_descriptions().count("mailroom-send-limit-750"), 1)
+        throttle = self.fake.find("MtaInboundThrottle", description="mailroom-send-limit-750")
         self.assertEqual(throttle["rate"], {"count": 750, "period": 86_400_000})
         self.assertEqual(self.actions("ReloadSettings"), reloads + 1)
         self.assertEqual(self.limit_keys()["bob@acme.com"], "750")
@@ -393,15 +392,15 @@ class TestMailSendLimit(SendingLimitsTestCase):
     def test_only_an_unused_limit_is_deleted_and_its_throttle_goes_with_it(self) -> None:
         self.assertRaises(frappe.LinkExistsError, frappe.delete_doc, "Mail Send Limit", self.limit(500))
         self.cluster.push_config()
-        self.assertIn("suite-cloud-send-limit-1000", self.throttle_descriptions())
+        self.assertIn("mailroom-send-limit-1000", self.throttle_descriptions())
         frappe.delete_doc("Mail Send Limit", self.limit(1000))  # tests push at once
-        self.assertNotIn("suite-cloud-send-limit-1000", self.throttle_descriptions())
+        self.assertNotIn("mailroom-send-limit-1000", self.throttle_descriptions())
 
     def test_sync_throttle_creates_a_missing_throttle(self) -> None:
         limit = frappe.get_doc("Mail Send Limit", self.limit(2500))
         self.assertTrue(limit.sync_throttle())
         self.assertFalse(limit.sync_throttle())
-        self.assertEqual(self.throttle_descriptions().count("suite-cloud-send-limit-2500"), 1)
+        self.assertEqual(self.throttle_descriptions().count("mailroom-send-limit-2500"), 1)
 
     def test_a_deleted_cluster_takes_its_limits(self) -> None:
         other = make_cluster("c2", hostname=f"mail.c2.{ROOT_DOMAIN}")
@@ -420,26 +419,26 @@ class TestQuotaPlan(SendingLimitsTestCase):
             sorted(throttles),
             sorted(
                 [
-                    *(f"suite-cloud-send-limit-{value}" for value in DEFAULT_LIMITS),
-                    "suite-cloud-submission-rate",
+                    *(f"mailroom-send-limit-{value}" for value in DEFAULT_LIMITS),
+                    "mailroom-submission-rate",
                 ]
             ),
         )
-        default, top = throttles["suite-cloud-send-limit-50"], throttles["suite-cloud-send-limit-100000"]
+        default, top = throttles["mailroom-send-limit-50"], throttles["mailroom-send-limit-100000"]
         self.assertEqual(
             default["match"]["match"]["0"]["if"],
-            "!is_empty(authenticated_as) && !is_empty(rcpt) && !key_exists('suite-cloud-send-limit', authenticated_as)",
+            "!is_empty(authenticated_as) && !is_empty(rcpt) && !key_exists('mailroom-send-limit', authenticated_as)",
         )
         # Reading rcpt makes Stalwart check the throttle once per recipient.
         self.assertEqual(
             top["match"]["match"]["0"]["if"],
-            "!is_empty(rcpt) && key_get('suite-cloud-send-limit', authenticated_as) == '100000'",
+            "!is_empty(rcpt) && key_get('mailroom-send-limit', authenticated_as) == '100000'",
         )
         self.assertEqual(
             (top["enable"], top["key"], top["rate"]),
             (True, {"authenticatedAs": True}, {"count": 100_000, "period": 86_400_000}),
         )
-        submission = throttles["suite-cloud-submission-rate"]
+        submission = throttles["mailroom-submission-rate"]
         self.assertEqual(submission["match"]["match"]["0"]["if"], "!is_empty(authenticated_as)")
         self.assertEqual(submission["rate"], {"count": 90, "period": 60_000})  # the cluster's default
 
@@ -456,7 +455,7 @@ class TestQuotaPlan(SendingLimitsTestCase):
             cluster.save(ignore_permissions=True)
         resync.assert_called_once_with(cluster.name)
         self.cluster.reload()
-        self.assertEqual(self.throttles()["suite-cloud-submission-rate"]["rate"]["count"], 120)
+        self.assertEqual(self.throttles()["mailroom-submission-rate"]["rate"]["count"], 120)
 
     def test_a_cluster_without_a_default_limit_is_not_pushed(self) -> None:
         frappe.db.set_value("Mail Send Limit", {"cluster": self.cluster.name}, "is_default", 0)
@@ -478,31 +477,29 @@ class TestQuotaPlan(SendingLimitsTestCase):
             (webhook["events"], webhook["eventsPolicy"]),
             ({"queue.authenticated-message-queued": True}, "include"),
         )
-        self.assertEqual(webhook["httpHeaders"], {"X-Suite-Cloud-Hook": "sending-usage"})
+        self.assertEqual(webhook["httpHeaders"], {"X-Mailroom-Hook": "sending-usage"})
         self.assertEqual(webhook["discardAfter"], 24 * 3_600_000)
         self.assertEqual(
             webhook["httpAuth"]["bearerToken"],
-            {"@type": "EnvironmentVariable", "variableName": "SUITE_CLOUD_TOKEN"},
+            {"@type": "EnvironmentVariable", "variableName": "MAILROOM_TOKEN"},
         )
         self.assertTrue(webhook["enable"])  # the node is not running yet, and telemetry is off
 
         self.node.db_set("status", "Active")
         self.assertFalse(quota.usage_webhook_operation(self.cluster)["value"]["sending-usage"]["enable"])
-        self.node.db_set("suite_cloud_token_installed", 1)
+        self.node.db_set("mailroom_token_installed", 1)
         self.assertTrue(quota.usage_webhook_operation(self.cluster)["value"]["sending-usage"]["enable"])
 
     def test_a_push_leaves_only_its_own_throttles(self) -> None:
         for description in ("Sender IP throttle", "Sender address to recipient throttle"):  # Stalwart's
             self.fake._add("MtaInboundThrottle", {"description": description})
-        self.fake._add("MtaInboundThrottle", {"description": "suite-cloud-quota-backstop"})  # the old one
-        self.fake._add("MtaInboundThrottle", {"description": "suite-cloud-send-limit-33333"})  # no such limit
-        self.fake._add("MtaHook", {"httpHeaders": quota.OLD_HOOK_HEADERS})
+        self.fake._add("MtaInboundThrottle", {"description": "mailroom-quota-backstop"})  # the old one
+        self.fake._add("MtaInboundThrottle", {"description": "mailroom-send-limit-33333"})  # no such limit
 
         self.cluster.push_config()
         self.cluster.push_config()  # a second push finds every throttle by its description
         self.assertEqual(sorted(self.throttle_descriptions()), sorted(self.throttles()))
         self.assertEqual(len(self.throttles()), len(DEFAULT_LIMITS) + 1)  # one per limit, and the rate
-        self.assertEqual(self.fake.all("MtaHook"), [])
         self.assertEqual(len(self.limit_keys()), 3)
 
 
@@ -547,7 +544,7 @@ class TestTenantSendLimits(SendingLimitsTestCase):
 
     def test_a_tenant_s_default_is_a_limit_of_its_cluster_and_its_limits_list_them(self) -> None:
         frappe.set_user("Administrator")
-        tenant = frappe.get_doc("Suite Tenant", self.tenant.name)
+        tenant = frappe.get_doc("Mail Tenant", self.tenant.name)
         self.assertEqual(tenant.default_send_limit, self.limit(50))  # the cluster's default
         other = make_cluster("c2", hostname=f"mail.c2.{ROOT_DOMAIN}")
         tenant.default_send_limit = f"{other.name}-500"
@@ -556,10 +553,10 @@ class TestTenantSendLimits(SendingLimitsTestCase):
         tenant.default_send_limit = None
         tenant.save()
         self.assertEqual(tenant.default_send_limit, self.limit(50))  # never left empty
-        limits = frappe.get_doc("Suite Tenant", self.tenant.name).to_api()["limits"]
+        limits = frappe.get_doc("Mail Tenant", self.tenant.name).to_api()["limits"]
         self.assertEqual((limits["send_limits"], limits["default_daily_send_limit"]), (DEFAULT_LIMITS, 50))
         self.tenant.db_set("default_send_limit", self.limit(1000))
-        limits = frappe.get_doc("Suite Tenant", self.tenant.name).to_api()["limits"]
+        limits = frappe.get_doc("Mail Tenant", self.tenant.name).to_api()["limits"]
         self.assertEqual(limits["default_daily_send_limit"], 1000)
 
     def test_a_tenant_reads_its_usage_per_month(self) -> None:
@@ -604,60 +601,6 @@ class TestTenantSendLimits(SendingLimitsTestCase):
 
         self.act_as(self.other)
         self.assertRaises(frappe.DoesNotExistError, accounts.get_send_usage, "alice@acme.com")
-
-
-class TestSendLimitsPatch(SendingLimitsTestCase):
-    def test_each_limit_in_use_becomes_a_mail_send_limit(self) -> None:
-        for email, value in (("alice@acme.com", 260), ("bob@acme.com", 2000), ("carol@acme.com", 5000)):
-            frappe.db.set_value(
-                "Mail Account", email, {"send_limit": None, "daily_send_limit": value}, update_modified=False
-            )
-        frappe.get_doc({"doctype": "Mail Account", "email": "dave@acme.com"}).insert()
-        frappe.db.set_value("Mail Account", "dave@acme.com", {"send_limit": None, "daily_send_limit": 0})
-        frappe.db.delete("Mail Send Limit", {"cluster": self.cluster.name})
-        for tenant in (self.tenant, self.other):  # the field is new: no tenant holds one yet
-            tenant.db_set("default_send_limit", None)
-        old_defaults = {self.tenant.name: 300}
-
-        with (
-            patch.object(
-                create_default_mail_send_limits,
-                "get_old_tenant_defaults",
-                side_effect=lambda cluster: old_defaults if cluster == self.cluster.name else {},
-            ),
-            patch.object(frappe.db, "has_column", return_value=True),
-            patch.object(frappe.db, "sql_ddl") as ddl,
-            patch.object(push, "resync_cluster_after_commit") as resync,
-        ):
-            create_default_mail_send_limits.execute()
-            create_default_mail_send_limits.execute()  # a second run finds every limit made and linked
-
-        values = frappe.get_all(
-            "Mail Send Limit", {"cluster": self.cluster.name}, pluck="daily_limit", order_by="daily_limit"
-        )
-        self.assertEqual(values, sorted([*DEFAULT_LIMITS, 260, 300, 2000]))
-        linked = frappe.get_all(
-            "Mail Account",
-            {"tenant": self.tenant.name},
-            ["name", "send_limit", "daily_send_limit"],
-            as_list=True,
-        )
-        self.assertEqual(
-            sorted(linked),
-            [
-                ("alice@acme.com", self.limit(260), 260),
-                ("bob@acme.com", self.limit(2000), 2000),
-                ("carol@acme.com", self.limit(5000), 5000),
-                ("dave@acme.com", self.limit(50), 50),  # the default
-            ],
-        )
-        defaults = [
-            frappe.db.get_value("Suite Tenant", tenant.name, "default_send_limit")
-            for tenant in (self.tenant, self.other)
-        ]
-        self.assertEqual(defaults, [self.limit(300), self.limit(50)])  # its old default, else the cluster's
-        ddl.assert_called_with("alter table `tabMail Send Usage` drop column `refused`")
-        resync.assert_not_called()
 
 
 class TestUsage(SendingLimitsTestCase):

@@ -1,16 +1,16 @@
 # Outbound spam scan
 
-Suite Cloud scans each message that a signed-in Mail Account sends, before Stalwart queues it. A message that scores as spam is refused while the client is still connected. The scan is on for every Mail Account. A System Manager can turn it off for one trusted account with **Skip Outbound Spam Scan**. Inbound mail is not affected: Stalwart's built-in spam filter scans it, as before.
+Mailroom scans each message that a signed-in Mail Account sends, before Stalwart queues it. A message that scores as spam is refused while the client is still connected. The scan is on for every Mail Account. A System Manager can turn it off for one trusted account with **Skip Outbound Spam Scan**. Inbound mail is not affected: Stalwart's built-in spam filter scans it, as before.
 
 Stalwart's built-in filter never scores a signed-in sender, whatever `MtaStageData.enableSpamFilter` says (`spam_classify` in `crates/smtp/src/inbound/spam.rs`). So each node runs Rspamd as a milter on `127.0.0.1:11332`.
 
-The code is in `suite_cloud/mail/cluster/outbound_scan.py` (the milter and the trusted accounts), `suite_cloud/mail/cluster/rspamd.py` (the node files and the install state of each node) and `suite_cloud/telemetry/outbound_scans.py` (the scan records). The scan recorder and its shipper are in `suite_cloud/provisioning/rspamd/`. The playbook is `suite_cloud/provisioning/playbooks/install-rspamd.yml`.
+The code is in `mailroom/mail_service/cluster/outbound_scan.py` (the milter and the trusted accounts), `mailroom/mail_service/cluster/rspamd.py` (the node files and the install state of each node) and `mailroom/mail_telemetry/outbound_scans.py` (the scan records). The scan recorder and its shipper are in `mailroom/provisioning/rspamd/`. The playbook is `mailroom/provisioning/playbooks/install-rspamd.yml`.
 
 ## Request flow
 
 1. A Mail Account signs in over SMTP submission, or sends with JMAP. A JMAP `EmailSubmission/set` opens a local SMTP session, so it takes the same path.
 2. At RCPT, the [sending-limit throttles](sending-limits.md) count each recipient.
-3. At DATA, Stalwart evaluates the milter's `enable` expression. It is true for a signed-in session whose login is not a key of the `suite-cloud-outbound-scan-exempt` namespace.
+3. At DATA, Stalwart evaluates the milter's `enable` expression. It is true for a signed-in session whose login is not a key of the `mailroom-outbound-scan-exempt` namespace.
 4. Stalwart connects to `127.0.0.1:11332` and sends the session and the message, with `{auth_authen}` set to the login.
 5. Rspamd scans the message with the outbound profile. It answers `accept`, or `554 5.7.1` when the score reaches the reject score. The refusal names the score, the reject score and the three rules that added the most, each with its description.
 6. On accept, Stalwart signs and queues the message. On a refusal, Stalwart sends the reply to the client and drops the message.
@@ -25,18 +25,18 @@ The code is in `suite_cloud/mail/cluster/outbound_scan.py` (the milter and the t
 
 | Failure | Reply |
 | --- | --- |
-| The scan takes longer than `task_timeout` (8 s), such as slow blocklist lookups under load | `soft_reject_on_timeout` makes Rspamd defer the message. `SUITE_CLOUD_REJECT_REPLY` sets the reply: `451 4.7.1 Message not accepted: the spam check could not finish in time. Send it again in a few minutes. If this keeps happening, contact your administrator.` A message that reached the reject score before the timeout is still refused |
+| The scan takes longer than `task_timeout` (8 s), such as slow blocklist lookups under load | `soft_reject_on_timeout` makes Rspamd defer the message. `MAILROOM_REJECT_REPLY` sets the reply: `451 4.7.1 Message not accepted: the spam check could not finish in time. Send it again in a few minutes. If this keeps happening, contact your administrator.` A message that reached the reject score before the timeout is still refused |
 | Rspamd is down, cannot be reached, or does not answer within `timeoutData` (12 s) | `tempFailOnError` makes Stalwart defer the message with its own fixed reply, `451 4.3.5 Unable to accept message at this time.` Stalwart has no setting for this text. `milter.io-error` or `milter.timeout` shows on the warnings stream |
 
 An SMTP client keeps the message and shows the send error. A JMAP `EmailSubmission/set` returns `notCreated` with `description: Server rejected DATA: 451 ...`. The deferral applies in Observe too: Observe refuses nothing, but it still scans every message.
 
 ## Refusal reply
 
-The idempotent symbol `SUITE_CLOUD_REJECT_REPLY` in `rspamd.local.lua` runs after the score. When the action is `reject`, it sets `smtp_message`, and the milter sends it instead of the proxy's `reject_message`. The reply holds the score, the reject score and the three rules with the highest positive score, highest first, each with its score and its Rspamd description. A description is cut at 80 characters and holds printable ASCII only, so the reply stays under the 512 bytes of an SMTP reply line. A rule without a description shows only its name and score. A refusal without a positive rule, such as GTUBE, shows only the score and the reject score. The proxy's `reject_message` is the reply when the symbol sets none.
+The idempotent symbol `MAILROOM_REJECT_REPLY` in `rspamd.local.lua` runs after the score. When the action is `reject`, it sets `smtp_message`, and the milter sends it instead of the proxy's `reject_message`. The reply holds the score, the reject score and the three rules with the highest positive score, highest first, each with its score and its Rspamd description. A description is cut at 80 characters and holds printable ASCII only, so the reply stays under the 512 bytes of an SMTP reply line. A rule without a description shows only its name and score. A refusal without a positive rule, such as GTUBE, shows only the score and the reject score. The proxy's `reject_message` is the reply when the symbol sets none.
 
 ## Settings
 
-The **Outbound Spam Scan** section is on the Stalwart tab of Suite Cloud Settings.
+The **Outbound Spam Scan** section is on the Stalwart tab of Mailroom Settings.
 
 | Field | Default | Purpose |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ The **Outbound Spam Scan** section is on the Stalwart tab of Suite Cloud Setting
 | **Outbound Spam Scan Reject Score** | 15 | The Rspamd score at which Enforce refuses a message. Observe refuses nothing and counts the messages at or over it on the dashboard. It must be above 0 in Observe and Enforce |
 | **Rspamd Version** | blank | The package version to install. Blank installs the current stable release |
 
-A change from Off to another mode, or back, changes only the cluster plan. Suite Cloud queues a push to each Active cluster. A change between Observe and Enforce, or of the reject score in Enforce, changes the Rspamd files. Run **Install Outbound Scanners** on each cluster to apply it. The cluster form lists each running node whose files do not match the current settings.
+A change from Off to another mode, or back, changes only the cluster plan. Mailroom queues a push to each Active cluster. A change between Observe and Enforce, or of the reject score in Enforce, changes the Rspamd files. Run **Install Outbound Scanners** on each cluster to apply it. The cluster form lists each running node whose files do not match the current settings.
 
 ## Stalwart config
 
@@ -63,7 +63,7 @@ Mail Account owns **Skip Outbound Spam Scan** (`skip_outbound_scan`). It is at p
 Stalwart holds a copy as Memory Lookup Keys:
 
 ```json
-{"namespace": "suite-cloud-outbound-scan-exempt", "key": "jane@acme.example", "isGlobPattern": false}
+{"namespace": "mailroom-outbound-scan-exempt", "key": "jane@acme.example", "isGlobPattern": false}
 ```
 
 | Event | Call |
@@ -78,9 +78,9 @@ Stalwart cannot find a key by its name, so Mail Account keeps its key's id in **
 
 `install-stalwart.yml` imports `install-rspamd.yml`, so provisioning (`bootstrap-cluster.yml`, `configure-node.yml`) and `upgrade-stalwart.yml` install Rspamd too. Only a Stalwart Node's variables set `install_rspamd`. An Egress Gateway skips the play: it relays mail that a node scanned already.
 
-The playbook adds the `rspamd.com/apt-stable` repository (the Ubuntu package is old and unsupported), installs `rspamd` (pinned to **Rspamd Version** when set), removes every Rspamd file it does not write, writes the files below, runs `rspamadm configtest`, starts Rspamd or reloads it on a change, waits for port 11332, and starts `suite-cloud-scans.timer`. Rspamd listens on loopback only, so the firewall does not change. It resolves through the node's Unbound. Without an **Outbound Scan Store** it runs without Redis, so Bayes, neural, rate limits, replies, fuzzy hashes and the stored history are off (see [Shared Redis](#shared-redis)).
+The playbook adds the `rspamd.com/apt-stable` repository (the Ubuntu package is old and unsupported), installs `rspamd` (pinned to **Rspamd Version** when set), removes every Rspamd file it does not write, writes the files below, runs `rspamadm configtest`, starts Rspamd or reloads it on a change, waits for port 11332, and starts `mailroom-scans.timer`. Rspamd listens on loopback only, so the firewall does not change. It resolves through the node's Unbound. Without an **Outbound Scan Store** it runs without Redis, so Bayes, neural, rate limits, replies, fuzzy hashes and the stored history are off (see [Shared Redis](#shared-redis)).
 
-Suite Cloud owns the node's Rspamd configuration. The playbook deletes each file in `/etc/rspamd/local.d/` and `/etc/rspamd/override.d/` that it does not write, except the `*.example` files, and `/etc/rspamd/rspamd.conf.local`, `rspamd.conf.local.override` and `rspamd.conf.override`. A hand edit on a node is removed by the next install. Before this, a hand-made `actions.conf` (every threshold at 1000) and an `rspamd.conf.override` (the settings from a remote map) on the test node let a message with a score of 16.41 through in Enforce.
+Mailroom owns the node's Rspamd configuration. The playbook deletes each file in `/etc/rspamd/local.d/` and `/etc/rspamd/override.d/` that it does not write, except the `*.example` files, and `/etc/rspamd/rspamd.conf.local`, `rspamd.conf.local.override` and `rspamd.conf.override`. A hand edit on a node is removed by the next install. Before this, a hand-made `actions.conf` (every threshold at 1000) and an `rspamd.conf.override` (the settings from a remote map) on the test node let a message with a score of 16.41 through in Enforce.
 
 The files up to `arc.conf` are in `/etc/rspamd/local.d/`.
 
@@ -94,19 +94,19 @@ The files up to `arc.conf` are in `/etc/rspamd/local.d/`.
 | `settings.conf` | The `outbound` profile for `authenticated = yes`: the `neural`, `statistics`, `asn` and `mx_check` groups off, and `fuzzy` too without an Outbound Scan Store. The stock fuzzy rule sends hashes of the mail to rspamd.com |
 | `logging.inc` | Notice level to `/var/log/rspamd/rspamd.log`, one line with the user, score and symbols per message |
 | `dkim_signing.conf`, `arc.conf` | `enabled = false`: Stalwart signs the message after the scan |
-| `/etc/rspamd/rspamd.local.lua` | The scan recorder: one JSON line per scanned message to `/var/lib/rspamd/suite-cloud-scans.jsonl`. It also sets the reply of a refused message (see [Refusal reply](#refusal-reply)) |
-| `/usr/local/lib/suite-cloud/ship_outbound_scans.py` | The shipper: sends the recorded lines to Suite Cloud |
-| `/etc/systemd/system/suite-cloud-scans.service` and `.timer` | Run the shipper each minute, with the node's Suite Cloud token from `/etc/stalwart/stalwart.env` |
+| `/etc/rspamd/rspamd.local.lua` | The scan recorder: one JSON line per scanned message to `/var/lib/rspamd/mailroom-scans.jsonl`. It also sets the reply of a refused message (see [Refusal reply](#refusal-reply)) |
+| `/usr/local/lib/mailroom/ship_outbound_scans.py` | The shipper: sends the recorded lines to Mailroom |
+| `/etc/systemd/system/mailroom-scans.service` and `.timer` | Run the shipper each minute, with the node's Mailroom token from `/etc/stalwart/stalwart.env` |
 
 The profile keeps the URL blocklists, phishing, MIME and attachment checks, and the header and body rules. A taken-over account sends mostly links, so the URL checks are the most useful ones. `milter_headers` keeps `skip_authenticated = true`, so outbound mail gets no `X-Spam-*` header.
 
-Suite Cloud renders the files for each cluster in Python (`rspamd.get_rspamd_files(cluster)`) and passes them as job variables with their SHA-1 (`rspamd_digest`). Ansible templates the variables it is given, so the files must not hold `{{`, `{%` or `{#`. The playbook puts the node's vCPU count in place of `__CPU_COUNT__`.
+Mailroom renders the files for each cluster in Python (`rspamd.get_rspamd_files(cluster)`) and passes them as job variables with their SHA-1 (`rspamd_digest`). Ansible templates the variables it is given, so the files must not hold `{{`, `{%` or `{#`. The playbook puts the node's vCPU count in place of `__CPU_COUNT__`.
 
 ## Shared Redis
 
 The **Outbound Scan Store** on the Stalwart Cluster links a Mail Store of kind In-Memory and type Redis. The nodes' Rspamd share it for two things: the fuzzy hashes that an operator learns in the web UI, and one scan history for the cluster. When the field is blank, Rspamd runs without Redis.
 
-Rspamd cannot use Redis Cluster. With Sentinel it also needs the master's address, which a Sentinel store does not hold. So the cluster refuses both. Suite Cloud reads the connection from the store's URL: `redis://user:password@host:6379/1`. `rediss://` turns on TLS, and `#insecure` at the end skips the certificate check.
+Rspamd cannot use Redis Cluster. With Sentinel it also needs the master's address, which a Sentinel store does not hold. So the cluster refuses both. Mailroom reads the connection from the store's URL: `redis://user:password@host:6379/1`. `rediss://` turns on TLS, and `#insecure` at the end skips the certificate check.
 
 | File | Content |
 | --- | --- |
@@ -137,11 +137,11 @@ To learn a message:
 | **Outbound Scanner Installed** | A passed `install-rspamd.yml`, provisioning or upgrade job |
 | **Outbound Scanner Digest** | The `rspamd_digest` of that job's variables, not of the settings when the callback runs |
 
-**Install Outbound Scanner** on a node, or **Install Outbound Scanners** on a cluster for each running node, creates a Server Job with the callback `after_install_outbound_scanner`. When the last running node of a cluster gets its scanner, Suite Cloud queues a cluster push, which switches the milter on.
+**Install Outbound Scanner** on a node, or **Install Outbound Scanners** on a cluster for each running node, creates a Server Job with the callback `after_install_outbound_scanner`. When the last running node of a cluster gets its scanner, Mailroom queues a cluster push, which switches the milter on.
 
 ## Form status
 
-The Stalwart Node, Egress Gateway and Stalwart Cluster forms show one indicator for each kind of telemetry, from `suite_cloud/telemetry/status.py`. The API notes in the cache when each server last sent each kind. The silence window is **Telemetry Silence Minutes** (30 by default).
+The Stalwart Node, Egress Gateway and Stalwart Cluster forms show one indicator for each kind of telemetry, from `mailroom/mail_telemetry/status.py`. The API notes in the cache when each server last sent each kind. The silence window is **Telemetry Silence Minutes** (30 by default).
 
 | Indicator | Green | Other states |
 | --- | --- | --- |
@@ -158,14 +158,14 @@ The events WebHook sends `milter.action-accept`, `milter.action-reply-code`, `mi
 
 ## Scan records
 
-Each node records every message it scans for a signed-in sender, and Suite Cloud stores the records in the telemetry warehouse. The **Outbound Spam Scan** dashboard of the Stalwart Mail workbook in Insights reads them.
+Each node records every message it scans for a signed-in sender, and Mailroom stores the records in the telemetry warehouse. The **Outbound Spam Scan** dashboard of the Stalwart Mail workbook in Insights reads them.
 
-1. The recorder registers the idempotent symbol `SUITE_CLOUD_SCAN_RECORD`. Rspamd runs it after the score, so it also records refused messages. It appends one JSON line to `/var/lib/rspamd/suite-cloud-scans.jsonl` and opens and closes the file for each line. The line is written in one call, so two proxy processes never mix their lines.
-2. Each minute the timer runs the shipper. The shipper moves the spool to `/var/lib/rspamd/suite-cloud-scans.pending/` and posts it to `suite_cloud.api.telemetry.outbound_scans`, at most 2000 records for each request, with the node's Suite Cloud token. A run with nothing to send posts an empty batch, which is the shipper's check-in.
-3. If a send fails, the file stays for the next run. The same file gives the same body, so Suite Cloud gives the batch the same id and stores it once. Past 100 MB of files the shipper deletes the oldest. This happens while telemetry is off, because the API then refuses the token.
+1. The recorder registers the idempotent symbol `MAILROOM_SCAN_RECORD`. Rspamd runs it after the score, so it also records refused messages. It appends one JSON line to `/var/lib/rspamd/mailroom-scans.jsonl` and opens and closes the file for each line. The line is written in one call, so two proxy processes never mix their lines.
+2. Each minute the timer runs the shipper. The shipper moves the spool to `/var/lib/rspamd/mailroom-scans.pending/` and posts it to `mailroom.api.telemetry.outbound_scans`, at most 2000 records for each request, with the node's Mailroom token. A run with nothing to send posts an empty batch, which is the shipper's check-in.
+3. If a send fails, the file stays for the next run. The same file gives the same body, so Mailroom gives the batch the same id and stores it once. Past 100 MB of files the shipper deletes the oldest. This happens while telemetry is off, because the API then refuses the token.
 4. The API stages a row for each record in `outbound_scans`, and a row for each matched rule in `outbound_scan_symbols`. The warehouse loads both tables every five minutes and prunes them with the other telemetry tables.
 
-Nothing in the scan waits for Suite Cloud: the recorder only writes a local file. If Suite Cloud is down, sending is not slower.
+Nothing in the scan waits for Mailroom: the recorder only writes a local file. If Mailroom is down, sending is not slower.
 
 | Record field | Column | Content |
 | --- | --- | --- |
@@ -186,7 +186,7 @@ Nothing in the scan waits for Suite Cloud: the recorder only writes a local file
 
 The subject, the body and the recipient addresses are not recorded.
 
-The `outbound_scan_settings` table holds one row: the mode and reject score in Suite Cloud Settings now. The loader rewrites it every five minutes, and the Outbound Scans query joins it as `outbound_scan_settings_reject_score`. The charts count a message as over the reject score against this current score, not the stored one, so a new reject score applies to every day shown within five minutes. This lets you try a score in Observe on the mail already scanned.
+The `outbound_scan_settings` table holds one row: the mode and reject score in Mailroom Settings now. The loader rewrites it every five minutes, and the Outbound Scans query joins it as `outbound_scan_settings_reject_score`. The charts count a message as over the reject score against this current score, not the stored one, so a new reject score applies to every day shown within five minutes. This lets you try a score in Observe on the mail already scanned.
 
 | Dashboard chart | Shows |
 | --- | --- |
@@ -213,7 +213,7 @@ The filters are Date Range (the last 7 days by default), Host, Account and Messa
 | A sender who sends test messages | Can learn what the scanner refuses. The refusal names the top rules, so this takes fewer tries |
 | No Bayes, neural or reply learning | Scores come from rules, blocklists and, with an Outbound Scan Store, the learned fuzzy hashes |
 | A refused message | The sending-limit throttles counted its recipients at RCPT, so they count against the daily limit. Mail Send Usage does not count them: the message was never queued |
-| Records while telemetry is off, or Suite Cloud is down for a long time | The node keeps 100 MB of them, then deletes the oldest |
+| Records while telemetry is off, or Mailroom is down for a long time | The node keeps 100 MB of them, then deletes the oldest |
 
 ## Roll-out
 
@@ -221,7 +221,7 @@ The filters are Date Range (the last 7 days by default), Host, Account and Messa
 2. Set **Outbound Spam Scan Mode** to Observe.
 3. On the test cluster, save the hand-installed Rspamd config of `n1` if it is still needed. The playbook deletes every Rspamd file it does not write (see [Rspamd on each node](#rspamd-on-each-node)). Then run **Install Outbound Scanners**.
 4. Check on the live server that the plan matches the MtaMilter again on `hostname` and `port`, that `protocolVersion` takes `"v6"`, and, with `rspamadm configdump`, the proxy's `reject_message`, `enabled = false` for the normal worker and the group names. With an Outbound Scan Store, check that `rspamadm configdump fuzzy_check` shows only the rule `local`.
-5. Send GTUBE over SMTP and JMAP, then clean mail, then stop Rspamd and send again, then mark the account as trusted and send GTUBE. Expect a refusal (in Enforce), `milter.action-accept` times under 150 ms, `451 4.3.5` with a `milter.io-error` warning, and `250`. Within six minutes each scanned message shows on the **Outbound Spam Scan** dashboard under its Message-ID. If it does not, check `journalctl -u suite-cloud-scans` on the node.
+5. Send GTUBE over SMTP and JMAP, then clean mail, then stop Rspamd and send again, then mark the account as trusted and send GTUBE. Expect a refusal (in Enforce), `milter.action-accept` times under 150 ms, `451 4.3.5` with a `milter.io-error` warning, and `250`. Within six minutes each scanned message shows on the **Outbound Spam Scan** dashboard under its Message-ID. If it does not, check `journalctl -u mailroom-scans` on the node.
 6. Run **Install Outbound Scanners** on each production cluster. Leave Observe on for a week and read the scores of signed-in senders on the **Outbound Spam Scan** dashboard. Mark the trusted accounts.
 7. Set the reject score from the Outbound Scores chart, set the mode to Enforce, and run **Install Outbound Scanners** on each cluster again.
 8. Watch the refusals and the scan time on the **Outbound Spam Scan** dashboard for the first days.

@@ -1,6 +1,6 @@
 """Turns Stalwart's ``dnsZoneFile`` for a domain into the records a tenant has to publish.
 
-Stalwart lists everything a full deployment could use. Suite Cloud keeps the authentication and
+Stalwart lists everything a full deployment could use. Mailroom keeps the authentication and
 receiving records, rewrites SPF to include the cluster's sending IPs (the generated ``v=spf1 mx``
 would miss egress gateways), and only hands out records that need HTTPS on a customer hostname
 (MTA-STS, autoconfig) on request because the cluster holds no certificates for those names.

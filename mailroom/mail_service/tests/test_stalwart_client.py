@@ -4,17 +4,17 @@ from unittest.mock import patch
 import requests
 from frappe.tests import UnitTestCase
 
-from suite_cloud.mail.stalwart.client import StalwartClient
-from suite_cloud.mail.stalwart.connection import ConnectionInfo, JMAPConnection
-from suite_cloud.mail.stalwart.credentials import Credential
-from suite_cloud.mail.stalwart.directory import Account, Domain, EmailAlias, Group, MailingList, Role
-from suite_cloud.mail.stalwart.errors import (
+from mailroom.mail_service.stalwart.client import StalwartClient
+from mailroom.mail_service.stalwart.connection import ConnectionInfo, JMAPConnection
+from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mail_service.stalwart.directory import Account, Domain, EmailAlias, Group, MailingList, Role
+from mailroom.mail_service.stalwart.errors import (
     StalwartRejectedError,
     StalwartUnauthorizedError,
     StalwartUnavailableError,
 )
-from suite_cloud.mail.stalwart.service import CORE_CAPABILITY
-from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
+from mailroom.mail_service.stalwart.service import CORE_CAPABILITY
+from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
 
 
 class TestStalwartClient(UnitTestCase):
@@ -45,7 +45,7 @@ class TestStalwartClient(UnitTestCase):
         session = requests.Session()
         mismatch = requests.exceptions.SSLError("certificate verify failed: Hostname mismatch")
         with (
-            patch("suite_cloud.mail.stalwart.connection.http_session_factory", return_value=session),
+            patch("mailroom.mail_service.stalwart.connection.http_session_factory", return_value=session),
             patch.object(session, "request", side_effect=mismatch),
             self.assertRaises(StalwartUnavailableError) as raised,
         ):
@@ -199,7 +199,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertIn(credential_id, self.fake.objects[f"AppPassword:{member.app_passwords.account_id}"])
 
     def test_api_key_returns_secret_once(self) -> None:
-        _, secret = self.client.api_keys.create_secret(Credential(description="suite-cloud"))
+        _, secret = self.client.api_keys.create_secret(Credential(description="mailroom"))
         self.assertTrue(secret.startswith("apikey-"))
         self.assertNotIn("secret", self.client.api_keys.get_all()[0])
 
@@ -233,7 +233,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual(self.fake.get("ClusterRole", first.ids["full"])["description"], "changed")
 
     def test_admin_takes_system_sender_mail_without_its_credentials_being_touched(self) -> None:
-        from suite_cloud.mail.cluster import plan
+        from mailroom.mail_service.cluster import plan
 
         domain_op = {
             "@type": "upsert",
@@ -267,7 +267,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual(report["differences"], [])
 
     def test_tracers_are_matched_by_kind(self) -> None:
-        from suite_cloud.mail.cluster.plan import tracer_operation
+        from mailroom.mail_service.cluster.plan import tracer_operation
 
         # What bootstrap leaves behind: one Journal tracer at info, no name to match on.
         journal_id = self.fake._add("Tracer", {"@type": "Journal", "enable": True, "level": "info"})
@@ -283,7 +283,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual((second.updated, len(second.unchanged)), ([], 2))
 
     def test_resolver_and_spam_settings_are_updated_as_singletons(self) -> None:
-        from suite_cloud.mail.cluster.plan import dns_resolver_operation
+        from mailroom.mail_service.cluster.plan import dns_resolver_operation
 
         rules = {"spamFilterRulesUrl": "https://rules.example.test/v3.0.1.json.gz"}
         spam = {"@type": "update", "object": "SpamSettings", "value": rules}
@@ -295,7 +295,7 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual(self.fake.singletons["SpamSettings"], rules)
 
     def test_metrics_exporter_is_updated_as_a_singleton(self) -> None:
-        from suite_cloud.mail.cluster.plan import _drifted
+        from mailroom.mail_service.cluster.plan import _drifted
 
         operation = {"@type": "update", "object": "Metrics", "value": {"prometheus": {"@type": "Disabled"}}}
         first = self.client.apply([operation])

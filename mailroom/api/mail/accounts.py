@@ -4,8 +4,8 @@ import frappe
 from frappe import _
 from frappe.utils import sbool
 
-from suite_cloud.api.mail import aliases
-from suite_cloud.api.tenant import (
+from mailroom.api.mail import aliases
+from mailroom.api.tenant import (
     MEMBERSHIP_CAP,
     SendLimitsNotAllowedError,
     as_alias_rows,
@@ -17,17 +17,17 @@ from suite_cloud.api.tenant import (
     page_size,
     visible,
 )
-from suite_cloud.mail.doctype.mail_account.mail_account import (
+from mailroom.mail_service.doctype.mail_account.mail_account import (
     account_payloads,
     validate_password,
 )
-from suite_cloud.mail.doctype.mail_send_limit.mail_send_limit import find_send_limit
-from suite_cloud.mail.doctype.mail_send_usage.mail_send_usage import usage_history
-from suite_cloud.mail.tenancy import account_credentials, sync
-from suite_cloud.mail.tenancy import quotas as quota_rows
-from suite_cloud.mail.tenancy.account_credentials import API_KEYS, APP_PASSWORDS, Kind
-from suite_cloud.mail.tenancy.usage import used_disk_by_name
-from suite_cloud.utils import local_datetime
+from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import find_send_limit
+from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import usage_history
+from mailroom.mail_service.tenancy import account_credentials, sync
+from mailroom.mail_service.tenancy import quotas as quota_rows
+from mailroom.mail_service.tenancy.account_credentials import API_KEYS, APP_PASSWORDS, Kind
+from mailroom.mail_service.tenancy.usage import used_disk_by_name
+from mailroom.utils import local_datetime
 
 ACCOUNT_PAGE_CAP = 200
 
@@ -154,7 +154,7 @@ def create_account(
         raise
 
     frappe.local.response["http_status_code"] = 201
-    # Returned once; rotate_app_password issues a fresh one later. Suite Cloud stores neither it
+    # Returned once; rotate_app_password issues a fresh one later. Mailroom stores neither it
     # nor the account's own password.
     return {**doc.to_api(), "app_password": account_credentials.site_login_secret(doc, APP_PASSWORDS)}
 
@@ -297,7 +297,7 @@ def list_credentials(kind: Kind, email: str) -> dict:
 
 
 def create_credential(kind: Kind, email: str, description: str, expires_at, allowed_ips) -> dict:
-    """Answers 201 with the new credential and its secret, which Suite Cloud does not keep."""
+    """Answers 201 with the new credential and its secret, which Mailroom does not keep."""
 
     doc = owned("Mail Account", email, for_update=True)
     row = doc.append(

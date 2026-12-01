@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 import frappe
 
 if TYPE_CHECKING:
-    from suite_cloud.dns.provider import DNSProvider
+    from mailroom.dns.provider import DNSProvider
 
 
 def get_dns_provider(zone: str) -> DNSProvider | None:

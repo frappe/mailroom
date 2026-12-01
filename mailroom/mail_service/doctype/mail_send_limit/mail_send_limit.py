@@ -6,7 +6,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
-from suite_cloud.mail.cluster import push, quota
+from mailroom.mail_service.cluster import push, quota
 
 # What a new cluster starts with; the lowest is its default. An admin adds others as needed.
 DEFAULT_DAILY_LIMITS = (50, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000)
@@ -14,7 +14,7 @@ DEFAULT_DAILY_LIMITS = (50, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100
 
 class MailSendLimit(Document):
     """A daily send limit the accounts of one cluster may have. Stalwart enforces each with one
-    inbound throttle (``suite_cloud.mail.cluster.quota``), which a Mail Account links to."""
+    inbound throttle (``mailroom.mail_service.cluster.quota``), which a Mail Account links to."""
 
     # begin: auto-generated types
     # This code is auto-generated. Do not modify anything in this block.

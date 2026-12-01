@@ -1,9 +1,9 @@
-"""Sends the outbound scan records Rspamd wrote to Suite Cloud; suite-cloud-scans.timer runs it each
+"""Sends the outbound scan records Rspamd wrote to Mailroom; mailroom-scans.timer runs it each
 minute. Installed by install-rspamd.yml with the Python standard library only.
 
 A run with nothing to send posts an empty batch, so the node form shows that the shipper works
 while nobody sends mail. A file that fails to send stays for the next run. The same batch sent
-again carries the same records in the same order, so Suite Cloud gives it the same id and stores
+again carries the same records in the same order, so Mailroom gives it the same id and stores
 it once.
 """
 
@@ -15,18 +15,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SPOOL = Path("/var/lib/rspamd/suite-cloud-scans.jsonl")  # scan_recorder.lua appends here
-PENDING = Path("/var/lib/rspamd/suite-cloud-scans.pending")  # same file system, so a move is a rename
-BATCH_SIZE = 2000  # records per request; Suite Cloud takes at most 5000
-MAX_BACKLOG_BYTES = 100 * 1024 * 1024  # past this the oldest files go, while Suite Cloud refuses
+SPOOL = Path("/var/lib/rspamd/mailroom-scans.jsonl")  # scan_recorder.lua appends here
+PENDING = Path("/var/lib/rspamd/mailroom-scans.pending")  # same file system, so a move is a rename
+BATCH_SIZE = 2000  # records per request; Mailroom takes at most 5000
+MAX_BACKLOG_BYTES = 100 * 1024 * 1024  # past this the oldest files go, while Mailroom refuses
 WRITER_GRACE_SECONDS = 2  # a process that opened the spool before the move finishes its line
 REQUEST_TIMEOUT_SECONDS = 30
 
 
 def main() -> int:
-    url, token = os.environ.get("SUITE_CLOUD_SCANS_URL"), os.environ.get("SUITE_CLOUD_TOKEN")
+    url, token = os.environ.get("MAILROOM_SCANS_URL"), os.environ.get("MAILROOM_TOKEN")
     if not (url and token):
-        print("SUITE_CLOUD_SCANS_URL or SUITE_CLOUD_TOKEN is not set; nothing sent", file=sys.stderr)
+        print("MAILROOM_SCANS_URL or MAILROOM_TOKEN is not set; nothing sent", file=sys.stderr)
         return 0
     PENDING.mkdir(mode=0o700, exist_ok=True)
     take_spool()
@@ -91,7 +91,7 @@ def post(url: str, token: str, records: list[dict]) -> bool:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS):
             return True
     except (urllib.error.URLError, OSError) as error:
-        print(f"Suite Cloud did not take {len(records)} records: {error}", file=sys.stderr)
+        print(f"Mailroom did not take {len(records)} records: {error}", file=sys.stderr)
         return False
 
 

@@ -24,7 +24,7 @@ frappe.ui.form.on('Egress Gateway', {
 		}
 		if (['Provisioned', 'Active'].includes(frm.doc.status)) {
 			frm.events.show_telemetry_status(frm)
-			frm.add_custom_button(__('Rotate Suite Cloud Token'), () => frm.events.rotate_suite_cloud_token(frm), __('Actions'))
+			frm.add_custom_button(__('Rotate Mailroom Token'), () => frm.events.rotate_mailroom_token(frm), __('Actions'))
 			frm.add_custom_button(
 				__('Re-provision'),
 				() =>
@@ -72,14 +72,14 @@ frappe.ui.form.on('Egress Gateway', {
 
 	show_telemetry_status(frm) {
 		// One indicator per kind of telemetry; the server decides the state and the color.
-		frappe.xcall('suite_cloud.telemetry.status.get_server_status', { doctype: frm.doctype, name: frm.doc.name }).then((status) => {
+		frappe.xcall('mailroom.mail_telemetry.status.get_server_status', { doctype: frm.doctype, name: frm.doc.name }).then((status) => {
 			for (const item of status.indicators) frm.dashboard.add_indicator(frappe.utils.escape_html(item.text), item.color)
 		})
 	},
 
-	rotate_suite_cloud_token(frm) {
-		frappe.confirm(__('Replace the Suite Cloud secret of {0}? A job writes it to the server and restarts Stalwart.', [frm.doc.hostname]), () =>
-			frm.events.call(frm, 'rotate_suite_cloud_token', __('Queueing...')),
+	rotate_mailroom_token(frm) {
+		frappe.confirm(__('Replace the Mailroom secret of {0}? A job writes it to the server and restarts Stalwart.', [frm.doc.hostname]), () =>
+			frm.events.call(frm, 'rotate_mailroom_token', __('Queueing...')),
 		)
 	},
 

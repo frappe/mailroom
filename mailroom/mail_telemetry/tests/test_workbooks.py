@@ -3,10 +3,10 @@ import re
 import unittest
 from pathlib import Path
 
-from suite_cloud.telemetry import EVENT_DATA_COLUMNS, METRIC_NAMES, OUTBOUND_SCAN_SYMBOLS, OUTBOUND_SCANS
+from mailroom.mail_telemetry import EVENT_DATA_COLUMNS, METRIC_NAMES, OUTBOUND_SCAN_SYMBOLS, OUTBOUND_SCANS
 
 WORKBOOKS = Path(__file__).resolve().parents[1] / "insights_workbook"
-MAIL_DOCTYPES = Path(__file__).resolve().parents[2] / "mail" / "doctype"
+MAIL_DOCTYPES = Path(__file__).resolve().parents[2] / "mail_service" / "doctype"
 FRAME_COLUMNS = {"name", "creation", "modified", "owner", "modified_by"}
 
 

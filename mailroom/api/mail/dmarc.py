@@ -6,10 +6,10 @@ from frappe.query_builder import Case
 from frappe.query_builder.functions import Count, Sum
 from frappe.utils import cint
 
-from suite_cloud.api.tenant import as_datetime, current_tenant, mail_api, owned, owned_page
-from suite_cloud.mail.doctype.dmarc_report.dmarc_report import PASS, report_payloads
-from suite_cloud.mail.reports import report_window
-from suite_cloud.utils import utc_iso
+from mailroom.api.tenant import as_datetime, current_tenant, mail_api, owned, owned_page
+from mailroom.mail_service.doctype.dmarc_report.dmarc_report import PASS, report_payloads
+from mailroom.mail_service.reports import report_window
+from mailroom.utils import utc_iso
 
 REPORT_PAGE_CAP = 500  # the dashboard offers pages of up to 500; a listing row carries no records
 TOP_SOURCES = 20

@@ -9,10 +9,10 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from suite_cloud.dns import get_dns_provider
-from suite_cloud.dns.resolver import verify_dns_record
-from suite_cloud.suite_cloud.doctype.dns_zone.dns_zone import get_default_zone
-from suite_cloud.utils import enqueue_job, get_config, user_context
+from mailroom.dns import get_dns_provider
+from mailroom.dns.resolver import verify_dns_record
+from mailroom.mailroom.doctype.dns_zone.dns_zone import get_default_zone
+from mailroom.utils import enqueue_job, get_config, user_context
 
 
 class DNSRecord(Document):
@@ -37,7 +37,6 @@ class DNSRecord(Document):
             "Egress Gateway",
             "Egress IP Pool",
             "Mail Domain",
-            "Suite Site",
         ]
         priority: DF.Int
         ttl: DF.Int

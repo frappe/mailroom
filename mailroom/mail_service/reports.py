@@ -1,4 +1,4 @@
-"""Reports other mail systems send about the clusters' domains, copied into Suite Cloud.
+"""Reports other mail systems send about the clusters' domains, copied into Mailroom.
 
 Stalwart intercepts the DMARC and TLS aggregate reports mailed to ``postmaster@<domain>``,
 parses them and keeps them for a month. The hourly fetch copies the ones it has not seen into a
@@ -14,8 +14,8 @@ from frappe.model.base_document import get_controller
 from frappe.model.document import Document
 from frappe.utils import add_days, cint, get_datetime, now_datetime
 
-from suite_cloud.mail.stalwart import get_client, has_credentials
-from suite_cloud.utils import get_config, local_datetime, log_exception, utc_iso
+from mailroom.mail_service.stalwart import get_client, has_credentials
+from mailroom.utils import get_config, local_datetime, log_exception, utc_iso
 
 DEFAULT_RETENTION_DAYS = 90
 
@@ -30,7 +30,7 @@ class ReceivedReports:
     doctype: str
     child_doctypes: tuple[str, ...]
     service: str  # the StalwartClient attribute that lists the objects
-    retention_key: str  # the Suite Cloud config key that holds the retention in days
+    retention_key: str  # the Mailroom config key that holds the retention in days
 
     def fetch_all_clusters(self) -> None:
         """Copies the reports each active cluster holds that are not stored yet.

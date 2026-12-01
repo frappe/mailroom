@@ -1,8 +1,8 @@
 import frappe
 from frappe.utils import cint, sbool
 
-from suite_cloud.api.mail import aliases as alias_rows
-from suite_cloud.api.tenant import (
+from mailroom.api.mail import aliases as alias_rows
+from mailroom.api.tenant import (
     RECIPIENT_BATCH,
     as_alias_rows,
     as_list,
@@ -14,8 +14,8 @@ from suite_cloud.api.tenant import (
 )
 
 PAGE_CAP = 500  # the dashboard's largest page
-from suite_cloud.mail.doctype.mailing_list.mailing_list import list_payloads
-from suite_cloud.mail.tenancy import sync
+from mailroom.mail_service.doctype.mailing_list.mailing_list import list_payloads
+from mailroom.mail_service.tenancy import sync
 
 
 @frappe.whitelist(methods=["GET"])

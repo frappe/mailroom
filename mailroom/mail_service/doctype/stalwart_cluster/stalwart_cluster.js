@@ -38,7 +38,7 @@ frappe.ui.form.on('Stalwart Cluster', {
 			if (default_version) {
 				frm.add_custom_button(__('Upgrade to {0}', [default_version]), () => frm.trigger('upgrade_to_default_version'), __('Nodes'))
 			}
-			frm.add_custom_button(__('Install Suite Cloud Tokens'), () => frm.trigger('install_suite_cloud_tokens'), __('Nodes'))
+			frm.add_custom_button(__('Install Mailroom Tokens'), () => frm.trigger('install_mailroom_tokens'), __('Nodes'))
 			frm.add_custom_button(__('Install Outbound Scanners'), () => frm.trigger('install_outbound_scanners'), __('Nodes'))
 		}
 		if (frm.doc.status === 'Bootstrapping') {
@@ -66,7 +66,7 @@ frappe.ui.form.on('Stalwart Cluster', {
 			)
 		}
 		if (frm.doc.status === 'Active') {
-			frappe.xcall('suite_cloud.telemetry.status.get_cluster_summary', { cluster: frm.doc.name }).then((summary) => {
+			frappe.xcall('mailroom.mail_telemetry.status.get_cluster_summary', { cluster: frm.doc.name }).then((summary) => {
 				for (const item of summary.indicators) frm.dashboard.add_indicator(frappe.utils.escape_html(item.text), item.color)
 			})
 		}
@@ -188,9 +188,9 @@ frappe.ui.form.on('Stalwart Cluster', {
 		})
 	},
 
-	install_suite_cloud_tokens(frm) {
-		frappe.confirm(__('Install the Suite Cloud token on every active or draining node and every active gateway? Stalwart restarts on a server whose token changed. Once all of them have it, the config is pushed, and Stalwart restarts on every server to start the metrics push while telemetry is on.'), () => {
-			frm.events.call(frm, 'install_suite_cloud_tokens', {}, __('Queueing token installs...'))
+	install_mailroom_tokens(frm) {
+		frappe.confirm(__('Install the Mailroom token on every active or draining node and every active gateway? Stalwart restarts on a server whose token changed. Once all of them have it, the config is pushed, and Stalwart restarts on every server to start the metrics push while telemetry is on.'), () => {
+			frm.events.call(frm, 'install_mailroom_tokens', {}, __('Queueing token installs...'))
 		})
 	},
 

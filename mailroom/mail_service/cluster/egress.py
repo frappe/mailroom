@@ -13,23 +13,23 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now
 
-from suite_cloud.mail.cluster import dns, plan, quota, server_token
-from suite_cloud.mail.cluster.push import recorded_failure, resync_cluster
-from suite_cloud.mail.stalwart import has_credentials
-from suite_cloud.mail.stalwart.directory import dkim_management_payload
-from suite_cloud.mail.stalwart.errors import StalwartError
-from suite_cloud.utils import dkim_algorithms
+from mailroom.mail_service.cluster import dns, plan, quota, server_token
+from mailroom.mail_service.cluster.push import recorded_failure, resync_cluster
+from mailroom.mail_service.stalwart import has_credentials
+from mailroom.mail_service.stalwart.directory import dkim_management_payload
+from mailroom.mail_service.stalwart.errors import StalwartError
+from mailroom.utils import dkim_algorithms
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
 GATEWAY_ROLE = "egress"
 GATEWAY_DEADLINE_MINUTES = 45
-GATEWAY_VARIABLES_BUILDER = "suite_cloud.mail.cluster.egress.build_gateway_variables"
+GATEWAY_VARIABLES_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_variables"
 SUITE_RULE_PREFIX = "'egress-"
-# Marks the gateway connection strategies Suite Cloud owns, so the ones a plan drops can be removed.
+# Marks the gateway connection strategies Mailroom owns, so the ones a plan drops can be removed.
 POOL_STRATEGY_DESCRIPTION = "Egress pool"
-GATEWAY_THROTTLE_DESCRIPTION = "suite-cloud-gateway-no-throttle"
+GATEWAY_THROTTLE_DESCRIPTION = "mailroom-gateway-no-throttle"
 # Mail between domains of the cluster never leaves it: without this rule first, a relay fallback
 # would send it out through a gateway only to come back through the cluster's own MX.
 LOCAL_RULE = {"if": "is_local_domain(rcpt_domain)", "then": "'local'"}
@@ -66,7 +66,7 @@ def domains_by_pool(cluster: Document) -> dict[str, list[str]]:
     populated = populated_pools(cluster)
     tenant_pools = dict(
         frappe.get_all(
-            "Suite Tenant", {"stalwart_cluster": cluster.name}, ["name", "egress_pool"], as_list=True
+            "Mail Tenant", {"stalwart_cluster": cluster.name}, ["name", "egress_pool"], as_list=True
         )
     )
     grouped: dict[str, list[str]] = {}
@@ -148,10 +148,10 @@ def route_name(pool_name: str) -> str:
 
 
 def route_expression(cluster: Document, grouped: dict[str, list[str]], default: str | None) -> dict:
-    """Local delivery first, then Suite Cloud's pool rules, with its default pool as the fallback;
+    """Local delivery first, then Mailroom's pool rules, with its default pool as the fallback;
     anything else the strategy holds (foreign rules and a foreign ``else``) is preserved.
 
-    Every rule Suite Cloud writes routes to ``'local'`` or to an egress pool, which is how its
+    Every rule Mailroom writes routes to ``'local'`` or to an egress pool, which is how its
     former rules are told from foreign ones and dropped."""
 
     current = current_route_expression(cluster)
@@ -260,14 +260,14 @@ def open_relay_port(gateway: Document, port: int) -> None:
     """The listener is live once the config is pushed, but ufw on the gateway only learned the
     ports it had at provisioning; a job opens the new one so mail does not queue silently."""
 
-    from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
+    from mailroom.mailroom.doctype.server_job.server_job import create_server_job
 
     create_server_job(
         gateway,
         "run-commands.yml",
         title=f"Open relay port {port} on {gateway.name}",
         context={"commands": [f"ufw allow {int(port)}/tcp"]},
-        variables_builder="suite_cloud.mail.cluster.bootstrap.build_command_variables",
+        variables_builder="mailroom.mail_service.cluster.bootstrap.build_command_variables",
     )
 
 
@@ -556,7 +556,7 @@ def gateway_env(gateway: Document, mode: str = "normal") -> dict[str, str]:
 
 
 def provision_gateway(gateway: Document) -> Document:
-    from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
+    from mailroom.mailroom.doctype.server_job.server_job import create_server_job
 
     gateway.bump_config_version(gateway_plan(gateway))
     gateway.set_status("Provisioning")
@@ -571,7 +571,7 @@ def provision_gateway(gateway: Document) -> Document:
 
 
 def upgrade_gateway(gateway: Document) -> Document:
-    from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
+    from mailroom.mailroom.doctype.server_job.server_job import create_server_job
 
     return create_server_job(
         gateway,
@@ -584,9 +584,9 @@ def upgrade_gateway(gateway: Document) -> Document:
 
 
 def build_gateway_variables(context: dict) -> dict:
-    from suite_cloud.mail.cluster.bootstrap import SECRET_VARIABLES
-    from suite_cloud.telemetry.install import token_variables
-    from suite_cloud.utils import get_config
+    from mailroom.mail_service.cluster.bootstrap import SECRET_VARIABLES
+    from mailroom.mail_telemetry.install import token_variables
+    from mailroom.utils import get_config
 
     gateway = frappe.get_doc("Egress Gateway", context["gateway"])
     relay_ports = sorted({p.relay_port for p in gateway.pools()})
@@ -628,7 +628,7 @@ def build_gateway_variables(context: dict) -> dict:
 
 
 def after_gateway_provision(gateway: Document, job: Document) -> None:
-    from suite_cloud.telemetry.install import mark_token_installed
+    from mailroom.mail_telemetry.install import mark_token_installed
 
     mark_token_installed(gateway)  # while the gateway is not running yet, so the push follows no change
     gateway.db_set(
@@ -641,7 +641,7 @@ def after_gateway_provision(gateway: Document, job: Document) -> None:
 def check_gateway(gateway: Document) -> bool:
     """Activates a provisioned gateway once its certificate is live; then wires the cluster to it."""
 
-    from suite_cloud.mail.cluster.bootstrap import ensure_api_key, set_default_certificate
+    from mailroom.mail_service.cluster.bootstrap import ensure_api_key, set_default_certificate
 
     if gateway.status not in ("Provisioned", "Active"):
         return False

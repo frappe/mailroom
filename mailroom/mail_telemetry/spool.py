@@ -8,8 +8,8 @@ import pyarrow
 import pyarrow.parquet as parquet
 from frappe.utils import get_files_path
 
-from suite_cloud.telemetry import TelemetryTable
-from suite_cloud.utils import log_error
+from mailroom.mail_telemetry import TelemetryTable
+from mailroom.utils import log_error
 
 
 class Spool:

@@ -3,12 +3,12 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.mail.cluster import dns, egress, plan, push, server_token
-from suite_cloud.mail.stalwart import forget_sessions
-from suite_cloud.mail.stalwart.errors import StalwartError
-from suite_cloud.mail.stalwart.service import ManagementService
-from suite_cloud.mail.tests.fake_stalwart import FakeStalwart
-from suite_cloud.mail.tests.fixtures import (
+from mailroom.mail_service.cluster import dns, egress, plan, push, server_token
+from mailroom.mail_service.stalwart import forget_sessions
+from mailroom.mail_service.stalwart.errors import StalwartError
+from mailroom.mail_service.stalwart.service import ManagementService
+from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
+from mailroom.mail_service.tests.fixtures import (
     ROOT_DOMAIN,
     activate_cluster,
     clear_request_cache,
@@ -19,7 +19,7 @@ from suite_cloud.mail.tests.fixtures import (
     make_tenant,
     remove_cluster,
 )
-from suite_cloud.utils import user_context
+from mailroom.utils import user_context
 
 
 class TestEgress(IntegrationTestCase):
@@ -61,7 +61,7 @@ class TestEgress(IntegrationTestCase):
         for name in frappe.get_all("Mail Domain", mine, pluck="name"):
             frappe.delete_doc("Mail Domain", name, force=True, ignore_permissions=True, ignore_on_trash=True)
         frappe.db.set_value("Stalwart Cluster", self.cluster.name, "default_egress_pool", None)
-        frappe.db.set_value("Suite Tenant", self.tenant.name, "egress_pool", None)
+        frappe.db.set_value("Mail Tenant", self.tenant.name, "egress_pool", None)
         for name in frappe.get_all("Egress IP Pool", mine, pluck="name"):
             frappe.delete_doc(
                 "Egress IP Pool", name, force=True, ignore_permissions=True, ignore_on_trash=True
@@ -137,7 +137,7 @@ class TestEgress(IntegrationTestCase):
         }
         self.assertEqual(frappe.get_all("Comment", audit, pluck="owner"), [frappe.session.user])
 
-        module = "suite_cloud.mail.doctype.egress_gateway.egress_gateway"
+        module = "mailroom.mail_service.doctype.egress_gateway.egress_gateway"
         with (
             patch(f"{module}.scan_host_keys", return_value="203.0.113.50 ssh-ed25519 AAAAnew"),
             patch(f"{module}.ping", return_value=(True, "")),
@@ -240,7 +240,7 @@ class TestEgress(IntegrationTestCase):
         job = frappe._dict(name="job")
         with (
             patch.object(egress, "check_gateway"),
-            patch("suite_cloud.telemetry.install.mark_token_installed"),
+            patch("mailroom.mail_telemetry.install.mark_token_installed"),
         ):
             egress.after_gateway_provision(self.gateway, job)  # a re-provision stops serving for a while
         self.assertEqual(self.gateway.status, "Provisioned")
@@ -487,7 +487,7 @@ class TestEgress(IntegrationTestCase):
         variables = egress.build_gateway_variables({"gateway": self.gateway.name})
         self.assertEqual(variables["wait_ports"], [443, 2525])
         self.assertIn("STALWART_ROLE=egress", variables["env_normal"])
-        self.assertIn(f"SUITE_CLOUD_TOKEN={self.gateway.suite_cloud_key}.", variables["env_normal"])
+        self.assertIn(f"MAILROOM_TOKEN={self.gateway.mailroom_key}.", variables["env_normal"])
         self.assertIn("env_normal", variables["__secret_keys__"])
         self.assertIn(server_token.get_token(self.gateway), variables["__secret_values__"])
         self.assertIn('"object":"SpamSettings"', variables["defaults_ndjson"])
@@ -714,7 +714,7 @@ class TestEgress(IntegrationTestCase):
         pool = self.make_pool()
         row = pool.addresses[0]
         row.db_set("ptr_verified", 1, update_modified=False)
-        target = "suite_cloud.mail.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
+        target = "mailroom.mail_service.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
         with patch(target, return_value=None):
             self.assertTrue(pool.verify_ptr(row.name)[row.ip_address])
         self.assertEqual(frappe.db.get_value(row.doctype, row.name, "ptr_verified"), 1)
@@ -725,7 +725,7 @@ class TestEgress(IntegrationTestCase):
     def test_verify_ptr_marks_rows_one_or_all(self) -> None:
         pool = self.make_pool(("203.0.113.51", "203.0.113.52"))
         first, second = pool.addresses
-        target = "suite_cloud.mail.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
+        target = "mailroom.mail_service.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
 
         with patch(target, side_effect=lambda ip, host: ip == "203.0.113.51") as check:
             self.assertEqual(pool.verify_ptr(first.name), {"203.0.113.51": True})
@@ -758,7 +758,7 @@ class TestEgress(IntegrationTestCase):
         )
 
         tenant = make_tenant(other, "other.frappe.test")
-        self.addCleanup(frappe.db.delete, "Suite Tenant", {"name": tenant.name})
+        self.addCleanup(frappe.db.delete, "Mail Tenant", {"name": tenant.name})
         domain = frappe.get_doc(
             {
                 "doctype": "Mail Domain",
@@ -772,7 +772,7 @@ class TestEgress(IntegrationTestCase):
     def test_a_tenant_without_a_cluster_keeps_no_pool(self) -> None:
         pool = self.make_pool()
         tenant = make_tenant(self.cluster, "other.frappe.test", egress_pool=pool.name)
-        self.addCleanup(frappe.db.delete, "Suite Tenant", {"name": tenant.name})
+        self.addCleanup(frappe.db.delete, "Mail Tenant", {"name": tenant.name})
         tenant.stalwart_cluster = None
         tenant.save()
         self.assertIsNone(tenant.egress_pool)

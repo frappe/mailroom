@@ -12,13 +12,13 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_files_path, get_url_to_form, now_datetime
 
-from suite_cloud.mail.cluster import rspamd
-from suite_cloud.mail.tests.fixtures import error_log_count, make_cluster, make_node
-from suite_cloud.telemetry import EVENTS, METRICS, status
-from suite_cloud.telemetry.alerts import ERROR_RATE, METRICS_SILENT, SCAN_SILENT, Alerts
-from suite_cloud.telemetry.spool import Spool
-from suite_cloud.telemetry.warehouse import Warehouse
-from suite_cloud.tests.fixtures import configure_settings
+from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_service.tests.fixtures import error_log_count, make_cluster, make_node
+from mailroom.mail_telemetry import EVENTS, METRICS, status
+from mailroom.mail_telemetry.alerts import ERROR_RATE, METRICS_SILENT, SCAN_SILENT, Alerts
+from mailroom.mail_telemetry.spool import Spool
+from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.tests.fixtures import configure_settings
 
 NOW = now_datetime()
 QUIET = "203.0.113.5"
@@ -43,7 +43,7 @@ class TestAlerts(IntegrationTestCase):
         self.warehouse.ensure_data_source()
         self.warehouse.refresh_tables()
         self.alerts = Alerts(self.warehouse)
-        self.mails = patch("suite_cloud.telemetry.alerts.frappe.sendmail").start()
+        self.mails = patch("mailroom.mail_telemetry.alerts.frappe.sendmail").start()
         self.addCleanup(patch.stopall)
 
     def report(
@@ -114,7 +114,7 @@ class TestAlerts(IntegrationTestCase):
         self.assertIn(get_url_to_form("Server Alert", noisy.name), message)
         self.assertNotIn(">Resolved<", message)
         (icon,) = self.mails.call_args.kwargs["inline_images"]
-        self.assertEqual(icon["filename"], "suite.png")
+        self.assertEqual(icon["filename"], "mail.png")
         silent = self.mails.call_args_list[0].kwargs["message"]
         self.assertIn("node-5 stopped sending metrics", silent)
         self.assertIn("resolve the alert by hand", silent)
@@ -143,7 +143,7 @@ class TestAlerts(IntegrationTestCase):
     def test_a_silent_node_keeps_its_alert_past_the_lookback_until_it_reports_again(self) -> None:
         self.report(QUIET, NOW - timedelta(hours=2), table=METRICS)
         self.alerts.check()
-        with patch("suite_cloud.telemetry.alerts.LOOKBACK", timedelta(hours=1)):
+        with patch("mailroom.mail_telemetry.alerts.LOOKBACK", timedelta(hours=1)):
             self.assertEqual(self.alerts.check(), {"opened": 0, "resolved": 0})
 
         self.report(QUIET, NOW, table=METRICS)
@@ -157,7 +157,7 @@ class TestAlerts(IntegrationTestCase):
             self.alerts.check()
             self.assertFalse(any("list_contains" in call.args[0] for call in query.call_args_list))
 
-            with patch("suite_cloud.telemetry.alerts.LOOKBACK", timedelta(hours=1)):
+            with patch("mailroom.mail_telemetry.alerts.LOOKBACK", timedelta(hours=1)):
                 self.alerts.check()
             self.assertEqual(
                 [call.args[1]["hosts"] for call in query.call_args_list if "hosts" in call.args[1]], [[QUIET]]
@@ -254,7 +254,7 @@ class TestScanAlerts(IntegrationTestCase):
         self.alerts = Alerts(warehouse=None)
         self.enterContext(patch.object(Alerts, "find_silent_metrics", return_value=[]))
         self.enterContext(patch.object(Alerts, "find_error_rates", return_value=[]))
-        self.mails = self.enterContext(patch("suite_cloud.telemetry.alerts.frappe.sendmail"))
+        self.mails = self.enterContext(patch("mailroom.mail_telemetry.alerts.frappe.sendmail"))
 
     def check_in(self, minutes_ago: int) -> None:
         seen = now_datetime() - timedelta(minutes=minutes_ago)
@@ -278,7 +278,7 @@ class TestScanAlerts(IntegrationTestCase):
         self.assertIn(f"The outbound scan on {self.node.hostname} stopped reporting", message)
         self.assertEqual(
             self.mails.call_args.kwargs["subject"],
-            f"[Suite Cloud] Outbound Scan Silent: {self.node.hostname} opened",
+            f"[Mailroom] Outbound Scan Silent: {self.node.hostname} opened",
         )
 
         status.forget_contacts()  # a cleared cache proves nothing either way
@@ -322,24 +322,3 @@ class TestScanAlerts(IntegrationTestCase):
         alert.db_set("resolved_at", now_datetime() - timedelta(minutes=50))  # dismissed before the check-in
         self.check_in(minutes_ago=40)  # checked in after the dismissal, then went silent again
         self.assertEqual(self.alerts.check(), {"opened": 1, "resolved": 0})
-
-
-class TestRenamePatch(IntegrationTestCase):
-    def test_a_silent_host_alert_becomes_a_metrics_silent_one(self) -> None:
-        from suite_cloud.patches.v1_0 import rename_telemetry_alert_to_server_alert as patch_module
-
-        frappe.db.delete("Server Alert")
-        alert = frappe.get_doc(
-            {"doctype": "Server Alert", "alert_type": METRICS_SILENT, "status": "Open", "host_ip": QUIET}
-        ).insert()
-        frappe.db.set_value(
-            "Server Alert", alert.name, {"alert_type": "Silent Host", "title": "Silent Host: n1"}
-        )
-
-        patch_module.execute()
-        patch_module.execute()  # a second run changes nothing
-
-        self.assertEqual(
-            frappe.db.get_value("Server Alert", alert.name, ["alert_type", "title"]),
-            (METRICS_SILENT, "Metrics Silent: n1"),
-        )

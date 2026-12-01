@@ -124,7 +124,7 @@
  "links": [],
  "modified": "2026-10-28 18:40:27.034609",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "DMARC Report Record",
  "owner": "Administrator",
  "permissions": [],

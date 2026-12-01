@@ -1,14 +1,14 @@
 """Stalwart's sending-usage WebHook: each node sends the messages it queued for signed-in senders,
-and Suite Cloud adds their recipients to Mail Send Usage. Stalwart enforces the limits itself.
+and Mailroom adds their recipients to Mail Send Usage. Stalwart enforces the limits itself.
 
-The bearer is the calling node's Suite Cloud token, which the ``authenticate`` auth hook checks; the
+The bearer is the calling node's Mailroom token, which the ``authenticate`` auth hook checks; the
 node's cluster is the caller's. It is accepted whether telemetry is on or not.
 """
 
 import frappe
 
-from suite_cloud.api.telemetry import hook_api
-from suite_cloud.mail import send_usage
+from mailroom.api.telemetry import hook_api
+from mailroom.mail_service import send_usage
 
 
 @frappe.whitelist(methods=["POST"])

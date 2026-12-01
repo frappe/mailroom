@@ -1,5 +1,5 @@
-"""What Stalwart pushes to Suite Cloud on its own: events through three WebHooks and metrics over
-OTLP, each request carrying the sending server's Suite Cloud token (``server_token``). The plan
+"""What Stalwart pushes to Mailroom on its own: events through three WebHooks and metrics over
+OTLP, each request carrying the sending server's Mailroom token (``server_token``). The plan
 turns the push on only while telemetry is on and every running server of the cluster, or the
 gateway, has its token installed; until then it writes the WebHooks switched off and OTLP disabled.
 """
@@ -9,22 +9,22 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe.utils import cint, get_url
 
-from suite_cloud.mail.cluster import server_token
-from suite_cloud.mail.cluster.plan import as_set
-from suite_cloud.telemetry import ERROR_EVENTS, WARN_EVENTS, WEBHOOK_EVENTS
-from suite_cloud.utils import get_config
+from mailroom.mail_service.cluster import server_token
+from mailroom.mail_service.cluster.plan import as_set
+from mailroom.mail_telemetry import ERROR_EVENTS, WARN_EVENTS, WEBHOOK_EVENTS
+from mailroom.utils import get_config
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
-API_METHOD = "/api/v2/method/suite_cloud.api.telemetry."
+API_METHOD = "/api/v2/method/mailroom.api.telemetry."
 WEBHOOK_THROTTLE_MS = 30_000  # the warehouse loads every 5 minutes, so sooner buys nothing
 WEBHOOK_TIMEOUT_MS = 30000
 OTLP_TIMEOUT_MS = 10000
 DEFAULT_DISCARD_AFTER_MINUTES = 10
 DEFAULT_PUSH_INTERVAL_SECONDS = 60
 # WebHook has no description, and its URL follows the Public URL, so this header names the stream.
-STREAM_HEADER = "X-Suite-Cloud-Stream"
+STREAM_HEADER = "X-Mailroom-Stream"
 
 
 def get_reporting_servers(cluster: Document | None = None) -> list[Document]:
@@ -45,7 +45,7 @@ def get_reporting_servers(cluster: Document | None = None) -> list[Document]:
 def is_push_enabled(owner: Document) -> bool:
     """Telemetry is on and every server running the owner's plan has its token installed."""
 
-    from suite_cloud.telemetry.install import is_telemetry_enabled  # it builds on this module
+    from mailroom.mail_telemetry.install import is_telemetry_enabled  # it builds on this module
 
     return is_telemetry_enabled() and server_token.has_every_token(owner)
 
@@ -110,6 +110,6 @@ def api_url(method: str) -> str:
 
 
 def public_url() -> str:
-    """Where Stalwart reaches Suite Cloud."""
+    """Where Stalwart reaches Mailroom."""
 
     return get_config("public_url") or get_url()

@@ -2,8 +2,8 @@
 its key's id. A namespace and name are unique across both kinds of key, and Stalwart names the
 holder when a create finds them taken, so a lost id is found again without reading the namespace."""
 
-from suite_cloud.mail.stalwart.errors import StalwartRejectedError
-from suite_cloud.mail.stalwart.service import ManagementService
+from mailroom.mail_service.stalwart.errors import StalwartRejectedError
+from mailroom.mail_service.stalwart.service import ManagementService
 
 
 def create_key(service: ManagementService, payload: dict) -> tuple[str, bool]:

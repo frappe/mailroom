@@ -31,11 +31,11 @@
   "admin_password",
   "column_break_stalwart",
   "api_key",
-  "suite_cloud_token_section",
-  "suite_cloud_key",
-  "suite_cloud_secret",
-  "column_break_suite_cloud_token",
-  "suite_cloud_token_installed",
+  "mailroom_token_section",
+  "mailroom_key",
+  "mailroom_secret",
+  "column_break_mailroom_token",
+  "mailroom_token_installed",
   "state_section",
   "provisioned_at",
   "column_break_state",
@@ -215,7 +215,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Token Suite Cloud uses to push configuration. Created when provisioning finishes.",
+   "description": "Token Mailroom uses to push configuration. Created when provisioning finishes.",
    "fieldname": "api_key",
    "fieldtype": "Password",
    "hidden": 1,
@@ -223,36 +223,36 @@
   },
   {
    "collapsible": 1,
-   "fieldname": "suite_cloud_token_section",
+   "fieldname": "mailroom_token_section",
    "fieldtype": "Section Break",
-   "label": "Suite Cloud Token"
+   "label": "Mailroom Token"
   },
   {
-   "description": "Generated on save. Stalwart sends it with its secret, as SUITE_CLOUD_TOKEN, on every request it makes to Suite Cloud.",
-   "fieldname": "suite_cloud_key",
+   "description": "Generated on save. Stalwart sends it with its secret, as MAILROOM_TOKEN, on every request it makes to Mailroom.",
+   "fieldname": "mailroom_key",
    "fieldtype": "Data",
-   "label": "Suite Cloud Key",
+   "label": "Mailroom Key",
    "no_copy": 1,
    "read_only": 1,
    "unique": 1
   },
   {
-   "fieldname": "suite_cloud_secret",
+   "fieldname": "mailroom_secret",
    "fieldtype": "Password",
-   "label": "Suite Cloud Secret",
+   "label": "Mailroom Secret",
    "no_copy": 1,
    "read_only": 1
   },
   {
-   "fieldname": "column_break_suite_cloud_token",
+   "fieldname": "column_break_mailroom_token",
    "fieldtype": "Column Break"
   },
   {
    "default": "0",
    "description": "Set after a job writes the token to stalwart.env and restarts Stalwart.",
-   "fieldname": "suite_cloud_token_installed",
+   "fieldname": "mailroom_token_installed",
    "fieldtype": "Check",
-   "label": "Suite Cloud Token Installed",
+   "label": "Mailroom Token Installed",
    "no_copy": 1,
    "read_only": 1
   },
@@ -318,7 +318,7 @@
  ],
  "modified": "2026-11-18 10:00:00.000000",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "Egress Gateway",
  "naming_rule": "By fieldname",
  "owner": "Administrator",

@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from suite_cloud.mail.stalwart.service import ManagementService
+from mailroom.mail_service.stalwart.service import ManagementService
 
 # Object types Stalwart keeps exactly one of; plans update them without an id.
 SINGLETON_TYPES = frozenset(

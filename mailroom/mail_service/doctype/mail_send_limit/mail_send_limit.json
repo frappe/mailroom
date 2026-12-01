@@ -60,13 +60,13 @@
   },
   {
    "group": "Mail",
-   "link_doctype": "Suite Tenant",
+   "link_doctype": "Mail Tenant",
    "link_fieldname": "default_send_limit"
   }
  ],
  "modified": "2026-11-20 12:00:00.000000",
  "modified_by": "Administrator",
- "module": "Mail",
+ "module": "Mail Service",
  "name": "Mail Send Limit",
  "naming_rule": "By script",
  "owner": "Administrator",

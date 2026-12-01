@@ -1,5 +1,5 @@
 {
- "app": "suite_cloud",
+ "app": "mailroom",
  "creation": "2026-09-01 12:00:00.000000",
  "docstatus": 0,
  "doctype": "Workspace Sidebar",
@@ -12,8 +12,8 @@
    "icon": "globe",
    "indent": 0,
    "keep_closed": 0,
-   "label": "Suite Tenants",
-   "link_to": "Suite Tenant",
+   "label": "Mail Tenants",
+   "link_to": "Mail Tenant",
    "link_type": "DocType",
    "show_arrow": 0,
    "type": "Link"
@@ -219,78 +219,21 @@
   {
    "child": 0,
    "collapsible": 1,
-   "icon": "app-window",
-   "indent": 0,
-   "keep_closed": 0,
-   "label": "Suite Sites",
-   "link_to": "Suite Site",
-   "link_type": "DocType",
-   "show_arrow": 0,
-   "type": "Link"
-  },
-  {
-   "child": 0,
-   "collapsible": 1,
-   "icon": "server",
-   "indent": 0,
-   "keep_closed": 0,
-   "label": "Servers",
-   "link_to": "Virtual Machine",
-   "link_type": "DocType",
-   "show_arrow": 0,
-   "type": "Link"
-  },
-  {
-   "child": 0,
-   "collapsible": 1,
-   "icon": "map-pin",
-   "indent": 0,
-   "keep_closed": 0,
-   "label": "Regions",
-   "link_to": "Region",
-   "link_type": "DocType",
-   "show_arrow": 0,
-   "type": "Link"
-  },
-  {
-   "child": 0,
-   "collapsible": 1,
-   "icon": "user-plus",
-   "indent": 0,
-   "keep_closed": 0,
-   "label": "Signups",
-   "link_to": "Suite Tenant Request",
-   "link_type": "DocType",
-   "show_arrow": 0,
-   "type": "Link"
-  },
-  {
-   "child": 0,
-   "collapsible": 0,
-   "indent": 0,
-   "keep_closed": 0,
-   "link_type": "DocType",
-   "show_arrow": 0,
-   "type": "Section Break"
-  },
-  {
-   "child": 0,
-   "collapsible": 1,
    "icon": "setting",
    "indent": 0,
    "keep_closed": 0,
    "label": "Settings",
-   "link_to": "Suite Cloud Settings",
+   "link_to": "Mailroom Settings",
    "link_type": "DocType",
    "show_arrow": 0,
    "type": "Link"
   }
  ],
- "modified": "2026-11-06 10:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
- "module": "Suite Cloud",
- "name": "Suite Cloud",
+ "module": "Mailroom",
+ "name": "Mailroom",
  "owner": "Administrator",
  "standard": 1,
- "title": "Suite Cloud"
+ "title": "Mailroom"
 }

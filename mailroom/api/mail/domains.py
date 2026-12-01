@@ -2,11 +2,11 @@ import frappe
 from frappe import _
 from frappe.utils import sbool
 
-from suite_cloud.api.tenant import current_tenant, mail_api, owned, owned_names
-from suite_cloud.mail.doctype.mail_domain.mail_domain import domain_payloads
-from suite_cloud.mail.tenancy.addresses import assert_domain_not_reserved, validate_domain_name
-from suite_cloud.mail.tenancy.hosted_domain import assert_not_hosted
-from suite_cloud.mail.tenancy.ownership import ownership_record
+from mailroom.api.tenant import current_tenant, mail_api, owned, owned_names
+from mailroom.mail_service.doctype.mail_domain.mail_domain import domain_payloads
+from mailroom.mail_service.tenancy.addresses import assert_domain_not_reserved, validate_domain_name
+from mailroom.mail_service.tenancy.hosted_domain import assert_not_hosted
+from mailroom.mail_service.tenancy.ownership import ownership_record
 
 
 @frappe.whitelist(methods=["GET"])

@@ -2,8 +2,8 @@ import frappe
 from frappe import _
 from frappe.utils import sbool
 
-from suite_cloud.api.mail import aliases as alias_rows
-from suite_cloud.api.tenant import (
+from mailroom.api.mail import aliases as alias_rows
+from mailroom.api.tenant import (
     MEMBERSHIP_CAP,
     as_alias_rows,
     as_list,
@@ -14,8 +14,8 @@ from suite_cloud.api.tenant import (
     owned_page,
     visible,
 )
-from suite_cloud.mail.doctype.mail_group.mail_group import group_payloads
-from suite_cloud.mail.tenancy import quotas as quota_rows
+from mailroom.mail_service.doctype.mail_group.mail_group import group_payloads
+from mailroom.mail_service.tenancy import quotas as quota_rows
 
 PAGE_CAP = 500  # the dashboard's largest page
 

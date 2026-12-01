@@ -1,12 +1,12 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from suite_cloud.utils import DEFAULT_CONFIG, get_config
+from mailroom.utils import DEFAULT_CONFIG, get_config
 
 
-class TestSuiteCloudSettings(IntegrationTestCase):
+class TestMailroomSettings(IntegrationTestCase):
     def setUp(self) -> None:
-        self.settings = frappe.get_single("Suite Cloud Settings")
+        self.settings = frappe.get_single("Mailroom Settings")
         clear_config_cache()
 
     def test_public_url_is_normalised(self) -> None:
@@ -25,7 +25,7 @@ class TestSuiteCloudSettings(IntegrationTestCase):
             self.assertEqual(ttl, self.settings.default_dns_ttl)
 
     def test_tls_verification_comes_from_settings(self) -> None:
-        from suite_cloud.mail.stalwart import verify_tls
+        from mailroom.mail_service.stalwart import verify_tls
 
         self.settings.verify_stalwart_tls = 1
         self.settings.save()
@@ -40,96 +40,29 @@ class TestSuiteCloudSettings(IntegrationTestCase):
     def test_unknown_config_key_throws(self) -> None:
         self.assertRaises(frappe.ValidationError, get_config, "root_domain_name")
 
-    def test_spam_rules_pin_is_backfilled_for_existing_sites(self) -> None:
-        from suite_cloud.patches.v1_0 import pin_spam_filter_rules_version as patch
-
-        default = frappe.get_meta(patch.SETTINGS).get_field(patch.FIELD).default
-        self.assertTrue(default)
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, "")  # a site saved before the field
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), default)
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, "v3.0.0")
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), "v3.0.0")
-
-    def test_report_retention_is_backfilled_for_existing_sites(self) -> None:
-        from suite_cloud.patches.v1_0 import fill_report_retention_defaults as patch
-
-        for field in patch.FIELDS:
-            frappe.db.set_single_value(patch.SETTINGS, field, 0)
-        patch.execute()
-        for field in patch.FIELDS:
-            self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, field), 90)
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELDS[0], 30)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELDS[0]), 30)
-
-    def test_telemetry_retention_is_backfilled_for_existing_sites(self) -> None:
-        from suite_cloud.patches.v1_0 import fill_telemetry_retention_default as patch
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, 0)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), 90)
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, 30)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), 30)
-
-    def test_send_usage_retention_is_backfilled_for_existing_sites(self) -> None:
-        from suite_cloud.patches.v1_0 import fill_send_usage_retention_default as patch
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, 0)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), 90)
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, 30)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), 30)
-
     def test_a_retention_under_a_day_is_refused(self) -> None:
         for field in ("telemetry_retention_days", "send_usage_retention_days"):
             with self.subTest(field=field):
-                settings = frappe.get_doc("Suite Cloud Settings")
+                settings = frappe.get_doc("Mailroom Settings")
                 settings.set(field, 0)
                 self.assertRaises(frappe.ValidationError, settings.save)
 
-    def test_telemetry_limits_are_backfilled_and_must_be_positive(self) -> None:
-        from suite_cloud.patches.v1_0 import fill_telemetry_limit_defaults as patch
+    def test_telemetry_limits_must_be_positive(self) -> None:
+        from mailroom.mailroom.doctype.mailroom_settings.mailroom_settings import TELEMETRY_LIMITS
 
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELDS[0], 0)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELDS[0]), 300)
-
-        for field in patch.FIELDS:
+        for field in TELEMETRY_LIMITS:
             with self.subTest(field):
-                settings = frappe.get_single("Suite Cloud Settings")
+                settings = frappe.get_single("Mailroom Settings")
                 settings.set(field, 0)
                 self.assertRaisesRegex(frappe.ValidationError, "at least 1", settings.save)
 
-    def test_the_agent_settings_the_push_replaced_go_and_the_interval_is_renamed(self) -> None:
-        from suite_cloud.patches.v1_0 import drop_agent_telemetry_settings as patch
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.INTERVAL, 0)
-        frappe.db.sql(
-            "INSERT INTO `tabSingles` (doctype, field, value) VALUES (%s, 'agent_max_attempts', '8')",
-            patch.SETTINGS,
-        )
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.INTERVAL), 60)
-        self.assertFalse(
-            frappe.db.exists("Singles", {"doctype": patch.SETTINGS, "field": "agent_max_attempts"})
-        )
-
     def test_telemetry_settings_stay_within_their_ranges(self) -> None:
-        from suite_cloud.suite_cloud.doctype.suite_cloud_settings.suite_cloud_settings import TELEMETRY_RANGES
+        from mailroom.mailroom.doctype.mailroom_settings.mailroom_settings import TELEMETRY_RANGES
 
         for field, (low, high) in TELEMETRY_RANGES.items():
             for value in (low - 1, high + 1):
                 with self.subTest(field=field, value=value):
-                    settings = frappe.get_single("Suite Cloud Settings")
+                    settings = frappe.get_single("Mailroom Settings")
                     settings.set(field, value)
                     self.assertRaisesRegex(frappe.ValidationError, "between|at least 1", settings.save)
 
@@ -139,23 +72,12 @@ class TestSuiteCloudSettings(IntegrationTestCase):
         self.assertEqual(get_config("webhook_discard_after_minutes"), 1)
 
     def test_the_telemetry_user_is_created_without_roles(self) -> None:
-        from suite_cloud.install import TELEMETRY_USER, ensure_user
+        from mailroom.install import TELEMETRY_USER, ensure_user
 
         ensure_user(TELEMETRY_USER, "Telemetry Agent")
         ensure_user(TELEMETRY_USER, "Telemetry Agent")  # a second migrate changes nothing
         user = frappe.get_doc("User", TELEMETRY_USER)
         self.assertEqual((user.user_type, user.roles), ("Website User", []))
-
-    def test_tls_verification_is_backfilled_for_existing_sites(self) -> None:
-        from suite_cloud.patches.v1_0 import enable_stalwart_tls_verification as patch
-
-        frappe.db.delete("Singles", {"doctype": patch.SETTINGS, "field": patch.FIELD})
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), 1)
-
-        frappe.db.set_single_value(patch.SETTINGS, patch.FIELD, 0)
-        patch.execute()
-        self.assertEqual(frappe.db.get_single_value(patch.SETTINGS, patch.FIELD), 0)
 
     def test_blank_stalwart_settings_use_the_app_defaults(self) -> None:
         for field in DEFAULT_CONFIG:
@@ -169,23 +91,11 @@ class TestSuiteCloudSettings(IntegrationTestCase):
         clear_config_cache()
         self.assertEqual(get_config("stalwart_version"), "v0.16.30")
 
-    def test_saved_copies_of_the_app_defaults_are_cleared(self) -> None:
-        from suite_cloud.patches.v1_0 import clear_stalwart_release_defaults as patch
-
-        for field, default in DEFAULT_CONFIG.items():
-            frappe.db.set_single_value(patch.SETTINGS, field, default)
-        frappe.db.set_single_value(patch.SETTINGS, "stalwart_version", "v0.16.20")
-        patch.execute()
-
-        saved = {field: frappe.db.get_single_value(patch.SETTINGS, field) for field in DEFAULT_CONFIG}
-        self.assertEqual(saved.pop("stalwart_version"), "v0.16.20")  # a chosen release stays
-        self.assertFalse(any(saved.values()))
-
     def patch_site_config(self, **values):
         from unittest.mock import patch
 
         clear_config_cache()
-        return patch.dict(frappe.local.conf, {"suite_cloud": values})
+        return patch.dict(frappe.local.conf, {"mailroom": values})
 
 
 def clear_config_cache() -> None:

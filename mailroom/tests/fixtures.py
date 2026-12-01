@@ -9,7 +9,7 @@ ROOT_DOMAIN = "example.test"
 
 
 def configure_settings(**overrides) -> None:
-    settings = frappe.get_single("Suite Cloud Settings")
+    settings = frappe.get_single("Mailroom Settings")
     settings.acme_contact_email = "ops@example.test"
     settings.sign_with_ed25519 = 0  # tests assume the default; the local site may have it on
     settings.skip_domain_verification = 0  # likewise: a development cloud may have it on
@@ -17,11 +17,11 @@ def configure_settings(**overrides) -> None:
     for key, value in overrides.items():
         settings.set(key, value)
     settings.save()
-    frappe.clear_document_cache("Suite Cloud Settings", "Suite Cloud Settings")
+    frappe.clear_document_cache("Mailroom Settings", "Mailroom Settings")
     # The live bench shares Redis and can cache the committed settings again before this test reads
     # them. This process's own cache comes first, so the test keeps the settings it saved; the live
     # bench never sees them.
-    key = frappe.cache.make_key(get_document_cache_key("Suite Cloud Settings", "Suite Cloud Settings"))
+    key = frappe.cache.make_key(get_document_cache_key("Mailroom Settings", "Mailroom Settings"))
     frappe.local.cache[key] = settings
     clear_request_cache()
     make_zone()
@@ -59,7 +59,7 @@ def clear_request_cache() -> None:
 def no_dns_provider():
     """DNS Record pushes go nowhere: the provider is unset, so records stay unverified."""
 
-    return patch("suite_cloud.suite_cloud.doctype.dns_record.dns_record.get_dns_provider", return_value=None)
+    return patch("mailroom.mailroom.doctype.dns_record.dns_record.get_dns_provider", return_value=None)
 
 
 def production_logging():

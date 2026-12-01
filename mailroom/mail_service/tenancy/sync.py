@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe import _
 
-from suite_cloud.mail.stalwart import get_client
-from suite_cloud.mail.stalwart.directory import RECEIVE_PERMISSION, EmailAlias
-from suite_cloud.mail.stalwart.errors import StalwartRejectedError
-from suite_cloud.mail.tenancy.addresses import assert_address_available, validate_email_address
+from mailroom.mail_service.stalwart import get_client
+from mailroom.mail_service.stalwart.directory import RECEIVE_PERMISSION, EmailAlias
+from mailroom.mail_service.stalwart.errors import StalwartRejectedError
+from mailroom.mail_service.tenancy.addresses import assert_address_available, validate_email_address
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
@@ -34,7 +34,7 @@ def push_update(doc: Document, service: str, patch: dict) -> None:
 
 
 def push_destroy(doc: Document, service: str) -> None:
-    """A missing object is fine: Suite Cloud is the source of truth and is deleting anyway."""
+    """A missing object is fine: Mailroom is the source of truth and is deleting anyway."""
 
     if not doc.stalwart_id:
         return

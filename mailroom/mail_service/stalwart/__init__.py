@@ -13,14 +13,14 @@ from urllib.parse import urlparse
 import frappe
 from frappe.utils import cint
 
-from suite_cloud.mail.stalwart.client import StalwartClient
-from suite_cloud.mail.stalwart.connection import ConnectionInfo, JMAPConnection, SessionStore
-from suite_cloud.utils import assert_test_host, get_config
+from mailroom.mail_service.stalwart.client import StalwartClient
+from mailroom.mail_service.stalwart.connection import ConnectionInfo, JMAPConnection, SessionStore
+from mailroom.utils import assert_test_host, get_config
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
-SESSION_CACHE_KEY = "suite_cloud:stalwart:sessions"
+SESSION_CACHE_KEY = "mailroom:stalwart:sessions"
 DEFAULT_TIMEOUT = (15.0, 60.0)
 
 
@@ -123,6 +123,6 @@ def session_store(key: str) -> SessionStore:
 
 
 def verify_tls() -> bool:
-    """TLS verification stays on unless a development site opts out in Suite Cloud Settings."""
+    """TLS verification stays on unless a development site opts out in Mailroom Settings."""
 
     return bool(cint(get_config("verify_stalwart_tls")))

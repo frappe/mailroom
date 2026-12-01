@@ -8,22 +8,22 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from suite_cloud.mail.cluster import outbound_scan, quota
-from suite_cloud.mail.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from suite_cloud.mail.doctype.mail_send_usage.mail_send_usage import sent_by_account
-from suite_cloud.mail.stalwart import get_account_client
-from suite_cloud.mail.stalwart.directory import DISK_QUOTA, GB, Account
-from suite_cloud.mail.tenancy import account_credentials, quotas, sync
-from suite_cloud.mail.tenancy.account_credentials import API_KEYS, APP_PASSWORDS
-from suite_cloud.mail.tenancy.addresses import (
+from mailroom.mail_service.cluster import outbound_scan, quota
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import sent_by_account
+from mailroom.mail_service.stalwart import get_account_client
+from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
+from mailroom.mail_service.tenancy import account_credentials, quotas, sync
+from mailroom.mail_service.tenancy.account_credentials import API_KEYS, APP_PASSWORDS
+from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
     assert_domain_live,
     get_tenant_domain,
     validate_email_address,
 )
-from suite_cloud.mail.tenancy.quotas import QuotaHolder
-from suite_cloud.mail.tenancy.usage import used_disk_by_name
-from suite_cloud.utils import alias_payloads, child_rows, utc_iso
+from mailroom.mail_service.tenancy.quotas import QuotaHolder
+from mailroom.mail_service.tenancy.usage import used_disk_by_name
+from mailroom.utils import alias_payloads, child_rows, utc_iso
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -37,10 +37,10 @@ class MailAccount(QuotaHolder, Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.mail.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
-        from suite_cloud.mail.doctype.mail_credential.mail_credential import MailCredential
-        from suite_cloud.mail.doctype.mail_group_member.mail_group_member import MailGroupMember
-        from suite_cloud.mail.doctype.mail_quota.mail_quota import MailQuota
+        from mailroom.mail_service.doctype.mail_address_alias.mail_address_alias import MailAddressAlias
+        from mailroom.mail_service.doctype.mail_credential.mail_credential import MailCredential
+        from mailroom.mail_service.doctype.mail_group_member.mail_group_member import MailGroupMember
+        from mailroom.mail_service.doctype.mail_quota.mail_quota import MailQuota
 
         aliases: DF.Table[MailAddressAlias]
         api_keys: DF.Table[MailCredential]
@@ -86,7 +86,7 @@ class MailAccount(QuotaHolder, Document):
         # Stalwart wants BCP 47 tags; POSIX-style names are a common slip.
         self.locale = (self.locale or "en-US").replace("_", "-")
 
-        tenant = frappe.get_cached_doc("Suite Tenant", self.tenant)
+        tenant = frappe.get_cached_doc("Mail Tenant", self.tenant)
         self.validate_send_limit(tenant)
         if self.is_new() and not self.flags.adopting:
             tenant.assert_can_add_account()
@@ -240,7 +240,7 @@ class MailAccount(QuotaHolder, Document):
         role = client.roles.find_by_description(DISABLED_ROLE_DESCRIPTION)
         if not role:
             frappe.throw(
-                _("The mail server is missing the {0} role. Contact the Suite Cloud operators.").format(
+                _("The mail server is missing the {0} role. Contact the Mailroom operators.").format(
                     DISABLED_ROLE_DESCRIPTION
                 )
             )
@@ -261,7 +261,7 @@ class MailAccount(QuotaHolder, Document):
         self.set_password(password)
         return password
 
-    # --- Suite Cloud credentials ---------------------------------------------------------------
+    # --- Mailroom credentials ---------------------------------------------------------------
 
     def mint_app_password(self) -> str:
         """Replaces the tenant's login; the previous one is revoked once the save commits."""
@@ -275,7 +275,7 @@ class MailAccount(QuotaHolder, Document):
 
     @frappe.whitelist()
     def rotate_api_key(self) -> str:
-        """Mints the account's Suite Cloud API key, revokes the previous one, and returns it once."""
+        """Mints the account's Mailroom API key, revokes the previous one, and returns it once."""
 
         frappe.only_for("System Manager")
         return account_credentials.rotate_site_login(self, API_KEYS)

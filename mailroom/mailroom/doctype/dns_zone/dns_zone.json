@@ -34,7 +34,7 @@
    "set_only_once": 1
   },
   {
-   "description": "Blank uses the Default DNS TTL in Suite Cloud Settings.",
+   "description": "Blank uses the Default DNS TTL in Mailroom Settings.",
    "fieldname": "default_ttl",
    "fieldtype": "Int",
    "label": "Default TTL",
@@ -156,7 +156,7 @@
  ],
  "modified": "2026-11-05 23:00:00.000000",
  "modified_by": "Administrator",
- "module": "Suite Cloud",
+ "module": "Mailroom",
  "name": "DNS Zone",
  "naming_rule": "By fieldname",
  "owner": "Administrator",

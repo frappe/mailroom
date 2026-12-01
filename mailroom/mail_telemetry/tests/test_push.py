@@ -26,11 +26,11 @@ from opentelemetry.proto.metrics.v1.metrics_pb2 import (
     SummaryDataPoint,
 )
 
-from suite_cloud.api.telemetry import authenticate, otlp, webhook
-from suite_cloud.api.tenant import InvalidInputError
-from suite_cloud.mail.cluster import server_token
-from suite_cloud.mail.tests.fixtures import make_cluster, make_node
-from suite_cloud.telemetry import (
+from mailroom.api.telemetry import authenticate, otlp, webhook
+from mailroom.api.tenant import InvalidInputError
+from mailroom.mail_service.cluster import server_token
+from mailroom.mail_service.tests.fixtures import make_cluster, make_node
+from mailroom.mail_telemetry import (
     ERROR_EVENTS,
     EVENT_LEVELS,
     EVENTS,
@@ -40,14 +40,14 @@ from suite_cloud.telemetry import (
     WARN_EVENTS,
     WEBHOOK_EVENTS,
 )
-from suite_cloud.telemetry.spool import Spool
-from suite_cloud.telemetry.status import EVENTS as EVENTS_STREAM
-from suite_cloud.telemetry.status import forget_contacts, get_seen_at
-from suite_cloud.tests.fixtures import configure_settings, production_logging
+from mailroom.mail_telemetry.spool import Spool
+from mailroom.mail_telemetry.status import EVENTS as EVENTS_STREAM
+from mailroom.mail_telemetry.status import forget_contacts, get_seen_at
+from mailroom.tests.fixtures import configure_settings, production_logging
 
 NODE_IPS = ("203.0.113.5", "198.51.100.77")
-WEBHOOK = "/api/v2/method/suite_cloud.api.telemetry.webhook"
-OTLP = "/api/v2/method/suite_cloud.api.telemetry.otlp"
+WEBHOOK = "/api/v2/method/mailroom.api.telemetry.webhook"
+OTLP = "/api/v2/method/mailroom.api.telemetry.otlp"
 NANOS = 1_792_490_340_000_000_000  # 2026-10-20 09:59:00 UTC
 
 
@@ -107,13 +107,13 @@ class TelemetryApiTestCase(IntegrationTestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.spool = Spool(Path(self.directory.name))
-        patcher = patch("suite_cloud.api.telemetry.Spool", return_value=self.spool)
+        patcher = patch("mailroom.api.telemetry.Spool", return_value=self.spool)
         patcher.start()
         self.addCleanup(patcher.stop)
         for module in ("push", "outbound_scans"):
             self.enterContext(
                 patch(
-                    f"suite_cloud.telemetry.{module}.get_system_zone", return_value=ZoneInfo("Asia/Kolkata")
+                    f"mailroom.mail_telemetry.{module}.get_system_zone", return_value=ZoneInfo("Asia/Kolkata")
                 )
             )
 
@@ -171,7 +171,7 @@ class TestServerToken(PushTestCase):
         self.assertEqual(frappe.local.stalwart_server.doctype, "Egress Gateway")
 
     def test_a_wrong_or_misplaced_token_is_refused(self) -> None:
-        key, secret = self.node.suite_cloud_key, self.node.get_password("suite_cloud_secret")
+        key, secret = self.node.mailroom_key, self.node.get_password("mailroom_secret")
         cases = (
             (f"{key}.wrong", WEBHOOK),
             (f"unknown.{secret}", WEBHOOK),
@@ -258,7 +258,7 @@ class TestWebhook(PushTestCase):
             {**webhook_event("4"), "type": None},
             {**webhook_event("5"), "data": "x"},
         ]
-        with patch("suite_cloud.api.telemetry.log_error") as log_error:
+        with patch("mailroom.api.telemetry.log_error") as log_error:
             response = self.push("events", [webhook_event("1"), *bad])
         self.assertEqual(response, {"accepted": 1, "skipped": 5})
         log_error.assert_called_once()
@@ -298,7 +298,7 @@ class TestOtlp(PushTestCase):
         self.request(self.token, OTLP)
         with (
             patch("frappe.request.get_data", return_value=metrics_request()),
-            patch("suite_cloud.api.telemetry.log_error") as log_error,
+            patch("mailroom.api.telemetry.log_error") as log_error,
         ):
             response = otlp()
 
@@ -332,7 +332,7 @@ class TestOtlp(PushTestCase):
         self.request(self.token, OTLP)
         with (
             patch("frappe.request.get_data", return_value=metrics_request()),
-            patch("suite_cloud.api.telemetry.log_error"),
+            patch("mailroom.api.telemetry.log_error"),
         ):
             otlp()
             otlp()
@@ -351,7 +351,7 @@ class TestOtlp(PushTestCase):
             patch.object(db, "rollback"),
             patch("frappe.destroy"),
             production_logging(),
-            patch("suite_cloud.api.telemetry.log_error"),
+            patch("mailroom.api.telemetry.log_error"),
         ):
             response = get_test_client().open(
                 OTLP, method="POST", headers=headers, base_url="http://localhost/", data=metrics_request()

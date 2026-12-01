@@ -1,6 +1,6 @@
 # Reports
 
-Modules `suite_cloud.api.mail.dmarc` and `suite_cloud.api.mail.tls`. The conventions are in the [overview](README.md). The cluster receives DMARC aggregate reports and SMTP TLS reports for the tenant's domains; Suite Cloud copies them hourly and drops them after their retention. The tenant sees the reports of its own domains.
+Modules `mailroom.api.mail.dmarc` and `mailroom.api.mail.tls`. The conventions are in the [overview](README.md). The cluster receives DMARC aggregate reports and SMTP TLS reports for the tenant's domains; Mailroom copies them hourly and drops them after their retention. The tenant sees the reports of its own domains.
 
 | Method | Verb | Purpose |
 | --- | --- | --- |

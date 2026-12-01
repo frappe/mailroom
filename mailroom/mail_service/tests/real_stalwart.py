@@ -20,12 +20,12 @@ from urllib.parse import urljoin
 
 import frappe
 
-from suite_cloud.mail.cluster import plan
-from suite_cloud.mail.stalwart.client import StalwartClient
-from suite_cloud.mail.stalwart.connection import ConnectionInfo, JMAPConnection
-from suite_cloud.mail.stalwart.directory import Domain
-from suite_cloud.mail.tests.mail_sink import MailSink
-from suite_cloud.utils import get_config
+from mailroom.mail_service.cluster import plan
+from mailroom.mail_service.stalwart.client import StalwartClient
+from mailroom.mail_service.stalwart.connection import ConnectionInfo, JMAPConnection
+from mailroom.mail_service.stalwart.directory import Domain
+from mailroom.mail_service.tests.mail_sink import MailSink
+from mailroom.utils import get_config
 
 HOSTNAME = "mail.example.org"
 ADMIN = "admin"
@@ -57,7 +57,7 @@ def pinned_stalwart() -> tuple[str | None, str]:
 class RealStalwart:
     def __init__(self, binary: str) -> None:
         self.binary = binary
-        self.directory = tempfile.mkdtemp(prefix="suite-cloud-stalwart-")
+        self.directory = tempfile.mkdtemp(prefix="mailroom-stalwart-")
         self.password = frappe.generate_hash(length=32)
         self.recovery_port, self.http_port, self.smtp_port = free_ports(3)
         self.sink = MailSink()

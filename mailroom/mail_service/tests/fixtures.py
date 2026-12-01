@@ -6,7 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.core.doctype.error_log.error_log import ErrorLog
 
-from suite_cloud.tests.fixtures import (
+from mailroom.tests.fixtures import (
     ROOT_DOMAIN,
     clear_request_cache,
     configure_settings,
@@ -91,14 +91,14 @@ def make_node(cluster, ipv4: str = "203.0.113.10", **fields):
 def verified_ownership():
     """Every domain's ownership record resolves, so tests may add domains without publishing one."""
 
-    return patch("suite_cloud.mail.tenancy.ownership.verify_dns_record", return_value=True)
+    return patch("mailroom.mail_service.tenancy.ownership.verify_dns_record", return_value=True)
 
 
 @contextmanager
 def resolved_domain_records(verified: bool | None):
     """Every Mail Domain record lookup, SPF included, returns ``verified``."""
 
-    module = "suite_cloud.mail.doctype.mail_domain.mail_domain"
+    module = "mailroom.mail_service.doctype.mail_domain.mail_domain"
     with (
         patch(f"{module}.verify_dns_record", return_value=verified),
         patch(f"{module}.verify_spf_record", return_value=verified),
@@ -120,9 +120,9 @@ TENANT_OWNER = "owner@frappe.test"
 
 
 def make_owner(email: str = TENANT_OWNER, with_role: bool = True) -> str:
-    """A user holding the Suite Tenant role, as a tenant's owner must; nothing else."""
+    """A user holding the Mail Tenant role, as a tenant's owner must; nothing else."""
 
-    roles = [{"role": "Suite Tenant"}] if with_role else []
+    roles = [{"role": "Mail Tenant"}] if with_role else []
     if not frappe.db.exists("User", email):
         frappe.get_doc(
             {
@@ -137,13 +137,19 @@ def make_owner(email: str = TENANT_OWNER, with_role: bool = True) -> str:
 
 
 def make_tenant(cluster, title: str = "acme.frappe.test", **fields):
-    frappe.db.delete("Suite Tenant", {"title": title})
+    frappe.db.delete("Mail Tenant", {"title": title})
     fields.setdefault("user", make_owner())
     tenant = frappe.get_doc(
-        {"doctype": "Suite Tenant", "title": title, "stalwart_cluster": cluster.name, **fields}
+        {"doctype": "Mail Tenant", "title": title, "stalwart_cluster": cluster.name, **fields}
     )
     tenant.insert()
     return tenant
+
+
+def no_cluster_to_place_on():
+    """No cluster takes new tenants, as before the first one is active."""
+
+    return patch("mailroom.mailroom.doctype.mail_tenant.mail_tenant.pick_cluster", return_value=None)
 
 
 def error_log_count() -> int:

@@ -6,15 +6,15 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from suite_cloud.dns.resolver import verify_dns_record, verify_spf_record
-from suite_cloud.mail.cluster import dns as cluster_dns
-from suite_cloud.mail.cluster import push
-from suite_cloud.mail.cluster.zone import GROUPS, build_domain_records, group_summaries
-from suite_cloud.mail.doctype.dmarc_report.dmarc_report import DMARC_REPORTS
-from suite_cloud.mail.doctype.tls_report.tls_report import TLS_REPORTS
-from suite_cloud.mail.stalwart.directory import Domain
-from suite_cloud.mail.tenancy import ownership, sync
-from suite_cloud.mail.tenancy.addresses import (
+from mailroom.dns.resolver import verify_dns_record, verify_spf_record
+from mailroom.mail_service.cluster import dns as cluster_dns
+from mailroom.mail_service.cluster import push
+from mailroom.mail_service.cluster.zone import GROUPS, build_domain_records, group_summaries
+from mailroom.mail_service.doctype.dmarc_report.dmarc_report import DMARC_REPORTS
+from mailroom.mail_service.doctype.tls_report.tls_report import TLS_REPORTS
+from mailroom.mail_service.stalwart.directory import Domain
+from mailroom.mail_service.tenancy import ownership, sync
+from mailroom.mail_service.tenancy.addresses import (
     NOUNS,
     assert_addresses_deliverable,
     assert_domain_available,
@@ -22,8 +22,8 @@ from suite_cloud.mail.tenancy.addresses import (
     validate_domain_name,
     validate_email_address,
 )
-from suite_cloud.suite_cloud.doctype.dns_record.dns_record import delete_managed_records
-from suite_cloud.utils import dkim_algorithms, get_config, log_exception, utc_iso
+from mailroom.mailroom.doctype.dns_record.dns_record import delete_managed_records
+from mailroom.utils import dkim_algorithms, get_config, log_exception, utc_iso
 
 # A change to any of these reaches the cluster; is_verified is set by hand only by managers.
 PUSHED_FIELDS = (
@@ -47,7 +47,7 @@ class MailDomain(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.mail.doctype.mail_domain_dns_record.mail_domain_dns_record import (
+        from mailroom.mail_service.doctype.mail_domain_dns_record.mail_domain_dns_record import (
             MailDomainDNSRecord,
         )
 
@@ -114,7 +114,7 @@ class MailDomain(Document):
 
     def assert_can_be_added(self, tenant: Document) -> None:
         if self.hosted:
-            assert_hosted_domain(self.domain_name, self.tenant)  # the zone is Suite Cloud's own
+            assert_hosted_domain(self.domain_name)  # the zone is Mailroom's own
             return
         # Proof of control comes first: only someone who controls the domain's DNS learns
         # whether another tenant already holds it.
@@ -138,9 +138,9 @@ class MailDomain(Document):
 
     def on_update(self) -> None:
         if self.hosted:
-            from suite_cloud.mail.tenancy import hosted_domain
+            from mailroom.mail_service.tenancy import hosted_domain
 
-            hosted_domain.publish_records(self)  # Suite Cloud's zone: every change to them goes out
+            hosted_domain.publish_records(self)  # Mailroom's zone: every change to them goes out
         if self.is_new() or not self.stalwart_id or self.flags.skip_push:
             return
         before = self.get_doc_before_save()
@@ -170,7 +170,7 @@ class MailDomain(Document):
         delete_managed_records(self.doctype, self.name)
 
     def after_delete(self) -> None:
-        on_a_pool = self.egress_pool or frappe.db.get_value("Suite Tenant", self.tenant, "egress_pool")
+        on_a_pool = self.egress_pool or frappe.db.get_value("Mail Tenant", self.tenant, "egress_pool")
         if on_a_pool or self.allow_relaying:
             push.resync_cluster_after_commit(self.cluster)
 
@@ -184,7 +184,7 @@ class MailDomain(Document):
     def stalwart_payload(self) -> Domain:
         return Domain(
             name=self.domain_name,
-            description=self.description or f"Suite Tenant {self.tenant}",
+            description=self.description or f"Mail Tenant {self.tenant}",
             is_enabled=self.is_live(),
             dkim_algorithms=dkim_algorithms(),
             catch_all_address=self.catch_all_address or None,
@@ -195,7 +195,7 @@ class MailDomain(Document):
 
     def stalwart_patch(self) -> dict:
         return {
-            "description": self.description or f"Suite Tenant {self.tenant}",
+            "description": self.description or f"Mail Tenant {self.tenant}",
             "isEnabled": self.is_live(),
             "catchAllAddress": self.catch_all_address or None,
             "subAddressing": {"@type": "Enabled" if self.sub_addressing else "Disabled"},
@@ -206,7 +206,7 @@ class MailDomain(Document):
     def replace_dkim_keys(self) -> None:
         """Emergency replacement after a leaked key: new keys under the same selectors.
 
-        The owner republishes the DKIM records with the new values (Suite Cloud does, for a hosted
+        The owner republishes the DKIM records with the new values (Mailroom does, for a hosted
         domain). Their rows lose their verification, so the hourly check takes the domain offline
         until the new records resolve; mail signed with the old keys stops verifying as soon as they do.
         """
@@ -349,7 +349,7 @@ class MailDomain(Document):
     # --- helpers -----------------------------------------------------------------------
 
     def get_site(self) -> Document:
-        return frappe.get_cached_doc("Suite Tenant", self.tenant)
+        return frappe.get_cached_doc("Mail Tenant", self.tenant)
 
     def get_cluster(self) -> Document:
         if self.cluster:

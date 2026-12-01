@@ -1,6 +1,6 @@
 # Groups
 
-Module `suite_cloud.api.mail.groups`. The conventions are in the [overview](README.md). A group is an address that delivers to every member account; the cluster holds it as a group object with its own quota.
+Module `mailroom.api.mail.groups`. The conventions are in the [overview](README.md). A group is an address that delivers to every member account; the cluster holds it as a group object with its own quota.
 
 | Method | Verb | Purpose |
 | --- | --- | --- |

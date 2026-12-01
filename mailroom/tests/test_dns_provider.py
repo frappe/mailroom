@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 from frappe.tests import UnitTestCase
 
-from suite_cloud.dns.provider import DNSProvider
+from mailroom.dns.provider import DNSProvider
 
 
 class TestMXRecords(UnitTestCase):

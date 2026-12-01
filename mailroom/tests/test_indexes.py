@@ -10,10 +10,7 @@ COMPOSITE_INDEXES = {
     "Stalwart Node": [("cluster", "ipv4_address")],
     "Egress Gateway": [("cluster", "ipv4_address")],
     "Mailing List Recipient": [("email",), ("tenant", "mailing_list", "email")],
-    "Suite Site": [("region", "status"), ("status",)],
-    "Suite Tenant Request": [("status",), ("tenant",)],
     "Server Alert": [("host_ip", "alert_type"), ("status",)],
-    "Tenant Email": [("tenant", "sent_at")],
 }
 
 UNIQUE_INDEXES = {
@@ -34,7 +31,6 @@ NAME_FIELDS = {
     "Mail Group": "email",
     "Mail Region": "code",
     "Mailing List": "email",
-    "Region": "region",
     "Stalwart Cluster": "hostname",
     "Stalwart Node": "hostname",
 }

@@ -13,8 +13,8 @@ import orjson
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue
 
-from suite_cloud.telemetry import ERROR_EVENTS, EVENT_LEVELS, WARN_EVENTS
-from suite_cloud.utils import get_system_zone
+from mailroom.mail_telemetry import ERROR_EVENTS, EVENT_LEVELS, WARN_EVENTS
+from mailroom.utils import get_system_zone
 
 EVENT_NAME_LIMIT = 128
 SPAN_ID_LIMIT = 64
@@ -121,7 +121,7 @@ def get_metric_rows(body: bytes) -> tuple[list[dict], int]:
 
 
 def get_points(metric) -> tuple[list, str | None]:
-    """The metric's data points and the row type they map to; None for the kinds Suite Cloud does
+    """The metric's data points and the row type they map to; None for the kinds Mailroom does
     not store (exponential histograms, summaries)."""
 
     kind = metric.WhichOneof("data")

@@ -11,11 +11,12 @@ from frappe.model.document import Document
 from frappe.utils import cint, now
 from redis.exceptions import LockNotOwnedError
 
-from suite_cloud.mail.cluster import (
+from mailroom.mail_service.cluster import (
     bootstrap,
     dns,
     egress,
     naming,
+    old_names,
     outbound_scan,
     plan,
     push,
@@ -23,12 +24,12 @@ from suite_cloud.mail.cluster import (
     reconcile,
     rspamd,
 )
-from suite_cloud.mail.doctype.mail_send_limit.mail_send_limit import create_default_limits
-from suite_cloud.mail.stalwart import forget_sessions, get_admin_client, get_client
-from suite_cloud.mail.stalwart.credentials import Credential
-from suite_cloud.provisioning.ssh import generate_keypair, validate_ssh_user_field
-from suite_cloud.suite_cloud.doctype.dns_zone.dns_zone import get_default_zone
-from suite_cloud.utils import (
+from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import create_default_limits
+from mailroom.mail_service.stalwart import forget_sessions, get_admin_client, get_client
+from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mailroom.doctype.dns_zone.dns_zone import get_default_zone
+from mailroom.provisioning.ssh import generate_keypair, validate_ssh_user_field
+from mailroom.utils import (
     dkim_algorithms,
     get_config,
     is_older_version,
@@ -109,7 +110,7 @@ class StalwartCluster(Document):
         if not self.relay_password:
             self.relay_password = frappe.generate_hash(length=32)
         if not self.ssh_public_key:
-            self.ssh_private_key, self.ssh_public_key = generate_keypair(f"suite-cloud-{self.hostname}")
+            self.ssh_private_key, self.ssh_public_key = generate_keypair(f"mailroom-{self.hostname}")
         if not frappe.db.exists("Stalwart Cluster", {"is_default": 1}):
             self.is_default = 1  # the first cluster: there is always a default
 
@@ -160,7 +161,7 @@ class StalwartCluster(Document):
             frappe.throw(_("Mark another cluster as default before deleting this one."))
         dependants = (
             ("Stalwart Node", "cluster"),
-            ("Suite Tenant", "stalwart_cluster"),
+            ("Mail Tenant", "stalwart_cluster"),
             ("Egress Gateway", "cluster"),
             ("Egress IP Pool", "cluster"),
         )
@@ -226,7 +227,7 @@ class StalwartCluster(Document):
 
     @property
     def is_version_behind(self) -> bool:
-        """Older than the default release in Suite Cloud Settings or the app."""
+        """Older than the default release in Mailroom Settings or the app."""
 
         return bool(self.stalwart_version) and is_older_version(
             self.stalwart_version, get_config("stalwart_version")
@@ -342,18 +343,22 @@ class StalwartCluster(Document):
 
     def apply_config(self) -> dict:
         """Pushes the plan, then repairs the sending-limit objects and the trusted accounts' keys a
-        failed save or a hand edit left wrong; the caller holds the push lock."""
+        failed save or a hand edit left wrong; the caller holds the push lock. The keys are in place
+        before the reload, so the throttles and the milter it loads find them."""
 
         rendered = plan.cluster_plan(self)
-        result = self.get_client().apply(rendered)
+        client = self.get_client()
+        result = client.apply(rendered)
         quota.sync_send_limits(self)
-        self.get_client().reload_settings()
         outbound_scan.sync_exempt_accounts(self)
+        old_names.delete_hooks(client)
+        client.reload_settings()
         self.bump_config_version(rendered)
         self.db_set(
             {"last_config_sync_at": now(), "last_config_sync_error": None, "drift_report": None},
             update_modified=False,
         )
+        old_names.delete_unused(client)  # last: a refused delete leaves the new objects live
         return {"created": result.created, "updated": result.updated, "unchanged": result.unchanged}
 
     @frappe.whitelist()
@@ -365,7 +370,7 @@ class StalwartCluster(Document):
 
     @frappe.whitelist()
     def reconcile_directory(self) -> dict:
-        """Reports domains/accounts/lists that differ between Suite Cloud and the cluster; never mutates."""
+        """Reports domains/accounts/lists that differ between Mailroom and the cluster; never mutates."""
 
         frappe.only_for("System Manager")
         return reconcile.directory_report(self)
@@ -382,7 +387,11 @@ class StalwartCluster(Document):
         frappe.only_for("System Manager")
         self.reload()  # the form sends its unsaved edits too; only the key is saved
         client = self.get_admin_client()
-        old = client.api_keys.find_local(description=plan.API_KEY_DESCRIPTION)
+        old = [
+            key["id"]
+            for description in (plan.API_KEY_DESCRIPTION, old_names.API_KEY_DESCRIPTION)
+            if (key := client.api_keys.find_local(description=description))
+        ]
         _, secret = client.api_keys.create_secret(
             Credential(description=plan.API_KEY_DESCRIPTION, permissions=plan.api_key_permissions())
         )
@@ -390,7 +399,7 @@ class StalwartCluster(Document):
         self.save(ignore_permissions=True)
         forget_sessions(self)
         if old:
-            client.api_keys.delete(old["id"])
+            client.api_keys.delete(old)
 
     @frappe.whitelist()
     def replace_dkim_keys(self) -> None:
@@ -433,12 +442,12 @@ class StalwartCluster(Document):
         return self.upgrade_nodes()
 
     @frappe.whitelist()
-    def install_suite_cloud_tokens(self) -> list[str]:
-        """Installs the Suite Cloud token on every active or draining node and every active
+    def install_mailroom_tokens(self) -> list[str]:
+        """Installs the Mailroom token on every active or draining node and every active
         gateway, and switches on what sends it once all have it."""
 
         frappe.only_for("System Manager")
-        from suite_cloud.telemetry.install import install_tokens
+        from mailroom.mail_telemetry.install import install_tokens
 
         return install_tokens(self)
 
@@ -462,7 +471,7 @@ def push_lock(cluster: str, wait: float = PUSH_TIMEOUT) -> Iterator[None]:
     """One config push per cluster at a time, so a push that started later never loses to an older
     plan finishing after it. Refuses after ``wait`` seconds."""
 
-    lock = frappe.cache.lock(f"{frappe.local.site}:suite_cloud:push-config:{cluster}", timeout=PUSH_TIMEOUT)
+    lock = frappe.cache.lock(f"{frappe.local.site}:mailroom:push-config:{cluster}", timeout=PUSH_TIMEOUT)
     if not lock.acquire(blocking_timeout=wait):
         frappe.throw(
             _("Another configuration push to {0} is running; try again in a minute.").format(cluster)

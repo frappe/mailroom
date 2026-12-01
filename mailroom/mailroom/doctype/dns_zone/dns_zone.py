@@ -5,8 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from suite_cloud.dns.provider import DNSProvider
-from suite_cloud.utils import password_or_none
+from mailroom.dns.provider import DNSProvider
+from mailroom.utils import password_or_none
 
 # A change to any of these means the stored provider access may no longer work.
 PROVIDER_FIELDS = (
@@ -141,7 +141,7 @@ class DNSZone(Document):
             value = password_or_none(self, field)
             return {"@type": "Value", "secret": value} if value else None
 
-        base = {"description": f"suite-cloud-{self.domain_name}", "ttl": 300000}
+        base = {"description": f"mailroom-{self.domain_name}", "ttl": 300000}
         match self.dns_provider:
             case "Cloudflare":
                 return {**base, "@type": "Cloudflare", "secret": secret("dns_provider_token")}

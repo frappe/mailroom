@@ -1,8 +1,8 @@
-"""Generates the Stalwart configuration Suite Cloud owns for a cluster.
+"""Generates the Stalwart configuration Mailroom owns for a cluster.
 
 Two plans exist. The bootstrap plan is applied once on the first node in bootstrap mode and
 only names the stores and hostnames (Stalwart provisions everything else with defaults).
-The cluster plan holds the objects Suite Cloud manages afterwards (roles, coordinator, ACME,
+The cluster plan holds the objects Mailroom manages afterwards (roles, coordinator, ACME,
 DNS provider, DNS resolver, default domain, system settings, the administrator's sender aliases,
 spam rules source, licences, sending limits, outbound scan) and is re-applied on every sync. Its
 cluster roles, DNS resolver and SpamSettings are also the defaults plan, applied before the first
@@ -16,16 +16,16 @@ from urllib.parse import unquote, urlsplit
 
 import frappe
 
-from suite_cloud.mail.cluster import server_token
-from suite_cloud.mail.stalwart.client import is_write_only
-from suite_cloud.mail.stalwart.directory import dkim_management_payload
-from suite_cloud.utils import dkim_algorithms, get_config
+from mailroom.mail_service.cluster import server_token
+from mailroom.mail_service.stalwart.client import is_write_only
+from mailroom.mail_service.stalwart.directory import dkim_management_payload
+from mailroom.utils import dkim_algorithms, get_config
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
 BOOTSTRAP_PORT = 8080
-API_KEY_DESCRIPTION = "suite-cloud"
+API_KEY_DESCRIPTION = "mailroom"
 DISABLED_ROLE_DESCRIPTION = "suite-disabled"
 FIREWALL_PORTS = (25, 465, 587, 143, 993, 110, 995, 443, 4190)
 SECRET_MARKER = "***"
@@ -277,7 +277,7 @@ def default_domain(cluster: Document, with_dns: bool) -> dict:
     }
     if with_dns:
         # Automatic DNS management is what gives DNS-01 its provider; it also publishes the
-        # zone's MX, DKIM and DMARC records. Node, ingress and SPF records stay with Suite Cloud.
+        # zone's MX, DKIM and DMARC records. Node, ingress and SPF records stay with Mailroom.
         domain["dnsManagement"] = {
             "@type": "Automatic",
             "dnsServerId": "#dns",
@@ -471,10 +471,10 @@ def spam_settings_operations() -> list[dict]:
 
 
 def egress_operations(cluster: Document) -> list[dict]:
-    """Relay routes and routing rules for egress pools; filled in by suite_cloud.mail.cluster.egress."""
+    """Relay routes and routing rules for egress pools; filled in by mailroom.mail_service.cluster.egress."""
 
     try:
-        from suite_cloud.mail.cluster.egress import cluster_operations
+        from mailroom.mail_service.cluster.egress import cluster_operations
     except ImportError:
         return []
     return cluster_operations(cluster)
@@ -482,35 +482,35 @@ def egress_operations(cluster: Document) -> list[dict]:
 
 def telemetry_operations(target: Document) -> list[dict]:
     """The WebHooks and metrics push of a cluster or gateway; filled in by
-    suite_cloud.mail.cluster.telemetry."""
+    mailroom.mail_service.cluster.telemetry."""
 
-    from suite_cloud.mail.cluster.telemetry import get_operations  # it builds on this module
+    from mailroom.mail_service.cluster.telemetry import get_operations  # it builds on this module
 
     return get_operations(target)
 
 
 def quota_operations(cluster: Document) -> list[dict]:
-    """The sending-limit throttles and the usage WebHook; filled in by suite_cloud.mail.cluster.quota."""
+    """The sending-limit throttles and the usage WebHook; filled in by mailroom.mail_service.cluster.quota."""
 
-    from suite_cloud.mail.cluster.quota import cluster_operations  # it builds on this module
+    from mailroom.mail_service.cluster.quota import cluster_operations  # it builds on this module
 
     return cluster_operations(cluster)
 
 
 def outbound_scan_operations(cluster: Document) -> list[dict]:
     """The milter that scans signed-in senders' mail; filled in by
-    suite_cloud.mail.cluster.outbound_scan."""
+    mailroom.mail_service.cluster.outbound_scan."""
 
-    from suite_cloud.mail.cluster.outbound_scan import cluster_operations  # it builds on this module
+    from mailroom.mail_service.cluster.outbound_scan import cluster_operations  # it builds on this module
 
     return cluster_operations(cluster)
 
 
 def api_key_permissions() -> dict:
-    """Permissions of Suite Cloud's own management key.
+    """Permissions of Mailroom's own management key.
 
     Inherit (the admin account's full set) for now; a Replace list scoped to the object types
-    Suite Cloud manages is the follow-up once the identifiers are confirmed on a live server.
+    Mailroom manages is the follow-up once the identifiers are confirmed on a live server.
     """
 
     return {"@type": "Inherit"}
@@ -631,7 +631,7 @@ def marker(plan: list[dict]) -> str:
 
     secrets = hashlib.sha256("\0".join(secret_strings(plan)).encode()).hexdigest()
     digest = hashlib.sha1(f"{redacted(plan)}\n{secrets}".encode()).hexdigest()[:12]
-    return f".suite-cloud-plan-{digest}"
+    return f".mailroom-plan-{digest}"
 
 
 def redacted(plan: list[dict]) -> str:

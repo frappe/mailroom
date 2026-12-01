@@ -8,7 +8,7 @@ record and no other tenant can produce it.
 
 The guard is aimed at tenants: it applies to requests made through the tenant API, which run as
 the tenant's owner. Operators adding a domain from the desk vouch for it themselves, and a
-development cloud's operator may vouch for every tenant's domains at once with Suite Cloud
+development cloud's operator may vouch for every tenant's domains at once with Mailroom
 Settings' "Skip Domain Verification" - test domains exist in no public DNS.
 """
 
@@ -16,8 +16,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from suite_cloud.dns.resolver import verify_dns_record
-from suite_cloud.utils import get_config
+from mailroom.dns.resolver import verify_dns_record
+from mailroom.utils import get_config
 
 VALUE_PREFIX = "frappe-suite-verification="
 
@@ -42,7 +42,7 @@ def required(tenant) -> bool:
 
 
 def skipped() -> bool:
-    """Whether this cloud takes tenants' word for their domains (Suite Cloud Settings)."""
+    """Whether this cloud takes tenants' word for their domains (Mailroom Settings)."""
 
     return bool(cint(get_config("skip_domain_verification")))
 

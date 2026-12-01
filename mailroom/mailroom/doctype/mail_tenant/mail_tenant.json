@@ -5,7 +5,6 @@
  "engine": "InnoDB",
  "field_order": [
   "title",
-  "tenant_type",
   "user",
   "contact_email",
   "column_break_main",
@@ -42,17 +41,6 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Title",
-   "reqd": 1
-  },
-  {
-   "default": "Suite Site",
-   "fieldname": "tenant_type",
-   "fieldtype": "Select",
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Type",
-   "options": "Suite Site\nTeam\nDevelopment",
-   "permlevel": 1,
    "reqd": 1
   },
   {
@@ -265,11 +253,6 @@
  "index_web_pages_for_search": 1,
  "links": [
   {
-   "group": "Hosting",
-   "link_doctype": "Suite Site",
-   "link_fieldname": "tenant"
-  },
-  {
    "group": "Directory",
    "link_doctype": "Mail Domain",
    "link_fieldname": "tenant"
@@ -300,10 +283,10 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-11-20 10:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
- "module": "Suite Cloud",
- "name": "Suite Tenant",
+ "module": "Mailroom",
+ "name": "Mail Tenant",
  "owner": "Administrator",
  "permissions": [
   {
@@ -326,7 +309,7 @@
   },
   {
    "read": 1,
-   "role": "Suite Tenant",
+   "role": "Mail Tenant",
    "write": 1
   }
  ],

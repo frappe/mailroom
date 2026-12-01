@@ -3,7 +3,7 @@
 
 from frappe.model.document import Document
 
-from suite_cloud.utils import utc_iso
+from mailroom.utils import utc_iso
 
 
 class MailDomainDNSRecord(Document):

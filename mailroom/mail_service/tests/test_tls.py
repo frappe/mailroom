@@ -4,11 +4,11 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import add_days
 
-from suite_cloud.api.mail import domains, tls
-from suite_cloud.mail import reports
-from suite_cloud.mail.doctype.tls_report.tls_report import TLS_REPORTS
-from suite_cloud.mail.tests.fixtures import error_log_count, latest_error_log_method
-from suite_cloud.mail.tests.test_tenant_api import TenantApiTestCase
+from mailroom.api.mail import domains, tls
+from mailroom.mail_service import reports
+from mailroom.mail_service.doctype.tls_report.tls_report import TLS_REPORTS
+from mailroom.mail_service.tests.fixtures import error_log_count, latest_error_log_method
+from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 
 MX = "mail.c1.example.test"
 
@@ -71,7 +71,7 @@ NOW = datetime(2026, 9, 18, 12, 0, 0)
 class TestTlsReports(TenantApiTestCase):
     def setUp(self) -> None:
         super().setUp()
-        frozen = patch("suite_cloud.mail.reports.now_datetime", return_value=NOW)
+        frozen = patch("mailroom.mail_service.reports.now_datetime", return_value=NOW)
         frozen.start()
         self.addCleanup(frozen.stop)
         domains.create_domain("acme.com")
@@ -299,7 +299,7 @@ class TestTlsReports(TenantApiTestCase):
 
         def retention(days: int):
             config = {"tls_report_retention_days": days}
-            return patch("suite_cloud.mail.reports.get_config", side_effect=config.get)
+            return patch("mailroom.mail_service.reports.get_config", side_effect=config.get)
 
         with retention(365):
             TLS_REPORTS.prune_expired()
@@ -316,9 +316,9 @@ class TestTlsReports(TenantApiTestCase):
         self.assertEqual(self.fetch(), 0)
 
     def test_the_retention_setting_refuses_less_than_a_day(self) -> None:
-        settings = frappe.get_doc("Suite Cloud Settings")
+        settings = frappe.get_doc("Mailroom Settings")
         settings.tls_report_retention_days = 0
         self.assertRaises(frappe.ValidationError, settings.save, ignore_permissions=True)
-        settings = frappe.get_doc("Suite Cloud Settings")
+        settings = frappe.get_doc("Mailroom Settings")
         settings.tls_report_retention_days = None
         self.assertRaises(frappe.ValidationError, settings.save, ignore_permissions=True)

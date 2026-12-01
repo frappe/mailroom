@@ -13,8 +13,8 @@ from duckdb import IOException
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_files_path, now_datetime
 
-from suite_cloud.mail.tests.fixtures import error_log_count, make_cluster, make_node
-from suite_cloud.telemetry import (
+from mailroom.mail_service.tests.fixtures import error_log_count, make_cluster, make_node
+from mailroom.mail_telemetry import (
     CURRENT_METRICS,
     EVENT_DATA_COLUMNS,
     EVENTS,
@@ -23,12 +23,12 @@ from suite_cloud.telemetry import (
     OUTBOUND_SCANS,
     TelemetryTable,
 )
-from suite_cloud.telemetry.outbound_scans import get_scan_rows
-from suite_cloud.telemetry.spool import Spool
-from suite_cloud.telemetry.tests.test_workbooks import shipped_workbook
-from suite_cloud.telemetry.warehouse import DATA_SOURCE, Warehouse
-from suite_cloud.tests.fixtures import configure_settings
-from suite_cloud.utils import get_system_zone
+from mailroom.mail_telemetry.outbound_scans import get_scan_rows
+from mailroom.mail_telemetry.spool import Spool
+from mailroom.mail_telemetry.tests.test_workbooks import shipped_workbook
+from mailroom.mail_telemetry.warehouse import DATA_SOURCE, Warehouse
+from mailroom.tests.fixtures import configure_settings
+from mailroom.utils import get_system_zone
 
 NOW = now_datetime()
 ENVELOPE = {"received_at": NOW, "source": "stalwart", "host_ip": "203.0.113.5", "hostname": "n1"}
@@ -164,7 +164,7 @@ class TestWarehouse(IntegrationTestCase):
 
     def test_without_insights_the_setup_fails_in_plain_words(self) -> None:
         with (
-            patch("suite_cloud.telemetry.warehouse.frappe.get_installed_apps", return_value=["frappe"]),
+            patch("mailroom.mail_telemetry.warehouse.frappe.get_installed_apps", return_value=["frappe"]),
             self.assertRaisesRegex(frappe.ValidationError, "Install the insights app"),
         ):
             Warehouse("telemetry_missing").ensure_data_source()
@@ -477,7 +477,7 @@ class TestWarehouse(IntegrationTestCase):
             self.stage(EVENTS, [event()])
 
         with (
-            patch("suite_cloud.telemetry.warehouse.BATCH_FILES", 2),
+            patch("mailroom.mail_telemetry.warehouse.BATCH_FILES", 2),
             patch.object(Warehouse, "load", wraps=self.warehouse.load) as load,
         ):
             added = self.warehouse.load_pending()
@@ -531,65 +531,15 @@ class TestWarehouse(IntegrationTestCase):
 
         self.assertEqual((self.count(EVENTS), self.count(METRICS)), (1, 0))
 
-    def test_the_stored_utc_times_move_to_the_system_timezone(self) -> None:
-        from suite_cloud.patches.v1_0 import shift_telemetry_to_system_time as shift
-
-        utc = datetime(2026, 10, 20, 20, 30)
-        self.stage(EVENTS, [event(timestamp=utc)])  # staged before the deploy, so still UTC
-
-        with patch.object(shift, "get_system_timezone", return_value="Asia/Kolkata"):
-            shift.execute(self.warehouse)
-
-        rows = self.warehouse.query('SELECT "timestamp", received_at FROM "events"', {})
-        self.assertEqual(rows, [(datetime(2026, 10, 21, 2, 0), NOW + timedelta(hours=5, minutes=30))])
-
-    def test_the_times_stay_put_while_a_staged_batch_did_not_load(self) -> None:
-        from suite_cloud.patches.v1_0 import shift_telemetry_to_system_time as shift
-
-        utc = datetime(2026, 10, 20, 20, 30)
-        self.stage(EVENTS, [event(timestamp=utc)])
-        self.warehouse.load_pending()
-        self.stage(EVENTS, [event()])
-
-        with (
-            patch.object(Warehouse, "load_pending", return_value={}),
-            self.assertRaisesRegex(frappe.ValidationError, "did not load"),
-        ):
-            shift.execute(self.warehouse)
-
-        self.assertEqual(self.warehouse.query('SELECT "timestamp" FROM "events"', {}), [(utc,)])
-
-    def test_the_agents_rows_go_staged_or_loaded_and_stalwarts_stay(self) -> None:
-        from suite_cloud.patches.v1_0 import delete_agent_telemetry as cleanup
-
-        pushed = str(uuid5(NAMESPACE_URL, "n1:batch"))
-        self.stage(EVENTS, [event()])
-        self.stage(METRICS, [metric(name="host.cpu.percent")])
-        self.stage(EVENTS, [event(), event()], pushed)
-        self.warehouse.load_pending()
-        staged = self.stage(EVENTS, [event()])  # an agent batch not loaded yet
-        kept = self.stage(METRICS, [metric()], str(uuid5(NAMESPACE_URL, "n1:otlp")))
-
-        with (
-            patch.object(cleanup, "DATA_SOURCE", self.name),
-            patch.object(cleanup, "Warehouse", return_value=self.warehouse),
-            patch.object(cleanup, "Spool", return_value=self.spool),
-        ):
-            cleanup.execute()
-
-        self.assertEqual((self.count(EVENTS), self.count(METRICS)), (2, 0))
-        self.assertEqual((staged.exists(), kept.exists()), (False, True))
-
     def test_node_and_domain_records_are_copied_beside_the_telemetry(self) -> None:
         cluster = make_cluster()
         node = make_node(cluster, ipv4="203.0.113.77", ipv6_address="2001:db8::77")
         # Inserted as rows: the documents' hooks would need an active cluster to push to.
         tenant = frappe.get_doc(
             {
-                "doctype": "Suite Tenant",
+                "doctype": "Mail Tenant",
                 "name": str(uuid7()),
                 "title": "Acme",
-                "tenant_type": "Suite Site",
                 "user": "Administrator",
             }
         )
@@ -636,5 +586,5 @@ class TestWarehouse(IntegrationTestCase):
         self.assertEqual(self.registered(), TABLE_NAMES)
 
     def test_a_retention_under_a_day_falls_back_to_the_default(self) -> None:
-        with patch("suite_cloud.telemetry.warehouse.get_config", return_value=-5):
+        with patch("mailroom.mail_telemetry.warehouse.get_config", return_value=-5):
             self.assertEqual(self.warehouse.retention_days, 90)

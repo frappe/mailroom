@@ -12,15 +12,15 @@ from unittest.mock import patch
 
 import pyarrow.parquet as parquet
 
-from suite_cloud.api.telemetry import outbound_scans
-from suite_cloud.api.tenant import InvalidInputError
-from suite_cloud.mail.cluster import rspamd
-from suite_cloud.telemetry import OUTBOUND_SCAN_SYMBOLS, OUTBOUND_SCANS
-from suite_cloud.telemetry.status import SCAN_CHECK_IN, SCAN_RECORDS, forget_contacts, get_seen_at
-from suite_cloud.telemetry.tests.test_push import PushTestCase
-from suite_cloud.tests.fixtures import configure_settings
+from mailroom.api.telemetry import outbound_scans
+from mailroom.api.tenant import InvalidInputError
+from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_telemetry import OUTBOUND_SCAN_SYMBOLS, OUTBOUND_SCANS
+from mailroom.mail_telemetry.status import SCAN_CHECK_IN, SCAN_RECORDS, forget_contacts, get_seen_at
+from mailroom.mail_telemetry.tests.test_push import PushTestCase
+from mailroom.tests.fixtures import configure_settings
 
-SCANS = "/api/v2/method/suite_cloud.api.telemetry.outbound_scans"
+SCANS = "/api/v2/method/mailroom.api.telemetry.outbound_scans"
 SHIPPER = rspamd.SOURCE_DIRECTORY / "ship_outbound_scans.py"
 
 
@@ -99,7 +99,7 @@ class TestOutboundScanApi(OutboundScanTestCase):
             scan_record(time=None),
             scan_record(symbols="x"),
         ]
-        with patch("suite_cloud.api.telemetry.log_error") as log_error:
+        with patch("mailroom.api.telemetry.log_error") as log_error:
             response = self.push([scan_record(symbols=[], recipients=None), *bad])
         self.assertEqual(response, {"accepted": 1, "skipped": 5})
         log_error.assert_called_once()
@@ -129,13 +129,13 @@ class TestShipper(OutboundScanTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.shipper = load_shipper()
-        self.shipper.SPOOL = Path(directory.name) / "suite-cloud-scans.jsonl"
-        self.shipper.PENDING = Path(directory.name) / "suite-cloud-scans.pending"
+        self.shipper.SPOOL = Path(directory.name) / "mailroom-scans.jsonl"
+        self.shipper.PENDING = Path(directory.name) / "mailroom-scans.pending"
         self.shipper.WRITER_GRACE_SECONDS = 0
         self.environment = self.enterContext(
             patch.dict(
                 "os.environ",
-                {"SUITE_CLOUD_SCANS_URL": "https://suite.test/scans", "SUITE_CLOUD_TOKEN": self.token},
+                {"MAILROOM_SCANS_URL": "https://suite.test/scans", "MAILROOM_TOKEN": self.token},
             )
         )
         self.sent = []
@@ -146,14 +146,14 @@ class TestShipper(OutboundScanTestCase):
                 spool.write((record if isinstance(record, str) else json.dumps(record)) + "\n")
 
     def deliver(self, request, timeout):
-        """Hands the request body to the API, as Suite Cloud would."""
+        """Hands the request body to the API, as Mailroom would."""
 
         self.assertEqual(request.get_header("Authorization"), f"Bearer {self.token}")
         self.sent.append(request.data)
         self.push(json.loads(request.data)["scans"])
         return nullcontext()
 
-    def test_the_spool_reaches_suite_cloud_in_batches(self) -> None:
+    def test_the_spool_reaches_mailroom_in_batches(self) -> None:
         self.shipper.BATCH_SIZE = 2
         self.write_spool(scan_record("<1@acme.test>"), '{"cut short', scan_record("<2@acme.test>"))
         self.write_spool(scan_record("<3@acme.test>"))
@@ -207,7 +207,7 @@ class TestShipper(OutboundScanTestCase):
 
     def test_without_a_token_nothing_is_sent(self) -> None:
         self.write_spool(scan_record())
-        del self.environment["SUITE_CLOUD_TOKEN"]
+        del self.environment["MAILROOM_TOKEN"]
         with patch("urllib.request.urlopen") as urlopen:
             self.assertEqual(self.shipper.main(), 0)
         urlopen.assert_not_called()

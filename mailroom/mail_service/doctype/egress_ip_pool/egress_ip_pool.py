@@ -8,9 +8,9 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
-from suite_cloud.dns.resolver import verify_ptr_record
-from suite_cloud.mail.cluster import dns, egress, naming, push
-from suite_cloud.mail.doctype.stalwart_node.stalwart_node import validate_ip
+from mailroom.dns.resolver import verify_ptr_record
+from mailroom.mail_service.cluster import dns, egress, naming, push
+from mailroom.mail_service.doctype.stalwart_node.stalwart_node import validate_ip
 
 POOL_NAME = re.compile(r"^[a-z0-9]{1,8}$")
 # Only hostname characters: the suffix is quoted into a Stalwart expression.
@@ -27,7 +27,7 @@ class EgressIPPool(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        from suite_cloud.mail.doctype.egress_ip_pool_address.egress_ip_pool_address import (
+        from mailroom.mail_service.doctype.egress_ip_pool_address.egress_ip_pool_address import (
             EgressIPPoolAddress,
         )
 
@@ -145,7 +145,7 @@ class EgressIPPool(Document):
     def on_trash(self) -> None:
         for doctype, field in (
             ("Stalwart Cluster", "default_egress_pool"),
-            ("Suite Tenant", "egress_pool"),
+            ("Mail Tenant", "egress_pool"),
             ("Mail Domain", "egress_pool"),
         ):
             if user := frappe.db.exists(doctype, {field: self.name}):

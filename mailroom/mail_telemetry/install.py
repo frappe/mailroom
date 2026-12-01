@@ -1,4 +1,4 @@
-"""The Server Jobs that install each server's Suite Cloud token (``server_token``), and the roll-out
+"""The Server Jobs that install each server's Mailroom token (``server_token``), and the roll-out
 that switches Stalwart's telemetry push on and off."""
 
 from typing import TYPE_CHECKING
@@ -6,18 +6,18 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe.utils import cint
 
-from suite_cloud.mail.cluster import push, server_token, telemetry
-from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
-from suite_cloud.utils import get_config, log_exception
+from mailroom.mail_service.cluster import push, server_token, telemetry
+from mailroom.mailroom.doctype.server_job.server_job import create_server_job
+from mailroom.utils import get_config, log_exception
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
 PLAYBOOK = "install-token.yml"
-ROLL_OUT_KEY = "suite_cloud:telemetry_roll_out"  # the settings change the last roll-out applied
+ROLL_OUT_KEY = "mailroom:telemetry_roll_out"  # the settings change the last roll-out applied
 ROLL_OUT_TIMEOUT = 600  # seconds a roll-out may hold, or wait for, the roll-out lock
-NODE_BUILDER = "suite_cloud.mail.cluster.bootstrap.build_node_variables"
-GATEWAY_BUILDER = "suite_cloud.mail.cluster.egress.build_gateway_variables"
+NODE_BUILDER = "mailroom.mail_service.cluster.bootstrap.build_node_variables"
+GATEWAY_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_variables"
 
 
 def is_telemetry_enabled() -> bool:
@@ -33,7 +33,7 @@ def token_variables(context: dict) -> dict:
 
 
 def install_token(server: Document) -> Document:
-    """A Server Job that installs the server's Suite Cloud token. Stalwart restarts only when its
+    """A Server Job that installs the server's Mailroom token. Stalwart restarts only when its
     environment changed."""
 
     return token_job(server)
@@ -41,7 +41,7 @@ def install_token(server: Document) -> Document:
 
 def token_job(server: Document, restart_stalwart: bool = False) -> Document:
     is_gateway = server.doctype == "Egress Gateway"
-    action = "Start telemetry push" if restart_stalwart else "Install Suite Cloud token"
+    action = "Start telemetry push" if restart_stalwart else "Install Mailroom token"
     context = {"gateway" if is_gateway else "node": server.name, "restart_stalwart": restart_stalwart}
     return create_server_job(
         server,
@@ -54,7 +54,7 @@ def token_job(server: Document, restart_stalwart: bool = False) -> Document:
 
 
 def install_tokens(cluster: Document) -> list[str]:
-    """Rolls the Suite Cloud tokens out to every server of the cluster: its nodes, then each of its
+    """Rolls the Mailroom tokens out to every server of the cluster: its nodes, then each of its
     gateways."""
 
     owners = [cluster, *(frappe.get_doc("Egress Gateway", name) for name in active_gateways(cluster))]
@@ -63,10 +63,14 @@ def install_tokens(cluster: Document) -> list[str]:
 
 def roll_out(owner: Document) -> list[str]:
     """Where every server of a cluster or gateway has its token, the push is switched on.
-    Elsewhere each server gets its token."""
+    Elsewhere each server gets its token. Its config is pushed first, since a hook from Suite Cloud
+    names the variable that the token replaces."""
 
-    if owner.status == "Active" and telemetry.is_push_enabled(owner):
-        return start_push(owner)
+    if owner.status == "Active":
+        if telemetry.is_push_enabled(owner):
+            return start_push(owner)
+        if not server_token.has_every_token(owner):
+            owner.push_config()
     return [token_job(server).name for server in owner_servers(owner)]
 
 
@@ -102,7 +106,7 @@ def mark_token_installed(server: Document) -> None:
 
     owner = server_token.get_owner(server)
     had_every_token = server_token.has_every_token(owner)
-    server.db_set("suite_cloud_token_installed", 1, update_modified=False)
+    server.db_set("mailroom_token_installed", 1, update_modified=False)
     if had_every_token or not server_token.has_every_token(owner):
         return
     if frappe.flags.do_not_enqueue:
@@ -114,7 +118,7 @@ def mark_token_installed(server: Document) -> None:
 
 
 def start_push_job(doctype: str, name: str) -> None:
-    """A failure shows on the cluster's form; Install Suite Cloud Tokens tries again."""
+    """A failure shows on the cluster's form; Install Mailroom Tokens tries again."""
 
     owner = frappe.get_doc(doctype, name)
     if doctype == "Stalwart Cluster":
@@ -129,7 +133,7 @@ def rotate_token(server: Document) -> str | None:
     then Stalwart sends the old one, is refused and retries."""
 
     server.reload()  # the form sends its unsaved edits too; only the secret is saved
-    server.suite_cloud_secret = frappe.generate_hash(length=40)
+    server.mailroom_secret = frappe.generate_hash(length=40)
     server.save(ignore_permissions=True)
     if server.status not in ("Active", "Draining"):
         return None  # provisioning writes the new token
@@ -169,9 +173,9 @@ def roll_out_telemetry() -> list[str]:
     one at a time, and one that finds the settings as the last roll-out left them does nothing, so
     quick turns end in the last one without a second job per server."""
 
-    lock = f"{frappe.local.site}:suite_cloud:roll-out-telemetry"
+    lock = f"{frappe.local.site}:mailroom:roll-out-telemetry"
     with frappe.cache.lock(lock, timeout=ROLL_OUT_TIMEOUT, blocking_timeout=ROLL_OUT_TIMEOUT):
-        change = str(frappe.db.get_single_value("Suite Cloud Settings", "modified"))
+        change = str(frappe.db.get_single_value("Mailroom Settings", "modified"))
         if frappe.cache.get_value(ROLL_OUT_KEY) == change:
             return []
         names = start_telemetry_jobs()

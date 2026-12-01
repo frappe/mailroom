@@ -8,11 +8,11 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from suite_cloud.dns.resolver import verify_ptr_record
-from suite_cloud.mail.cluster import bootstrap, dns, naming, rspamd, server_token
-from suite_cloud.provisioning.ansible import ping
-from suite_cloud.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
-from suite_cloud.utils import is_older_version, log_exception
+from mailroom.dns.resolver import verify_ptr_record
+from mailroom.mail_service.cluster import bootstrap, dns, naming, rspamd, server_token
+from mailroom.provisioning.ansible import ping
+from mailroom.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
+from mailroom.utils import is_older_version, log_exception
 
 REMOVABLE_STATUSES = ("Pending", "Failed", "Disabled")
 
@@ -45,9 +45,9 @@ class StalwartNode(Document):
         ssh_port: DF.Int
         ssh_user: DF.Data | None
         ssh_verified: DF.Check
-        suite_cloud_key: DF.Data | None
-        suite_cloud_secret: DF.Password | None
-        suite_cloud_token_installed: DF.Check
+        mailroom_key: DF.Data | None
+        mailroom_secret: DF.Password | None
+        mailroom_token_installed: DF.Check
         title: DF.Data | None
         status: DF.Literal[
             "Pending", "Provisioning", "Provisioned", "Active", "Draining", "Failed", "Disabled"
@@ -227,18 +227,18 @@ class StalwartNode(Document):
         return bootstrap.upgrade_node(self).name
 
     @frappe.whitelist()
-    def install_suite_cloud_token(self) -> str:
+    def install_mailroom_token(self) -> str:
         frappe.only_for("System Manager")
-        from suite_cloud.telemetry.install import install_token
+        from mailroom.mail_telemetry.install import install_token
 
         return install_token(self).name
 
     @frappe.whitelist()
-    def rotate_suite_cloud_token(self) -> str | None:
-        """A new Suite Cloud secret; a job writes it to stalwart.env and restarts Stalwart."""
+    def rotate_mailroom_token(self) -> str | None:
+        """A new Mailroom secret; a job writes it to stalwart.env and restarts Stalwart."""
 
         frappe.only_for("System Manager")
-        from suite_cloud.telemetry.install import rotate_token
+        from mailroom.mail_telemetry.install import rotate_token
 
         return rotate_token(self)
 
@@ -290,7 +290,7 @@ class StalwartNode(Document):
         self.set_status("Failed", job.error_log)
 
     def after_install_token(self, job: Document) -> None:
-        from suite_cloud.telemetry.install import mark_token_installed
+        from mailroom.mail_telemetry.install import mark_token_installed
 
         mark_token_installed(self)
 

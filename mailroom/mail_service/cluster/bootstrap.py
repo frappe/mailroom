@@ -7,19 +7,19 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now
 
-from suite_cloud.mail.cluster import dns, plan, rspamd, server_token
-from suite_cloud.mail.stalwart import forget_sessions, get_client, has_credentials
-from suite_cloud.mail.stalwart.credentials import Credential
-from suite_cloud.mail.stalwart.errors import StalwartError, StalwartUnauthorizedError
-from suite_cloud.suite_cloud.doctype.server_job.server_job import create_server_job
-from suite_cloud.telemetry.install import mark_token_installed, token_variables
-from suite_cloud.utils import get_config, log_error, log_exception
+from mailroom.mail_service.cluster import dns, plan, rspamd, server_token
+from mailroom.mail_service.stalwart import forget_sessions, get_client, has_credentials
+from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mail_service.stalwart.errors import StalwartError, StalwartUnauthorizedError
+from mailroom.mail_telemetry.install import mark_token_installed, token_variables
+from mailroom.mailroom.doctype.server_job.server_job import create_server_job
+from mailroom.utils import get_config, log_error, log_exception
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
 
 BOOTSTRAP_DEADLINE_MINUTES = 45
-NODE_VARIABLES_BUILDER = "suite_cloud.mail.cluster.bootstrap.build_node_variables"
+NODE_VARIABLES_BUILDER = "mailroom.mail_service.cluster.bootstrap.build_node_variables"
 SECRET_VARIABLES = (
     "admin_password",
     "env_normal",
@@ -104,7 +104,7 @@ def run_commands(server: Document, commands: list[str], title: str) -> Document:
         "run-commands.yml",
         title=title,
         context={"commands": commands},
-        variables_builder="suite_cloud.mail.cluster.bootstrap.build_command_variables",
+        variables_builder="mailroom.mail_service.cluster.bootstrap.build_command_variables",
     )
 
 

@@ -16,17 +16,17 @@ import yaml
 from frappe import _
 from frappe.utils import now, time_diff_in_seconds
 
-from suite_cloud.provisioning.ssh import (
+from mailroom.provisioning.ssh import (
     SSHTarget,
     inventory_line,
     known_hosts_file,
     private_key_file,
     scratch_dir,
 )
-from suite_cloud.utils import mask_secrets, reconnect_on_failure, secret_spellings
+from mailroom.utils import mask_secrets, reconnect_on_failure, secret_spellings
 
 if TYPE_CHECKING:
-    from suite_cloud.suite_cloud.doctype.server_job.server_job import ServerJob
+    from mailroom.mailroom.doctype.server_job.server_job import ServerJob
 
 PLAYBOOKS_DIR = os.path.join(os.path.dirname(__file__), "playbooks")
 FINAL_TASK_STATUSES = ("Success", "Failed", "Unreachable", "Skipped")
@@ -84,7 +84,7 @@ class RunOutcome:
 def private_data_dir() -> Iterator[str]:
     """ansible-runner writes extravars (our secrets) into its data dir; it must not outlive the run."""
 
-    path = tempfile.mkdtemp(prefix="suite-cloud-run-", dir=scratch_dir())
+    path = tempfile.mkdtemp(prefix="mailroom-run-", dir=scratch_dir())
     try:
         yield path
     finally:

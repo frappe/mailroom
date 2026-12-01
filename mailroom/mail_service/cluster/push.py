@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import now
 
-from suite_cloud.mail.stalwart import has_credentials
+from mailroom.mail_service.stalwart import has_credentials
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
@@ -43,7 +43,7 @@ def resync_cluster_job(cluster: str) -> None:
     """A queued push. It takes the cluster's push lock before it reads anything, in a fresh
     transaction, so it plans from all that was committed while it waited."""
 
-    from suite_cloud.mail.doctype.stalwart_cluster.stalwart_cluster import push_lock
+    from mailroom.mail_service.doctype.stalwart_cluster.stalwart_cluster import push_lock
 
     frappe.cache.delete(pending_push_key(cluster))
     with recorded_failure(cluster), push_lock(cluster):
@@ -79,4 +79,4 @@ def recorded_failure(cluster: str) -> Iterator[None]:
 
 
 def pending_push_key(cluster: str) -> str:
-    return f"{frappe.local.site}:suite_cloud:push-pending:{cluster}"
+    return f"{frappe.local.site}:mailroom:push-pending:{cluster}"

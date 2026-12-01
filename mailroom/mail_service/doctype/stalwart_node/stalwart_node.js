@@ -40,12 +40,12 @@ frappe.ui.form.on('Stalwart Node', {
 			frm.add_custom_button(__('Upgrade'), () => frm.events.call(frm, 'upgrade', __('Queueing upgrade...')), __('Actions'))
 		}
 		if (['Provisioned', 'Active', 'Draining'].includes(frm.doc.status)) {
-			frm.add_custom_button(__('Install Suite Cloud Token'), () => frm.events.call(frm, 'install_suite_cloud_token', __('Queueing the token install...')), __('Actions'))
+			frm.add_custom_button(__('Install Mailroom Token'), () => frm.events.call(frm, 'install_mailroom_token', __('Queueing the token install...')), __('Actions'))
 			frm.add_custom_button(
-				__('Rotate Suite Cloud Token'),
+				__('Rotate Mailroom Token'),
 				() =>
-					frappe.confirm(__('Replace the Suite Cloud secret of {0}? A job writes it to the node and restarts Stalwart.', [frm.doc.hostname]), () =>
-						frm.events.call(frm, 'rotate_suite_cloud_token', __('Queueing...')),
+					frappe.confirm(__('Replace the Mailroom secret of {0}? A job writes it to the node and restarts Stalwart.', [frm.doc.hostname]), () =>
+						frm.events.call(frm, 'rotate_mailroom_token', __('Queueing...')),
 					),
 				__('Actions'),
 			)
@@ -83,7 +83,7 @@ frappe.ui.form.on('Stalwart Node', {
 
 	show_telemetry_status(frm) {
 		// One indicator per kind of telemetry; the server decides the state and the color.
-		frappe.xcall('suite_cloud.telemetry.status.get_server_status', { doctype: frm.doctype, name: frm.doc.name }).then((status) => {
+		frappe.xcall('mailroom.mail_telemetry.status.get_server_status', { doctype: frm.doctype, name: frm.doc.name }).then((status) => {
 			for (const item of status.indicators) frm.dashboard.add_indicator(frappe.utils.escape_html(item.text), item.color)
 		})
 	},

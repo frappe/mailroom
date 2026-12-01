@@ -1,0 +1,150 @@
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
+# For license information, please see license.txt
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import cint, flt
+
+from mailroom.utils import clear_config_cache, validate_version
+
+TELEMETRY_LIMITS = (
+    "server_requests_per_minute",
+    "telemetry_silence_minutes",
+    "telemetry_errors_per_hour",
+    "metrics_push_interval_seconds",
+    "webhook_discard_after_minutes",
+)
+# What Stalwart is given for its pushes, and how many of them a server may make.
+TELEMETRY_RANGES = {
+    "server_requests_per_minute": (1, 100000),
+    "metrics_push_interval_seconds": (5, 3600),
+    "webhook_discard_after_minutes": (1, 10080),
+}
+
+
+class MailroomSettings(Document):
+    # begin: auto-generated types
+    # This code is auto-generated. Do not modify anything in this block.
+
+    from typing import TYPE_CHECKING
+
+    if TYPE_CHECKING:
+        from frappe.types import DF
+
+        acme_contact_email: DF.Data
+        acme_directory_url: DF.Data
+        default_dns_ttl: DF.Int
+        dmarc_report_retention_days: DF.Int
+        enable_telemetry: DF.Check
+        mail_service_tenant: DF.Link | None
+        outbound_scan_mode: DF.Literal["Off", "Observe", "Enforce"]
+        outbound_scan_reject_score: DF.Float
+        public_url: DF.Data | None
+        rspamd_version: DF.Data | None
+        send_usage_retention_days: DF.Int
+        server_job_timeout: DF.Int
+        sign_with_ed25519: DF.Check
+        skip_domain_verification: DF.Check
+        spam_filter_rules_version: DF.Data | None
+        stalwart_cli_download_url_template: DF.Data | None
+        stalwart_cli_version: DF.Data | None
+        stalwart_download_url_template: DF.Data | None
+        stalwart_version: DF.Data | None
+        telemetry_alert_recipients: DF.SmallText | None
+        telemetry_errors_per_hour: DF.Int
+        telemetry_retention_days: DF.Int
+        telemetry_silence_minutes: DF.Int
+        tenant_mail_zone: DF.Link | None
+        tls_report_retention_days: DF.Int
+        verify_stalwart_tls: DF.Check
+    # end: auto-generated types
+
+    def validate(self) -> None:
+        if self.public_url:
+            self.public_url = self.public_url.strip().rstrip("/")
+        self.stalwart_version = validate_version(self.stalwart_version, _("Stalwart Version"))
+        self.stalwart_cli_version = validate_version(self.stalwart_cli_version, _("Stalwart CLI Version"))
+        self.spam_filter_rules_version = validate_version(
+            self.spam_filter_rules_version, _("Spam Filter Rules Version")
+        )
+        self.validate_report_retention()
+        self.validate_outbound_scan()
+        self.validate_telemetry()
+        self.validate_tenant_mail_zone()
+
+    def on_update(self) -> None:
+        clear_config_cache()
+        before = self.get_doc_before_save()
+        if before and cint(before.skip_domain_verification) and not cint(self.skip_domain_verification):
+            from mailroom.mail_service.doctype.mail_domain.mail_domain import (
+                enqueue_recheck_of_vouched_domains,
+            )
+
+            enqueue_recheck_of_vouched_domains()
+        if before and cint(before.enable_telemetry) != cint(self.enable_telemetry):
+            from mailroom.mail_telemetry.install import enqueue_roll_out_telemetry
+
+            enqueue_roll_out_telemetry()
+        if before:
+            self.apply_outbound_scan_change(before)
+
+    def validate_outbound_scan(self) -> None:
+        if self.outbound_scan_mode != "Off" and flt(self.outbound_scan_reject_score) <= 0:
+            frappe.throw(_("The Outbound Spam Scan Reject Score must be above 0."))
+
+    def apply_outbound_scan_change(self, before: Document) -> None:
+        """Off is in the cluster plan, so each active cluster is pushed again. Observe, Enforce and
+        the reject score are in the nodes' Rspamd files, which only a scanner install writes."""
+
+        from mailroom.mail_service.cluster import push, rspamd
+
+        if (before.outbound_scan_mode == "Off") != (self.outbound_scan_mode == "Off"):
+            for name in frappe.get_all("Stalwart Cluster", {"status": "Active"}, pluck="name"):
+                push.resync_cluster_after_commit(name)
+        before_score, score = (
+            rspamd.get_reject_score(*(doc.get(field) for field in rspamd.SCAN_FIELDS))
+            for doc in (before, self)
+        )
+        if before_score != score:
+            frappe.msgprint(
+                _("Run Install Outbound Scanners on each cluster to apply the new outbound scan settings."),
+                indicator="orange",
+                alert=True,
+            )
+
+    def validate_report_retention(self) -> None:
+        for field in (
+            "dmarc_report_retention_days",
+            "tls_report_retention_days",
+            "send_usage_retention_days",
+            "telemetry_retention_days",
+        ):
+            if cint(self.get(field)) < 1:
+                frappe.throw(_("{0} must be at least one day.").format(_(self.meta.get_label(field))))
+
+    def validate_telemetry(self) -> None:
+        for field in TELEMETRY_LIMITS:
+            if cint(self.get(field)) < 1:
+                frappe.throw(_("{0} must be at least 1.").format(_(self.meta.get_label(field))))
+        for field, (low, high) in TELEMETRY_RANGES.items():
+            if not low <= cint(self.get(field)) <= high:
+                frappe.throw(
+                    _("{0} must be between {1} and {2}.").format(_(self.meta.get_label(field)), low, high)
+                )
+
+    def validate_tenant_mail_zone(self) -> None:
+        """Mailroom publishes the records of the domains in this zone, so it needs a DNS provider.
+        It must not be a cluster's own zone."""
+
+        zone = self.tenant_mail_zone
+        if not zone:
+            return
+        if not frappe.db.get_value("DNS Zone", zone, "dns_provider"):
+            frappe.throw(_("DNS Zone {0} needs a DNS provider to publish records.").format(zone))
+        if cluster := frappe.db.get_value("Stalwart Cluster", {"dns_zone": zone}, "name"):
+            frappe.throw(
+                _("DNS Zone {0} is the zone of cluster {1}; tenant mail domains need another zone.").format(
+                    zone, cluster
+                )
+            )

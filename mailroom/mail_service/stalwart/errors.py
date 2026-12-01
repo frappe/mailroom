@@ -58,7 +58,7 @@ class StalwartKeylessDomainError(StalwartError):
 
 
 class StalwartUnauthorizedError(StalwartError):
-    """Our credentials were refused: a configuration problem on the Suite Cloud side."""
+    """Our credentials were refused: a configuration problem on the Mailroom side."""
 
     http_status_code = 502
     kind = "unauthorized"
