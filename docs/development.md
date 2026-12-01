@@ -36,7 +36,7 @@ bench --site mailroom.localhost set-config allow_tests true
 bench --site mailroom.localhost run-tests --app mailroom --module mailroom.mail_service.tests.test_tenancy
 ```
 
-CI runs each test module on its own, in three jobs: Core (`mailroom/tests`), Mail (`mailroom/mail_service/tests`) and Telemetry (`mailroom/mail_telemetry/tests`). Run the modules of the folder you changed.
+CI runs each test module on its own, in four jobs: Core (`mailroom/tests`), Mail (`mailroom/mail_service/tests`), Telemetry (`mailroom/mail_telemetry/tests`) and Move (`mailroom/move/tests`). Run the modules of the folder you changed.
 
 The tests create records under `.frappe.test` and delete only those. So you can run them on the site that holds your real cluster and zones.
 

@@ -39,8 +39,9 @@ def ensure_role(role_name: str, desk_access: int) -> None:
         frappe.db.set_value("Role", role_name, "desk_access", desk_access)
 
 
-def ensure_user(email: str, first_name: str) -> None:
-    """A Website User with no roles: it can reach nothing but the API its credential is for."""
+def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> None:
+    """A Website User without DocType permissions: it can reach nothing but the API its credential
+    is for."""
 
     if frappe.db.exists("User", email):
         return
@@ -51,6 +52,7 @@ def ensure_user(email: str, first_name: str) -> None:
             "first_name": first_name,
             "user_type": "Website User",
             "send_welcome_email": 0,
+            "roles": [{"role": role} for role in roles],
         }
     ).insert(ignore_permissions=True)
 
