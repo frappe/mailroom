@@ -89,7 +89,7 @@ Before the next steps, deploy the Suite Cloud version that uses Mailroom. **Do n
 
 ## Go back
 
-Before you allow writes, you can go back to the live site, because it did not change. Stop the workers of the copy, and start the live site again. If a cluster already has Mailroom's config, its servers must also go back:
+Before you allow writes, you can go back to the live site, because it did not change. Stop the workers of the copy. If the live site already has the Suite Cloud release that uses Mailroom, follow **Go back** in that release's `docs/mailroom.md` first. The order of its steps is important: the wrong order loses mail settings. Then start the live site again. If a cluster already has Mailroom's config, its servers must also go back:
 
 1. If you rotated the cluster's API key in Mailroom, Suite Cloud's key no longer works. Click **Rotate API Key** on the cluster in Suite Cloud.
 2. In Stalwart, delete Mailroom's WebHooks. Their headers start with `X-Mailroom-`. Suite Cloud does not delete them, and they need a variable that step 4 removes. Do the same on each gateway.
