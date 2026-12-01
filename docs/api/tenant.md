@@ -88,6 +88,6 @@ A month sums the days Mailroom keeps, so it reaches back only as far as the Send
 | Parameter | Type | Meaning |
 | --- | --- | --- |
 | `title` | string | The tenant's workspace name, shown to operators. It cannot be empty. |
-| `contact_email` | string | Where Mailroom sends tenant-specific notices. An empty string puts it back to the owner's email. |
+| `contact_email` | string | Where Mailroom sends tenant-specific notices. An empty string puts it back to the owner's email, or clears it on a tenant that a client created. |
 
 Only the fields passed change. Returns the tenant profile as `ping` does.

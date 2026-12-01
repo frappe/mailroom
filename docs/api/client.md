@@ -1,0 +1,135 @@
+# Client
+
+Module `mailroom.api.client`. An app such as Suite Cloud uses it to create tenants, to manage them, and to give them domains in Mailroom's own zone. The [overview](README.md) describes the verbs, parameters, responses and errors.
+
+## Set up a client
+
+1. Create a **User** for the app. Give it only the **Mailroom Client** role.
+2. On the User, click **Generate Keys**. Copy the API secret, because Frappe shows it only once.
+3. Set **Restrict IP** on the User to the addresses of the app. Frappe also checks them for requests with the API key.
+4. Set **Tenant Mail Zone** in Mailroom Settings, if the app needs hosted domains.
+
+## Authentication
+
+The app sends the keys on every request:
+
+```http
+Authorization: token <api key>:<api secret>
+```
+
+The role has no DocType permissions, so the key works only on this API. A client reaches only the tenants that name it as their **Client**. Any other tenant is a 404. Tenant credentials get a 403 here, even when the owner of the tenant also has the client role.
+
+Each client can make 300 requests per minute.
+
+To let a client manage a tenant that it did not create, set the **Client** and the **Client Reference** on the Mail Tenant.
+
+## `ping`
+
+`GET client.ping`
+
+Checks the key. `tenant_mail_zone` is the zone of hosted domains, or `null` when there is none.
+
+```json
+{"client": "suite-cloud@example.com", "tenant_mail_zone": "example.com"}
+```
+
+## `list_mail_regions`
+
+`GET client.list_mail_regions`
+
+Returns the regions that have an active cluster, as `[{"code": "bom", "title": "Mumbai"}]`.
+
+## `create_tenant`
+
+`POST client.tenants.create_tenant`
+
+| Parameter | Type | Meaning |
+| --- | --- | --- |
+| `reference` | string, required | The client's own ID for the tenant, for example the ID of the Suite Tenant |
+| `title` | string, required | The name that operators see |
+| `contact_email` | string, required | Where to reach the customer |
+| `mail_region` | string | A code from `list_mail_regions`. Without one, or when the region has no active cluster, the tenant goes to the default cluster. |
+| `limits` | object | See [limits](#limits) |
+| `allowed_ips` | array | The only addresses or CIDR ranges that can use the tenant's secret, at most 100. Without them, any address can. |
+
+Answers 201 with the [tenant profile](tenant.md#ping), the `reference` and the `secret`. The app stores the `tenant` and the `secret`.
+
+Each tenant gets an internal user as its owner. The contact email never becomes the owner, because the secret signs in the owner, and the address could belong to an operator.
+
+Each reference gives one tenant. The same reference again answers 200 with the same tenant and a **new secret**. The old secret stops, and the other parameters are ignored. So an app that lost the answer can repeat the call. Do not repeat the call after you store the secret. Make one call at a time for each reference, or an old answer can replace the working secret.
+
+| Status | Type | Meaning |
+| --- | --- | --- |
+| 409 | `TenantBeingCreatedError` | Another request is creating the same tenant. Try again. |
+| 409 | `DuplicateEntryError` | The tenant with this reference is archived. Use a new reference. |
+| 422 | `ValidationError` | A value is not valid, for example an unknown region |
+| 503 | `NoClusterError` | No cluster takes new tenants. Nothing was created. Try again later. |
+
+## `get_tenant`
+
+`GET client.tenants.get_tenant`
+
+Takes `tenant`. Returns the tenant profile with the `reference`, without the secret.
+
+## `update_tenant`
+
+`PATCH client.tenants.update_tenant`
+
+Takes `tenant`, and any of `title`, `contact_email`, `limits` and `allowed_ips`. It changes only what you pass. An empty `allowed_ips` array allows any address. The title and the contact email cannot be empty. Returns the profile as `get_tenant` does.
+
+### Limits
+
+`limits` is an object with any of `max_domains`, `max_accounts`, `max_groups`, `max_mailing_lists` and `max_disk_gb`. Limits that you do not name stay as they are. On a new tenant, they get their defaults.
+
+Each value is a number from 0 to 2147483647, and only `max_disk_gb` can have a fraction. **0 means unlimited.** Any other value, such as text or `null`, is a 400.
+
+## `rotate_secret`
+
+`POST client.tenants.rotate_secret`
+
+Takes `tenant`. Returns `{"tenant": "...", "secret": "..."}`. The old secret stops at once.
+
+## `suspend_tenant`, `resume_tenant`, `archive_tenant`
+
+`POST client.tenants.suspend_tenant`, `resume_tenant` and `archive_tenant`
+
+Each takes `tenant` and returns `{"tenant": "...", "status": "..."}`.
+
+- `suspend_tenant` stops the tenant API for the tenant. Its mail keeps working.
+- `resume_tenant` makes a suspended tenant active again.
+- `archive_tenant` stops the secret for good. An archived tenant cannot be resumed. With `delete_data` set to `true`, Mailroom also deletes the domains, mailboxes, groups and mailing lists of the tenant in the background. **This cannot be undone.** Without it, the data stays and mail keeps working.
+
+## Hosted domains
+
+A hosted domain is one label in the Tenant Mail Zone, for example `acme.example.com`. Mailroom publishes its DNS records, so there is no ownership to prove. The tenant API cannot change or delete it. It counts towards `max_domains`.
+
+### `check_hosted_domain`
+
+`GET client.domains.check_hosted_domain`
+
+| Parameter | Type | Meaning |
+| --- | --- | --- |
+| `label` | string, required | Lowercase letters, digits and dashes |
+| `tenant` | string | When set, a hosted domain that this tenant already has is also available |
+
+Returns `{"domain": "acme.example.com", "is_available": true}`. A name is taken when a Mail Domain has it, or when Mailroom has a DNS Record at it or under it. Mailroom does not check records that another app published in the zone. It does not reserve words either, so the app must keep its own list.
+
+### `create_hosted_domain`
+
+`POST client.domains.create_hosted_domain`
+
+Takes `tenant` and `label`. Adds the domain and queues its DNS records. Answers 201 with `{"domain": "acme.example.com", "is_live": false}`. The same call again answers 200 with the same domain. A name that is taken is a 409. The tenant must be active.
+
+### `verify_hosted_domain`
+
+`POST client.domains.verify_hosted_domain`
+
+Takes `tenant` and `domain`. Does one step, and returns:
+
+```json
+{"domain": "acme.example.com", "records_published": true, "is_live": false}
+```
+
+Call it every few minutes until `is_live` is `true`. The tenant must be active.
+
+Mailroom asks public resolvers only after the DNS provider confirms every record. A resolver that does not find a record can remember that for 30 minutes.

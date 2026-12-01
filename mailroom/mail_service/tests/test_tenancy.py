@@ -150,7 +150,9 @@ class TestMailTenant(TenancyTestCase):
             "hosted": 1,
         }
         with user_context(TENANT_OWNER):
-            self.assertRaisesRegex(frappe.PermissionError, "Only operators", frappe.get_doc(domain).insert)
+            self.assertRaisesRegex(
+                frappe.PermissionError, "Only operators and clients", frappe.get_doc(domain).insert
+            )
         self.assertTrue(frappe.get_doc(domain).insert().hosted)
 
     def test_a_tenant_goes_to_its_mail_region_s_cluster_or_the_default(self) -> None:

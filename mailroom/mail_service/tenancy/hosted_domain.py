@@ -7,14 +7,71 @@ change nor delete the domain.
 import frappe
 from frappe import _
 
-from mailroom.mailroom.doctype.dns_record.dns_record import reconcile_managed_records
+from mailroom.mail_service.tenancy.addresses import DOMAIN_LABEL
+from mailroom.mailroom.doctype.dns_record.dns_record import (
+    confirm_managed_records,
+    reconcile_managed_records,
+)
 from mailroom.mailroom.doctype.dns_zone.dns_zone import relative_host
+from mailroom.utils import get_config
 
 PUBLISHED_TYPES = ("MX", "TXT", "CNAME")  # DNS Record has no SRV
 
 
 class HostedObjectError(frappe.PermissionError):
     """The domain is in Mailroom's own zone, so only Mailroom changes it."""
+
+
+def get_domain_name(label: str) -> str:
+    label = (label or "").strip().lower()
+    if not DOMAIN_LABEL.match(label):
+        frappe.throw(_("{0} is not a valid label: use lowercase letters, digits and dashes.").format(label))
+    zone = get_config("tenant_mail_zone")
+    if not zone:
+        frappe.throw(_("Hosted domains are not available: Mailroom has no Tenant Mail Zone."))
+    return f"{label}.{zone}"
+
+
+def is_available(domain_name: str) -> bool:
+    """No Mail Domain has the name, and no DNS Record is at it or under it."""
+
+    host, zone = domain_name.split(".", 1)
+    records = [["dns_zone", "=", zone]]
+    return not (
+        frappe.db.exists("Mail Domain", domain_name)
+        or frappe.db.exists("DNS Record", [*records, ["host", "=", host]])
+        or frappe.db.exists("DNS Record", [*records, ["host", "like", f"%.{host}"]])
+    )
+
+
+def is_hosted_for(tenant, domain_name: str) -> bool:
+    return bool(frappe.db.exists("Mail Domain", {"name": domain_name, "tenant": tenant.name, "hosted": 1}))
+
+
+def ensure_domain(tenant, label: str) -> tuple:
+    """The tenant's hosted domain for the label, and whether this call created it."""
+
+    name = get_domain_name(label)
+    if is_hosted_for(tenant, name):
+        return frappe.get_doc("Mail Domain", name), False
+    if not is_available(name):
+        frappe.throw(_("Domain {0} is not available.").format(name), frappe.DuplicateEntryError)
+    domain = frappe.get_doc(
+        {"doctype": "Mail Domain", "domain_name": name, "tenant": tenant.name, "hosted": 1}
+    )
+    domain.flags.added_by_client = True
+    return domain.insert(ignore_permissions=True), True
+
+
+def verify(domain) -> dict:
+    """One step towards the domain being live; call it until it is. Public resolvers are asked only
+    once the DNS provider has every record: they cache a missing one for up to 30 minutes."""
+
+    publish_records(domain)
+    has_records = confirm_managed_records("Mail Domain", domain.name)
+    if has_records and not domain.is_live():
+        domain.verify_dns_records()
+    return {"domain": domain.name, "records_published": has_records, "is_live": domain.is_live()}
 
 
 def publish_records(domain) -> None:

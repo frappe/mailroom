@@ -6,6 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.core.doctype.error_log.error_log import ErrorLog
 
+from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE
 from mailroom.tests.fixtures import (
     ROOT_DOMAIN,
     clear_request_cache,
@@ -131,6 +132,22 @@ def make_owner(email: str = TENANT_OWNER, with_role: bool = True) -> str:
                 "first_name": "Owner",
                 "send_welcome_email": 0,
                 "roles": roles,
+            }
+        ).insert(ignore_permissions=True)
+    return email
+
+
+def make_client(email: str = "client@frappe.test") -> str:
+    """A user that manages its own tenants through the client API."""
+
+    if not frappe.db.exists("User", email):
+        frappe.get_doc(
+            {
+                "doctype": "User",
+                "email": email,
+                "first_name": "Client",
+                "send_welcome_email": 0,
+                "roles": [{"role": CLIENT_ROLE}],
             }
         ).insert(ignore_permissions=True)
     return email

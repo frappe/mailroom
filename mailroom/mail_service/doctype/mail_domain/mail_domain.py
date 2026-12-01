@@ -22,6 +22,7 @@ from mailroom.mail_service.tenancy.addresses import (
     validate_domain_name,
     validate_email_address,
 )
+from mailroom.mail_service.tenancy.permissions import is_operator
 from mailroom.mailroom.doctype.dns_record.dns_record import delete_managed_records
 from mailroom.utils import dkim_algorithms, get_config, log_exception, utc_iso
 
@@ -114,7 +115,10 @@ class MailDomain(Document):
 
     def assert_can_be_added(self, tenant: Document) -> None:
         if self.hosted:
-            assert_hosted_domain(self.domain_name)  # the zone is Mailroom's own
+            # The zone is Mailroom's own, so there is no ownership to prove. A request cannot set flags.
+            if not (self.flags.added_by_client or is_operator(frappe.session.user)):
+                frappe.throw(_("Only operators and clients may add a hosted domain."), frappe.PermissionError)
+            assert_hosted_domain(self.domain_name)
             return
         # Proof of control comes first: only someone who controls the domain's DNS learns
         # whether another tenant already holds it.

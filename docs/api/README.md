@@ -1,6 +1,6 @@
 # Mailroom API
 
-Mailroom exposes one REST API over Frappe's v2 method endpoint. The **tenant API** lets a Mail Tenant manage its own slice of the mail directory: domains, accounts, groups, mailing lists and the DMARC and TLS reports of its domains.
+Mailroom exposes one REST API over Frappe's v2 method endpoint. The **client API** lets an app, such as Suite Cloud, create and manage its tenants. The **tenant API** lets a Mail Tenant manage its own slice of the mail directory: domains, accounts, groups, mailing lists and the DMARC and TLS reports of its domains.
 
 | Page | Covers |
 | --- | --- |
@@ -10,6 +10,7 @@ Mailroom exposes one REST API over Frappe's v2 method endpoint. The **tenant API
 | [Groups](groups.md) | Groups, their members and aliases |
 | [Mailing lists](mailing-lists.md) | Lists, their aliases and recipients |
 | [Reports](reports.md) | DMARC and TLS reports and summaries |
+| [Client](client.md) | Creating and managing tenants, and domains in Mailroom's own zone |
 | [Telemetry](telemetry.md) | `telemetry.webhook`, `telemetry.otlp`: the events and metrics Stalwart pushes, for the Insights dashboards |
 
 ## Base URL
@@ -17,6 +18,8 @@ Mailroom exposes one REST API over Frappe's v2 method endpoint. The **tenant API
 Every method lives at `https://<mailroom>/api/v2/method/mailroom.api.<module>.<method>`. The pages name each method by its module path, for example `mail.accounts.create_account`.
 
 ## Authentication
+
+This section is about the tenant API. For the client API, see [Client](client.md#authentication).
 
 A tenant authenticates with its id, the name of its Mail Tenant record, and the secret an operator issued with **Rotate Secret**. It sends one header on every request:
 

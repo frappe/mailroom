@@ -12,8 +12,8 @@ from mailroom.tests.fixtures import production_logging
 API = "/api/v2/method/mailroom.api."
 
 
-class TestHttpContract(TenantApiTestCase):
-    def request(self, verb: str, method: str, **params):
+class HttpTestCase(TenantApiTestCase):
+    def send(self, verb: str, path: str, authorization: str, **params):
         """One request through the WSGI app on this test's own connection.
 
         A request normally opens its own connection, commits and closes it. Here it borrows the
@@ -21,10 +21,7 @@ class TestHttpContract(TenantApiTestCase):
         """
 
         db = frappe.local.db  # the real connection, not the proxy, or the request loops on itself
-        headers = {
-            "Authorization": f"Tenant {self.tenant.name}:{self.tenant.new_secret}",
-            "X-Frappe-Site-Name": frappe.local.site,
-        }
+        headers = {"Authorization": authorization, "X-Frappe-Site-Name": frappe.local.site}
         payload = {"query_string": params} if verb == "GET" else {"json": params}
         with (
             patch("frappe.database.get_db", return_value=db),
@@ -34,11 +31,17 @@ class TestHttpContract(TenantApiTestCase):
             production_logging(),
         ):
             response = get_test_client().open(
-                f"{API}{method}", method=verb, headers=headers, base_url="http://localhost/", **payload
+                path, method=verb, headers=headers, base_url="http://localhost/", **payload
             )
         frappe.flags.do_not_enqueue = True  # the request re-initialised the thread-local
         self.act_as(self.tenant)
         return response.status_code, response.get_json(silent=True)
+
+
+class TestHttpContract(HttpTestCase):
+    def request(self, verb: str, method: str, **params):
+        authorization = f"Tenant {self.tenant.name}:{self.tenant.new_secret}"
+        return self.send(verb, f"{API}{method}", authorization, **params)
 
     def test_a_read_answers_under_data(self) -> None:
         status, body = self.request("GET", "tenant.ping")

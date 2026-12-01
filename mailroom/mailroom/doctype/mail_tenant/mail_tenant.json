@@ -14,6 +14,10 @@
   "access_section",
   "secret",
   "allowed_ips",
+  "client_section",
+  "client",
+  "column_break_client",
+  "client_reference",
   "plan_section",
   "max_disk_gb",
   "mail_tab",
@@ -112,6 +116,32 @@
    "fieldname": "allowed_ips",
    "fieldtype": "Small Text",
    "label": "Allowed IP Addresses",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "client_section",
+   "fieldtype": "Section Break",
+   "label": "Client"
+  },
+  {
+   "description": "App that manages this tenant through the client API, for example Suite Cloud. Blank for a tenant only operators manage.",
+   "fieldname": "client",
+   "fieldtype": "Link",
+   "label": "Client",
+   "options": "User",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "column_break_client",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "client",
+   "description": "The client's own ID for this tenant. A client can use each ID once.",
+   "fieldname": "client_reference",
+   "fieldtype": "Data",
+   "label": "Client Reference",
+   "mandatory_depends_on": "client",
    "permlevel": 1
   },
   {
@@ -283,7 +313,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-01 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

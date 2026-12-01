@@ -1,11 +1,13 @@
 import frappe
 
+from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, TENANT_ROLE
 from mailroom.mail_telemetry import TELEMETRY_USER
 from mailroom.mail_telemetry.warehouse import Warehouse
 
-# The role every tenant owner holds: no desk, and on each DocType only what a tenant owns
-# (see mailroom.mail_service.tenancy.permissions). Operators are System Managers.
-ROLES = (("Mail Tenant", 0),)
+# None has the desk. A tenant owner reaches only what its tenants own (see
+# mailroom.mail_service.tenancy.permissions). A client has no DocType permissions: it reaches only
+# the client API. Operators are System Managers.
+ROLES = ((TENANT_ROLE, 0), (CLIENT_ROLE, 0))
 
 
 def after_install() -> None:

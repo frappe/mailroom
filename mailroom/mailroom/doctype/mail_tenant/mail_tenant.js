@@ -8,6 +8,10 @@ frappe.ui.form.on('Mail Tenant', {
 		frm.set_query('user', () => ({ query: 'mailroom.mailroom.doctype.mail_tenant.mail_tenant.owner_query' }))
 	},
 
+	client(frm) {
+		if (!frm.doc.client) frm.set_value('client_reference', null)
+	},
+
 	refresh(frm) {
 		if (frm.is_new()) return
 		frm.add_custom_button(__('Rotate Secret'), () => rotate_secret(frm), __('Actions'))

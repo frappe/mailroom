@@ -37,7 +37,8 @@ The app has three modules:
 | **Mail Telemetry** | `mailroom/mail_telemetry` | The events and metrics Stalwart pushes: the rows made from its WebHook and OTLP requests, the spool that stages a batch as parquet, the `Warehouse` that loads the files into Frappe Insights' DuckDB and prunes them, the Insights dashboards for Stalwart, and `install`, which installs each server's Mailroom token and rolls the telemetry push out. |
 
 The tenant API has two parts: `mailroom.api.tenant` (authentication, `ping`, the tenant profile) and `mailroom.api.mail` for the mail directory.
-`mailroom.api.telemetry` and `mailroom.api.send_usage` are for Stalwart, not for tenants.
+`mailroom.api.client` is for apps that manage tenants. `mailroom.api.telemetry` and
+`mailroom.api.send_usage` are for Stalwart.
 
 ## The pieces
 
@@ -71,9 +72,11 @@ firewall steps use, and Server Jobs run that copy even when the host has its own
 only needs an SSH client (`apt install openssh-client`; Frappe Cloud installs it from
 `pyproject.toml`).
 
-Operators are System Managers. Installing creates one role, **Mail Tenant**, without desk access:
+Operators are System Managers. Installing creates two roles without desk access. **Mailroom Client**
+is for an app that creates and manages tenants. It has no DocType permissions, so it reaches only the
+[client API](docs/api/client.md). **Mail Tenant** is for tenant owners:
 every Mail Tenant names an owner, a User holding that role, and requests signed with the tenant's
-secret run as that owner. The role opens the tenant-owned DocTypes (domains, accounts, groups,
+secret run as that owner. A tenant that a client creates gets an owner of its own. The role opens the tenant-owned DocTypes (domains, accounts, groups,
 lists, reports) and the owner's own Mail Tenant, and the app narrows each of them to the rows of
 the tenants the user owns. On the Mail Tenant itself an owner may change only the title and the
 contact email; everything else sits at permission level 1, for System Managers.
@@ -183,6 +186,8 @@ An address's **Only for MX Hosts** lists MX host suffixes, one per line, such as
 ## API
 
 Mailroom serves one REST API at `/api/v2/method/mailroom.api.<module>.<method>`, documented in [docs/api](docs/api/README.md).
+
+The **[client API](docs/api/client.md)** lets an app, such as Suite Cloud, create and manage its own tenants, and give them domains in the Tenant Mail Zone. It uses the API key of a User with the **Mailroom Client** role.
 
 The **tenant API** lets a Mail Tenant manage its own domains, accounts, groups, mailing lists and DMARC and TLS reports. The tenant authenticates with its id and secret in an `Authorization: Tenant <id>:<secret>` header; it only ever sees its own objects, and a request from outside its allowed addresses is refused.
 

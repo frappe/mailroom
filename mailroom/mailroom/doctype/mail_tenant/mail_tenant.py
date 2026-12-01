@@ -12,7 +12,7 @@ from frappe.utils import cint, flt, get_first_day, now, now_datetime, today
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_daily_limits, get_default_limit
 from mailroom.mail_service.stalwart import get_client
 from mailroom.mail_service.stalwart.errors import StalwartError
-from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, assert_can_own
+from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, assert_can_own, is_tenant_user
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tenancy.usage import USAGE_PROPERTIES
 from mailroom.utils import get_config, log_exception, utc_iso
@@ -40,6 +40,8 @@ class MailTenant(Document):
 
         allow_custom_send_limits: DF.Check
         archived_at: DF.Datetime | None
+        client: DF.Link | None
+        client_reference: DF.Data | None
         contact_email: DF.Data | None
         default_send_limit: DF.Link | None
         egress_pool: DF.Link | None
@@ -68,10 +70,9 @@ class MailTenant(Document):
         self.place_on_cluster()
 
     def place_on_cluster(self) -> None:
-        """A tenant without a cluster gets the one serving its Mail Region (``flags.mail_region``),
-        else the default cluster."""
+        """A tenant without a cluster goes to the default one."""
 
-        self.stalwart_cluster = self.stalwart_cluster or pick_cluster(self.flags.mail_region)
+        self.stalwart_cluster = self.stalwart_cluster or pick_cluster()
 
     def validate(self) -> None:
         self.title = (self.title or "").strip()
@@ -79,12 +80,23 @@ class MailTenant(Document):
             self.contact_email = self.contact_email.strip().lower()
             if not frappe.utils.validate_email_address(self.contact_email):
                 frappe.throw(_("{0} is not a valid email address.").format(self.contact_email))
+        if is_tenant_user(self.contact_email):
+            self.contact_email = None  # fetched from the owner, but nobody reads that address
         self.allowed_ips = "\n".join(str(n) for n in parse_networks(self.allowed_ips))
+        self.validate_client()
         if self.user and (self.is_new() or self.has_value_changed("user")):
             assert_can_own(self.user)  # a missing owner is the mandatory check's to report
         self.validate_limits()
         self.validate_stalwart_cluster()
         self.validate_send_limits()
+
+    def validate_client(self) -> None:
+        """Blank as NULL, which the unique index allows on any number of tenants."""
+
+        self.client = self.client or None
+        self.client_reference = (self.client_reference or "").strip() or None
+        if bool(self.client) != bool(self.client_reference):
+            frappe.throw(_("Set both the Client and the Client Reference, or neither."))
 
     def validate_stalwart_cluster(self) -> None:
         """The cluster may be set, changed or cleared only while nothing of the tenant lives on it."""
@@ -144,16 +156,25 @@ class MailTenant(Document):
         """Returns the new secret once; it is stored encrypted and never shown again."""
 
         frappe.only_for("System Manager")
+        return self.issue_secret()
+
+    def issue_secret(self) -> str:
         secret = self.generate_secret()
         self.save(ignore_permissions=True)
         return secret
 
     # --- state ----------------------------------------------------------------
+    # The whitelisted methods are for operators. The client API calls the plain ones, after it finds
+    # the tenant among the client's own. A whitelisted method must not check ``self.client``: it can
+    # come from the request.
 
     @frappe.whitelist()
     def suspend(self) -> None:
         # The key keeps authenticating so the tenant gets a 403 naming the suspension, not a bare 401.
         frappe.only_for("System Manager")
+        self.set_suspended()
+
+    def set_suspended(self) -> None:
         if self.status == "Archived":
             frappe.throw(_("An archived tenant cannot be suspended."))
         self.db_set({"status": "Suspended"})
@@ -161,6 +182,9 @@ class MailTenant(Document):
     @frappe.whitelist()
     def resume(self) -> None:
         frappe.only_for("System Manager")
+        self.set_active()
+
+    def set_active(self) -> None:
         if self.status == "Archived":
             frappe.throw(_("An archived tenant cannot be resumed."))
         self.db_set({"enabled": 1, "status": "Active"})
@@ -170,6 +194,9 @@ class MailTenant(Document):
         """Locks the tenant out; with ``delete_data`` every directory object is removed from Stalwart too."""
 
         frappe.only_for("System Manager")
+        self.set_archived(delete_data)
+
+    def set_archived(self, delete_data: bool = False) -> None:
         self.db_set({"enabled": 0, "status": "Archived", "archived_at": now()})
         if delete_data:
             if frappe.flags.do_not_enqueue:
@@ -361,6 +388,12 @@ class MailTenant(Document):
                 "used_disk_bytes": self.get_mail_used_disk_bytes(),
             },
         }
+
+
+def on_doctype_update() -> None:
+    """A client's repeated create finds its tenant instead of making a second one."""
+
+    frappe.db.add_unique("Mail Tenant", ["client", "client_reference"])
 
 
 @frappe.whitelist()

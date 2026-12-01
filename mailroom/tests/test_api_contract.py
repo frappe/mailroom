@@ -5,7 +5,9 @@ from datetime import datetime
 import frappe
 from frappe.tests import UnitTestCase
 
-from mailroom.api import send_usage, telemetry, tenant
+from mailroom.api import client, send_usage, telemetry, tenant
+from mailroom.api.client import domains as client_domains
+from mailroom.api.client import tenants as client_tenants
 from mailroom.api.mail import accounts, dmarc, domains, groups, mailing_lists, meta, tls
 from mailroom.api.tenant import InvalidInputError, api_errors, as_datetime, as_list
 from mailroom.mail_service.stalwart.errors import (
@@ -16,6 +18,7 @@ from mailroom.mail_service.stalwart.errors import (
 )
 
 MODULES = (tenant, domains, accounts, groups, mailing_lists, meta, dmarc, tls)
+CLIENT_MODULES = (client, client_tenants, client_domains)  # called by apps that manage tenants
 SERVER_MODULES = (telemetry, send_usage)  # called by Stalwart, not by tenants
 VERB_BY_PREFIX = {
     "list_": "GET",
@@ -46,7 +49,7 @@ def expected_verb(name: str) -> str:
 
 class TestApiVerbs(UnitTestCase):
     def test_every_site_method_answers_only_the_verb_its_name_says(self) -> None:
-        for path, name, function in api_functions(MODULES + SERVER_MODULES):
+        for path, name, function in api_functions(MODULES + CLIENT_MODULES + SERVER_MODULES):
             methods = frappe.allowed_http_methods_for_whitelisted_func[function]
             verb = expected_verb(name)
             with self.subTest(path):
@@ -61,6 +64,14 @@ class TestApiVerbs(UnitTestCase):
         for path, _, function in api_functions():
             with self.subTest(path):
                 self.assertTrue(getattr(function, "is_tenant_api", False))
+
+    def test_every_client_endpoint_checks_the_client_first(self) -> None:
+        names = set()
+        for path, name, function in api_functions(CLIENT_MODULES):
+            names.add(name)
+            with self.subTest(path):
+                self.assertTrue(getattr(function, "is_client_api", False))
+        self.assertTrue({"ping", "create_tenant", "archive_tenant", "create_hosted_domain"} <= names)
 
     def test_every_server_endpoint_checks_the_server_first(self) -> None:
         # A token signs the telemetry user in; only the hook_api and push_api wrappers refuse anyone else.

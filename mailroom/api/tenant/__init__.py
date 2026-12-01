@@ -178,6 +178,10 @@ def _credentials_from_header() -> tuple[str, str]:
     return name, secret
 
 
+def has_tenant_credentials() -> bool:
+    return bool(_credentials_from_header()[0])
+
+
 def throttle(subject: str, limit: int = RATE_LIMIT) -> None:
     """A fixed one-minute window per subject (a tenant, a node, or an address that failed to
     authenticate)."""

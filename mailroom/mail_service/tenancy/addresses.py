@@ -89,14 +89,9 @@ def assert_domain_available(domain_name: str, tenant: str) -> None:
 
 
 def assert_hosted_domain(domain_name: str) -> None:
-    """A hosted domain is one label under the tenant mail zone, and unclaimed. Only operators may
-    add one: the zone is Mailroom's own, so it skips the ownership check."""
+    """A hosted domain is one label under the tenant mail zone, and unclaimed."""
 
-    from mailroom.mail_service.tenancy.permissions import is_operator
     from mailroom.utils import get_config
-
-    if not is_operator(frappe.session.user):
-        frappe.throw(_("Only operators may add a hosted domain."), frappe.PermissionError)
 
     zone = get_config("tenant_mail_zone")
     label = domain_name.removesuffix(f".{zone}") if zone else ""
