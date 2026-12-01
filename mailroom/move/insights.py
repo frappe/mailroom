@@ -7,7 +7,7 @@ import frappe
 from frappe.utils import get_files_path
 
 from mailroom.mail_telemetry.warehouse import DATA_SOURCE
-from mailroom.move.names import OLD_DATA_SOURCE, OLD_TENANT, TENANT
+from mailroom.move.names import OLD_DATA_SOURCE, OLD_TENANT, SET_ASIDE_TENANT, TENANT
 
 SOURCE, TABLE = "Insights Data Source v3", "Insights Table v3"
 # The fields that hold a data source by its name, and are not links to it.
@@ -19,13 +19,19 @@ QUERY_FIELDS = {
     "Insights Dashboard v3": "items",
     "Insights Workbook": "data_backup",
 }
-OLD_TENANT_TABLE, TENANT_TABLE = f"tab{OLD_TENANT}", f"tab{TENANT}"
+# The renamed tables, in order: Insights can know the Mail Tenant table of another app by the name that
+# the tenants' table gets.
+TABLES = ((f"tab{TENANT}", f"tab{SET_ASIDE_TENANT}"), (f"tab{OLD_TENANT}", f"tab{TENANT}"))
+# What follows a whole table name in a query. Without it, the name can be the start of a longer one.
+NAME_ENDS = ('"', "`", "'", "\\")
 
 
 def rename() -> None:
     rename_file()
     rename_data_source()
-    rename_tables()
+    rename_records({"data_source": DATA_SOURCE})
+    for old, new in TABLES:
+        rename_table(old, new)
     rename_in_queries()
 
 
@@ -54,19 +60,16 @@ def rename_data_source() -> None:
         )
 
 
-def rename_tables() -> None:
+def rename_table(old: str, new: str) -> None:
+    for doctype, field in ((TABLE, "table"), ("Insights Query Reference", "table_name")):
+        frappe.db.set_value(doctype, {field: old}, field, new, update_modified=False)
+    rename_records({"table": new})
+
+
+def rename_records(filters: dict) -> None:
     from insights.insights.doctype.insights_table_v3.insights_table_v3 import get_table_name
 
-    frappe.db.set_value(TABLE, {"table": OLD_TENANT_TABLE}, "table", TENANT_TABLE, update_modified=False)
-    frappe.db.set_value(
-        "Insights Query Reference",
-        {"table_name": OLD_TENANT_TABLE},
-        "table_name",
-        TENANT_TABLE,
-        update_modified=False,
-    )
-    rows = frappe.get_all(TABLE, or_filters={"data_source": DATA_SOURCE, "table": TENANT_TABLE}, fields=["*"])
-    for row in rows:
+    for row in frappe.get_all(TABLE, filters, ["name", "data_source", "table"]):
         name = get_table_name(row.data_source, row.table)
         if name != row.name:
             frappe.rename_doc(TABLE, row.name, name, force=True, show_alert=False, rebuild_search=False)
@@ -75,12 +78,12 @@ def rename_tables() -> None:
 def rename_in_queries() -> None:
     """Queries that people made too. Mailroom's own come with its workbook."""
 
+    names = [(f'"{OLD_DATA_SOURCE}"', f'"{DATA_SOURCE}"')]
+    names += [(f"{old}{end}", f"{new}{end}") for old, new in TABLES for end in NAME_ENDS]
     for doctype, field in QUERY_FIELDS.items():
-        for old, new in (
-            (f'"{OLD_DATA_SOURCE}"', f'"{DATA_SOURCE}"'),
-            (OLD_TENANT_TABLE, TENANT_TABLE),
-        ):
+        for old, new in names:
             frappe.db.sql(
-                f"update `tab{doctype}` set `{field}` = replace(`{field}`, %s, %s) where `{field}` like %s",
-                (old, new, f"%{old}%"),
+                f"update `tab{doctype}` set `{field}` = replace(`{field}`, %s, %s) "
+                f"where instr(`{field}`, %s) > 0",
+                (old, new, old),
             )

@@ -20,6 +20,7 @@ The install also makes these changes:
 | Failed Server Jobs have no retries left | A retry could replace the token of a server too early |
 | The Frappe Cloud login is deleted | The copy must not create servers or sites |
 | Unsent emails are marked as **Error** | The live site sends them |
+| A **Mail Tenant** table of another app is renamed **Old Mail Tenant**, with the records that refer to it | Frappe keeps the table of a DocType that it removes, and Frappe Mail had a DocType with this name. No row is deleted. |
 | The DNS Records of Suite sites are removed from the copy only | Suite Cloud manages them. They stay at the DNS provider. |
 
 The servers and the DNS provider do not change. The install does not contact them.
@@ -58,6 +59,8 @@ The servers and the DNS provider do not change. The install does not contact the
 1. Run `bench --site <copy> install-app mailroom`.
 
    The install first checks the copy. If it finds a problem, it lists every problem that it can and changes nothing. Fix them, and run it again.
+
+   **If it says that the Mail Tenant table can have Suite Cloud's tenants, do not rename or delete that table.** It looks like the result of a move that stopped: it has a column that only Suite Cloud's tenants have, or the copy has the user that the move adds. Restore the copy again. If the message comes back, the backup has the table. Find out what it contains before you continue.
 
 2. Make sure that the output contains `Mailroom: the moved data matches.` and the numbers of rows, secrets and settings. Compare the numbers with the live site.
 

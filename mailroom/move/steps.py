@@ -5,7 +5,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 import frappe
-from frappe.model.rename_doc import get_link_fields, update_link_field_values
+from frappe.model import table_fields
+from frappe.model.rename_doc import (
+    get_link_fields,
+    update_customizations,
+    update_link_field_values,
+    update_options_for_fieldtype,
+)
 from frappe.model.utils.rename_field import rename_field
 from frappe.query_builder import Table
 from pypika.functions import Replace
@@ -16,6 +22,7 @@ from mailroom.mail_telemetry import TELEMETRY_USER
 from mailroom.move import insights
 from mailroom.move.names import (
     BUILDER_PATHS,
+    CLIENT_USER,
     CORE_MODULE,
     INSTALLED,
     MODULES,
@@ -23,18 +30,21 @@ from mailroom.move.names import (
     OLD_TELEMETRY_USER,
     OLD_TENANT,
     SERVER_DOCTYPES,
+    SET_ASIDE_TENANT,
     SETTINGS,
     SHARED_MODULE,
     TENANT,
     TOKEN_FIELDS,
     get_doctypes,
+    is_other_tenant_table,
 )
 from mailroom.move.snapshot import get_settings
 
-CLIENT_USER = "suite-cloud@mailroom.internal"  # manages every moved tenant through the client API
-
 
 def before_schema() -> None:
+    # First: the user that the move adds tells the table of another app from a move that stopped.
+    if is_other_tenant_table():
+        set_aside(TENANT, SET_ASIDE_TENANT)
     disconnect_frappe_cloud()
     drop_unsent_mail()
     update_server_jobs()
@@ -102,6 +112,21 @@ def drop_site_records() -> None:
 
 
 # --- names ------------------------------------------------------------------------------------
+
+
+def set_aside(old: str, new: str) -> None:
+    """Renames the table of a DocType that the site no longer has, and what still refers to it.
+    Otherwise its fields, permissions and secrets would apply to the DocType that gets the name.
+    Nothing is deleted. The table is last, because MariaDB commits all changes when it renames it."""
+
+    update_link_field_values(get_link_fields("DocType"), old, new, "DocType")
+    for fieldtype in ("Link", *table_fields):
+        update_options_for_fieldtype(fieldtype, old, new)
+    update_customizations(old, new)
+    for table in (Table("__Auth"), Table("__UserSettings")):
+        frappe.qb.update(table).set(table.doctype, new).where(table.doctype == old).run()
+    frappe.db.rename_table(old, new)
+    frappe.clear_cache()
 
 
 def create_users() -> None:

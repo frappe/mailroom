@@ -7,6 +7,9 @@ import frappe
 
 OLD_APP = "suite_cloud"
 OLD_TENANT, TENANT = "Suite Tenant", "Mail Tenant"  # the DocType and the role
+SET_ASIDE_TENANT = "Old Mail Tenant"  # where the move puts the Mail Tenant table of another app
+TENANT_COLUMNS = {"secret", "stalwart_cluster"}  # Suite Cloud's tenants have both, Frappe Mail's neither
+CLIENT_USER = "suite-cloud@mailroom.internal"  # manages every moved tenant through the client API
 OLD_SETTINGS, SETTINGS = "Suite Cloud Settings", "Mailroom Settings"
 MODULES = {"Mail": "Mail Service", "Telemetry": "Mail Telemetry"}
 SHARED_MODULE, CORE_MODULE = "Suite Cloud", "Mailroom"  # Suite Cloud keeps part of this one
@@ -36,9 +39,35 @@ def get_fields(doc: dict) -> list[dict]:
 
 
 def get_current_name(doctype: str) -> str:
-    """The name the site has the DocType under: Suite Cloud's until the move renames it."""
+    """The name the site has the DocType under: Suite Cloud's until the move renames it. The table
+    does not tell, because another app can have left one with Mailroom's name."""
 
-    return OLD_TENANT if doctype == TENANT and not frappe.db.table_exists(TENANT) else doctype
+    return OLD_TENANT if doctype == TENANT and frappe.db.exists("DocType", OLD_TENANT) else doctype
+
+
+def has_table(doctype: str) -> bool:
+    return frappe.db.table_exists(doctype, cached=False)
+
+
+def is_other_tenant_table() -> bool:
+    """Whether the Mail Tenant table is one that another app left behind. Frappe keeps the table of a
+    DocType that it removes, and Frappe Mail had this one.
+
+    After a move that stopped, a migrate can leave the same two tables. Then this one has the real
+    tenants: it has their columns, and the move added its user first.
+    """
+
+    if not has_table(TENANT) or frappe.db.exists("DocType", TENANT) or frappe.db.exists("User", CLIENT_USER):
+        return False
+    return TENANT_COLUMNS.isdisjoint(row[0] for row in frappe.db.describe(TENANT))
+
+
+def get_other_tenant_table() -> str | None:
+    """The DocType name that the table of another app has now, before or after the move."""
+
+    if has_table(SET_ASIDE_TENANT):
+        return SET_ASIDE_TENANT
+    return TENANT if is_other_tenant_table() else None
 
 
 def get_current_field(doctype: str, fieldname: str) -> str:

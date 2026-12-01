@@ -17,6 +17,7 @@ from mailroom.move.names import (
     OLD_INSTALLED,
     OLD_SETTINGS,
     OLD_TENANT,
+    SET_ASIDE_TENANT,
     SETTINGS,
     SHARED_MODULE,
     TENANT,
@@ -25,6 +26,8 @@ from mailroom.move.names import (
     get_current_name,
     get_doctypes,
     get_fields,
+    has_table,
+    is_other_tenant_table,
 )
 
 SITE_KEY = "mailroom_move_site"  # in the copy's site_config.json: the copy's own name
@@ -56,9 +59,27 @@ def get_site_problems() -> list[str]:
         problems.append("- The scheduler is on. Set pause_scheduler to 1 in site_config.json.")
     if frappe.conf.developer_mode:
         problems.append("- Developer mode is on. It lets the move and the uninstall change the apps' files.")
-    if not frappe.db.table_exists(OLD_TENANT) or frappe.db.table_exists(TENANT):
-        problems.append("- An earlier move did not finish. Restore the copy again.")
-    return problems
+    return problems + get_tenant_problems()
+
+
+def get_tenant_problems() -> list[str]:
+    """The move sets the Mail Tenant table of another app aside. Anything else with that name can
+    have the tenants themselves."""
+
+    if not exists("DocType", OLD_TENANT) or not has_table(OLD_TENANT):
+        return ["- An earlier move did not finish. Restore the copy again."]
+    if exists("DocType", TENANT):
+        return [f"- The site already has the DocType {TENANT}."]
+    if not has_table(TENANT):
+        return []
+    if not is_other_tenant_table():
+        return [
+            f"- The {TENANT} table can have Suite Cloud's tenants, from a move that did not finish. Do not "
+            "change it. Restore the copy again. If this message comes back, the table is in the backup."
+        ]
+    if has_table(SET_ASIDE_TENANT):
+        return [f"- The site has both a {TENANT} and a {SET_ASIDE_TENANT} table from another app. Keep both."]
+    return []
 
 
 def get_patch_problems() -> list[str]:

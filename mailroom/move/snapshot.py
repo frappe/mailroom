@@ -14,6 +14,7 @@ from mailroom.move.names import (
     INSTALLED,
     OLD_DATA_SOURCE,
     OLD_SETTINGS,
+    SET_ASIDE_TENANT,
     SETTINGS,
     TENANT,
     TOKEN_FIELDS,
@@ -21,6 +22,7 @@ from mailroom.move.names import (
     get_current_name,
     get_doctypes,
     get_fields,
+    get_other_tenant_table,
 )
 
 STANDARD_COLUMNS = ("name", "owner", "creation", "modified", "modified_by", "docstatus", "idx")
@@ -46,6 +48,7 @@ def take() -> dict:
         "secrets": get_secrets(),
         "settings": get_settings(SETTINGS if frappe.db.exists("DocType", SETTINGS) else OLD_SETTINGS),
         "telemetry": get_telemetry(),
+        "set_aside": get_set_aside(),
     }
 
 
@@ -57,10 +60,20 @@ def get_table(doctype: str, doc: dict) -> dict:
         f["fieldname"] for f in get_fields(doc) if f["fieldname"] not in CHANGED.get(doctype, ())
     )
     selected = ", ".join(f"`{get_current_field(doctype, column)}`" for column in columns)
-    query = (
+    return get_rows(
         f"select {selected} from `tab{get_current_name(doctype)}` "
         f"where {KEPT_ROWS.get(doctype, '1=1')} order by name"
     )
+
+
+def get_set_aside() -> dict[str, dict]:
+    """The Mail Tenant table that another app left behind, with every column, under any name."""
+
+    name = get_other_tenant_table()
+    return {TENANT: get_rows(f"select * from `tab{name}` order by name")} if name else {}
+
+
+def get_rows(query: str) -> dict:
     digest, rows = hashlib.sha256(), 0
     with frappe.db.unbuffered_cursor():
         for row in frappe.db.sql(query, as_list=True, as_iterator=True):
@@ -170,7 +183,7 @@ def compare(before: dict, after: dict) -> list[str]:
     """What differs, a line for each. Settings may only be added."""
 
     problems = []
-    for section in ("tables", "broken_links", "history", "telemetry", "settings"):
+    for section in ("tables", "broken_links", "history", "telemetry", "settings", "set_aside"):
         old, new = before[section], after[section]
         names = old if section == "settings" else {**old, **new}
         problems += [
@@ -185,7 +198,12 @@ def compare(before: dict, after: dict) -> list[str]:
 
 def summarize(state: dict) -> str:
     rows = sum(table["rows"] for table in state["tables"].values())
-    return (
+    summary = (
         f"{rows} rows in {len(state['tables'])} tables, {state['secrets']['rows']} secrets, "
         f"{len(state['settings'])} settings, telemetry {state['telemetry']}."
     )
+    for name, table in state["set_aside"].items():
+        summary += (
+            f" The {name} table of another app is kept as {SET_ASIDE_TENANT}, with {table['rows']} rows."
+        )
+    return summary
