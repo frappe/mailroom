@@ -166,6 +166,10 @@ Mailroom keeps one old name. The app password that a tenant uses for the mail ac
 
 `mailroom/mail_service/cluster/old_names.py` lists the old names. Delete it, and the cleanup tasks in `install-rspamd.yml`, after every cluster is moved.
 
+### Moving tenants to another cluster
+
+The domains and accounts of a tenant can move to another cluster. Passwords move with them. App passwords, API keys and mailbox contents do not. See [cluster-move.md](docs/cluster-move.md).
+
 ### Sending through dedicated IPs
 
 1. Create an Egress Gateway (`out1.c1.frappemail.com`) on a VPS that already has the extra public
