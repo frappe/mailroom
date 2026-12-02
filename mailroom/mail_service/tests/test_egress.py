@@ -1,9 +1,10 @@
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
 from mailroom.mail_service.cluster import dns, egress, plan, push, server_token
+from mailroom.mail_service.doctype.egress_ip_pool.egress_ip_pool import verify_all_ptr_records
 from mailroom.mail_service.stalwart import forget_sessions
 from mailroom.mail_service.stalwart.errors import StalwartError
 from mailroom.mail_service.stalwart.service import ManagementService
@@ -740,6 +741,28 @@ class TestEgress(IntegrationTestCase):
             [(r.ip_address, r.ptr_verified) for r in rows], [("203.0.113.51", 1), ("203.0.113.52", 0)]
         )
         self.assertEqual(second.ptr_verified, 0)
+
+    def test_a_changed_ptr_pushes_the_pool(self) -> None:
+        """A new pool's addresses start unverified and the gateway leaves the pool out; once a PTR
+        verifies, the gateway must get the pool without waiting for another edit."""
+
+        pool = self.make_pool()
+        row = pool.addresses[0]
+        row.db_set("ptr_verified", 0, update_modified=False)
+        self.assertNotIn("MtaConnectionStrategy", self.plan_by_object(self.gateway))
+        target = "mailroom.mail_service.doctype.egress_ip_pool.egress_ip_pool.verify_ptr_record"
+
+        with patch(target, return_value=True), patch.object(egress, "apply_pool_changes_job") as push_job:
+            pool.verify_ptr(row.name)
+            push_job.assert_called_once_with(pool.name, [])
+            push_job.reset_mock()
+            pool.verify_ptr(row.name)  # unchanged: nothing to push
+            push_job.assert_not_called()
+
+            row.db_set("ptr_verified", 0, update_modified=False)
+            verify_all_ptr_records()
+            self.assertIn(call(pool.name, []), push_job.call_args_list)
+        self.assertEqual(self.strategy_source_ips(), {"p1": ["203.0.113.51"]})
 
     def test_pool_must_belong_to_the_cluster(self) -> None:
         pool = self.make_pool()

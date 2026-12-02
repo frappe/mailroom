@@ -224,13 +224,17 @@ def apply_pool_changes(pool: Document) -> None:
         for name in pool.gateway_names()
         if pool.relay_port and (port_is_new or name not in hosted_before)
     ]
+    queue_pool_push(pool.name, new_port_on)
+
+
+def queue_pool_push(pool: str, new_port_on: list[str]) -> None:
     if frappe.flags.do_not_enqueue:
-        apply_pool_changes_job(pool.name, new_port_on)
+        apply_pool_changes_job(pool, new_port_on)
         return
     frappe.msgprint(_("The pool's configuration is pushed in the background."), alert=True)
     frappe.enqueue(
         apply_pool_changes_job,
-        pool=pool.name,
+        pool=pool,
         new_port_on=new_port_on,
         queue="long",
         enqueue_after_commit=True,

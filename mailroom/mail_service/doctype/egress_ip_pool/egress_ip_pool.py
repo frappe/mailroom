@@ -187,9 +187,13 @@ def verify_address_ptr(row) -> bool:
     ok = verify_ptr_record(row.ip_address, row.ehlo_hostname)
     if ok is None:
         return bool(row.ptr_verified)  # the lookup failed; the last known state stands
+    if cint(ok) == cint(row.ptr_verified):
+        return ok
     frappe.db.set_value("Egress IP Pool Address", row.name, "ptr_verified", cint(ok), update_modified=False)
     if isinstance(row, Document):
         row.ptr_verified = cint(ok)
+    # The gateways send only from addresses with a verified PTR, so their plan changed.
+    egress.queue_pool_push(row.parent, [])
     return ok
 
 
@@ -197,7 +201,7 @@ def verify_all_ptr_records() -> None:
     rows = frappe.get_all(
         "Egress IP Pool Address",
         filters={"parenttype": "Egress IP Pool"},
-        fields=["name", "ip_address", "ehlo_hostname", "ptr_verified"],
+        fields=["name", "parent", "ip_address", "ehlo_hostname", "ptr_verified"],
     )
     for row in rows:
         verify_address_ptr(row)
