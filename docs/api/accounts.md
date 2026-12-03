@@ -165,12 +165,14 @@ The methods come in two sets, `*_app_password` and `*_api_key`, with the same pa
 | Method | Parameters | Answer |
 | --- | --- | --- |
 | `list_app_passwords`, `list_api_keys` | `email` | `{"items": [...]}` as the cluster holds them, the tenant's login first |
-| `create_app_password`, `create_api_key` | `email`, `description` (app passwords default to `Suite`), `expires_at` (ISO 8601, optional), `allowed_ips` (JSON array of addresses or networks, optional) | 201 with the object plus `secret`, returned once |
+| `create_app_password`, `create_api_key` | `email`, `description` (app passwords default to `Suite`), `expires_at` (ISO 8601, optional), `allowed_ips` (JSON array, optional) | 201 with the object plus `secret`, returned once |
 | `update_app_password`, `update_api_key` | `email`, `id` and any of `description`, `expires_at`, `allowed_ips`; an empty value clears it | The object |
 | `delete_app_password`, `delete_api_key` | `email`, `id` | 204 |
 | `rotate_app_password` | `email` | `{"app_password": "…"}`, returned once. It makes the tenant's login, and the login that an earlier call made stops working |
 
 An unknown `id` is a 404.
+
+`allowed_ips` holds the only addresses that can use the credential. Without them, any address can. Each item is an IPv4 or IPv6 address, or a network in CIDR form with a prefix of `/8` or longer. Mailroom answers with the form that the mail server keeps: `203.0.113.9/24` becomes `203.0.113.0/24`, `198.51.100.7/32` becomes `198.51.100.7`, and a repeated item is kept once. Anything else is a 422.
 
 ## `set_aliases`, `add_alias`, `remove_alias`, `set_alias_enabled`
 

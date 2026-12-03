@@ -543,18 +543,24 @@ class TestDirectoryApi(TenantApiTestCase):
         self.assertEqual([p["description"] for p in listed], ["Suite Cloud"])
         self.assertNotIn("secret", listed[0])
 
+        # Allowed IPs go to the cluster in its own form: a network by its first address, a single
+        # address without a prefix, and each of them once.
         created = accounts.create_app_password(
-            "alice@acme.com", "Phone", expires_at="2027-01-01T00:00:00Z", allowed_ips=["203.0.113.0/24"]
+            "alice@acme.com",
+            "Phone",
+            expires_at="2027-01-01T00:00:00Z",
+            allowed_ips=["203.0.113.9/24", "198.51.100.7/32", "198.51.100.7", "2001:DB8::1"],
         )
         self.assertEqual(frappe.local.response["http_status_code"], 201)
         self.assertTrue(created["secret"].startswith("apppassword-"))
         self.assertEqual(
             (created["description"], created["expires_at"], created["allowed_ips"]),
-            ("Phone", "2027-01-01T00:00:00Z", ["203.0.113.0/24"]),
+            ("Phone", "2027-01-01T00:00:00Z", ["203.0.113.0/24", "198.51.100.7", "2001:db8::1"]),
         )
         stalwart_id = frappe.db.get_value("Mail Account", "alice@acme.com", "stalwart_id")
         live = self.fake.objects[f"AppPassword:{stalwart_id}"]
         self.assertEqual(live[created["id"]]["expiresAt"], "2027-01-01T00:00:00Z")
+        self.assertEqual(list(live[created["id"]]["allowedIps"]), created["allowed_ips"])
 
         updated = accounts.update_app_password(
             "alice@acme.com", created["id"], description="Old phone", allowed_ips=[]
@@ -564,7 +570,7 @@ class TestDirectoryApi(TenantApiTestCase):
             ("Old phone", [], "2027-01-01T00:00:00Z"),
         )
         self.assertEqual(
-            (live[created["id"]]["description"], live[created["id"]]["allowedIps"]), ("Old phone", [])
+            (live[created["id"]]["description"], live[created["id"]]["allowedIps"]), ("Old phone", {})
         )
 
         self.assertRaises(frappe.DoesNotExistError, accounts.delete_app_password, "alice@acme.com", "nope")
