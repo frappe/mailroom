@@ -29,6 +29,7 @@ from mailroom.mail_service.stalwart.errors import (
     StalwartUnavailableError,
 )
 from mailroom.mail_service.tenancy.addresses import NOUNS
+from mailroom.mail_telemetry.activity import get_tenant_activity
 
 API_PATHS = ("/api/v2/method/mailroom.api.", "/api/method/mailroom.api.")
 ERROR_KEYS = ("type", "message", "exception")
@@ -40,6 +41,7 @@ ALIAS_CAP = 100  # aliases on one object; more than that is a list, not an accou
 MEMBERSHIP_CAP = 500  # groups or members named in one request
 RECIPIENT_BATCH = 5000  # recipients added or removed in one request
 SEND_USAGE_MONTHS_CAP = 24
+MAIL_ACTIVITY_DAYS_CAP = 90
 
 
 class TenantAuthError(frappe.AuthenticationError):
@@ -471,6 +473,16 @@ def get_send_usage(months: int = 12) -> dict:
     keeps."""
 
     return {"months": tenant_usage_by_month(current_tenant().name, page_size(months, SEND_USAGE_MONTHS_CAP))}
+
+
+@frappe.whitelist(methods=["GET"])
+@tenant_api
+def get_mail_activity(days: int = 30) -> dict:
+    """The messages the tenant's domains sent, failed to send and received per day, newest first,
+    for the last ``days`` (at most 90), today included; only as far back as the telemetry
+    retention keeps."""
+
+    return get_tenant_activity(current_tenant().name, page_size(days, MAIL_ACTIVITY_DAYS_CAP))
 
 
 @frappe.whitelist(methods=["PATCH"])
