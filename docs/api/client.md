@@ -69,7 +69,7 @@ Each reference gives one tenant. The same reference again answers 200 with the s
 
 `GET client.tenants.get_tenant`
 
-Takes `tenant`. Returns the tenant profile with the `reference`, without the secret.
+Takes `tenant`, or the `reference` that you gave to `create_tenant`. Returns the tenant profile with the `reference`, without the secret. Use the `reference` after a `create_tenant` call whose answer you did not get: a 404 means that no tenant was created.
 
 ## `update_tenant`
 
@@ -95,8 +95,9 @@ Takes `tenant`. Returns `{"tenant": "...", "secret": "..."}`. The old secret sto
 
 Each takes `tenant` and returns `{"tenant": "...", "status": "..."}`.
 
-- `suspend_tenant` stops the tenant API for the tenant. Its mail keeps working.
-- `resume_tenant` makes a suspended tenant active again.
+- `suspend_tenant` stops the tenant API for the tenant and turns its domains off on the mail server, so the server no longer takes mail for them. Mailboxes, credentials and DNS state stay as they are.
+- `resume_tenant` makes a suspended tenant active again and turns its verified, enabled domains back on.
+- If the mail server does not switch a domain, `suspend_tenant` and `resume_tenant` fail with the 422, 502 or 503 of the mail server, and the status of the tenant does not change. Domains that were switched before the failure stay switched. Send the same call again.
 - `archive_tenant` stops the secret for good. An archived tenant cannot be resumed. With `delete_data` set to `true`, Mailroom also deletes the domains, mailboxes, groups and mailing lists of the tenant in the background. **This cannot be undone.** Without it, the data stays and mail keeps working.
 
 ## Hosted domains

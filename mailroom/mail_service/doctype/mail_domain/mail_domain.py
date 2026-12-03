@@ -185,11 +185,17 @@ class MailDomain(Document):
 
         return bool(self.enabled and self.is_verified)
 
+    def takes_mail(self) -> bool:
+        """What the cluster is told: a live domain, unless its tenant is suspended. Suspending a
+        tenant stops its mail without touching what each domain has proved."""
+
+        return self.is_live() and frappe.db.get_value("Mail Tenant", self.tenant, "status") != "Suspended"
+
     def stalwart_payload(self) -> Domain:
         return Domain(
             name=self.domain_name,
             description=self.description or f"Mail Tenant {self.tenant}",
-            is_enabled=self.is_live(),
+            is_enabled=self.takes_mail(),
             dkim_algorithms=dkim_algorithms(),
             catch_all_address=self.catch_all_address or None,
             sub_addressing=bool(self.sub_addressing),
@@ -200,7 +206,7 @@ class MailDomain(Document):
     def stalwart_patch(self) -> dict:
         return {
             "description": self.description or f"Mail Tenant {self.tenant}",
-            "isEnabled": self.is_live(),
+            "isEnabled": self.takes_mail(),
             "catchAllAddress": self.catch_all_address or None,
             "subAddressing": {"@type": "Enabled" if self.sub_addressing else "Disabled"},
             "allowRelaying": bool(self.allow_relaying),
@@ -278,12 +284,12 @@ class MailDomain(Document):
             row.is_verified = cint(verified)
             row.last_checked_at = checked_at
 
-        was_live = self.is_live()
+        took_mail = self.takes_mail()
         self.is_verified = int(ownership.skipped() or self.compute_is_verified())
         self.last_verified_at = checked_at
-        if self.stalwart_id and was_live != self.is_live():
+        if self.stalwart_id and took_mail != self.takes_mail():
             # Cluster first: a failed push must not leave the local flag ahead of Stalwart.
-            sync.push_update(self, "domains", {"isEnabled": self.is_live()})
+            sync.push_update(self, "domains", {"isEnabled": self.takes_mail()})
         self.save_records()
         return {"inconclusive": inconclusive, "is_verified": bool(self.is_verified), **self.records_payload()}
 

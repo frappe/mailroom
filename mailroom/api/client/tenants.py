@@ -68,7 +68,18 @@ def create_tenant(
 
 @frappe.whitelist(methods=["GET"])
 @client_api
-def get_tenant(tenant: str) -> dict:
+def get_tenant(tenant: str | None = None, reference: str | None = None) -> dict:
+    """One of the client's tenants, by its id or by the client's own ``reference``. A client that
+    lost the answer to a create learns from the reference whether the tenant exists."""
+
+    if not tenant:
+        own = {"client": frappe.session.user, "client_reference": get_required("reference", reference or "")}
+        tenant = frappe.db.get_value("Mail Tenant", own)
+        if not tenant:
+            frappe.throw(
+                _("The tenant with the reference {0} was not found.").format(reference),
+                frappe.DoesNotExistError,
+            )
     return to_api(owned_tenant(tenant))
 
 
@@ -102,7 +113,8 @@ def rotate_secret(tenant: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 @client_api
 def suspend_tenant(tenant: str) -> dict:
-    """Stops the tenant API for the tenant. Its mail keeps working."""
+    """Stops the tenant API for the tenant and turns its domains off at the cluster. A failure
+    there fails the call, and the tenant stays as it was."""
 
     doc = owned_tenant(tenant, for_update=True)
     doc.set_suspended()
