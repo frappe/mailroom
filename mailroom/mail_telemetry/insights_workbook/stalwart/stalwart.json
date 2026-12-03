@@ -11079,11 +11079,11 @@
      "filters": [
       {
        "column": {
-        "column_name": "account_type",
+        "column_name": "sent",
         "type": "column"
        },
-       "operator": "=",
-       "value": "Mail Account"
+       "operator": ">",
+       "value": 0
       }
      ],
      "logical_operator": "And",

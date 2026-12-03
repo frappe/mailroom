@@ -120,7 +120,6 @@ class TestShippedWorkbooks(unittest.TestCase):
         source = operations[0]
         self.assertEqual(source["table"]["table_name"], "tabMail Usage")
         usage_fields = {
-            "account_type",
             "account",
             "tenant",
             "cluster",
@@ -130,9 +129,9 @@ class TestShippedWorkbooks(unittest.TestCase):
             "reported_at",
         }
         self.assertLessEqual(usage_fields, fields("mail_usage"))
-        # A group's rows hold only what it received, so they stay out of the sending charts.
+        # A day on which an account or group only received mail stays out of the sending charts.
         kept = operations[1]["filters"][0]
-        self.assertEqual((kept["column"]["column_name"], kept["value"]), ("account_type", "Mail Account"))
+        self.assertEqual((kept["column"]["column_name"], kept["operator"], kept["value"]), ("sent", ">", 0))
         # A row outlives its account and keeps its own tenant and cluster, so nothing joins the account.
         tables = {op["table"]["table_name"] for op in operations if op["type"] == "join"}
         self.assertNotIn("tabMail Account", tables)
