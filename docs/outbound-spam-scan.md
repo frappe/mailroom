@@ -169,7 +169,7 @@ Nothing in the scan waits for Mailroom: the recorder only writes a local file. I
 
 | Record field | Column | Content |
 | --- | --- | --- |
-| `time` | `timestamp` | When Rspamd finished the scan, in the system timezone |
+| `time` | `timestamp` | When Rspamd finished the scan, in UTC |
 | `user` | `account` | The signed-in login, in lowercase. `account_domain` is its domain |
 | `envelope_from` | `envelope_from` | The SMTP `MAIL FROM` address |
 | `header_from` | `header_from` | The address of the `From` header |

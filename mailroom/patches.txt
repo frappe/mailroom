@@ -2,3 +2,4 @@
 
 [post_model_sync]
 mailroom.patches.clear_tenant_disk_quotas
+mailroom.patches.store_telemetry_times_in_utc

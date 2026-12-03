@@ -117,8 +117,16 @@ def utc_iso(value) -> str | None:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def utc_now():
+    """Now as a naive UTC time, which is what the telemetry tables store."""
+
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def get_system_zone():
-    """The system timezone, which Frappe and the telemetry tables store their naive times in.
+    """The system timezone, which Frappe stores its naive times in.
 
     Look it up once per request, not per row.
     """
@@ -129,7 +137,8 @@ def get_system_zone():
 
 
 def local_datetime(value):
-    """A UTC timestamp from Stalwart as the naive system-time value Frappe stores."""
+    """A UTC timestamp, from Stalwart or naive from a telemetry table, as the naive system-time
+    value Frappe stores."""
 
     if not value:
         return None

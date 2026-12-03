@@ -16,7 +16,7 @@ from functools import wraps
 
 import frappe
 from frappe import _
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint
 from google.protobuf.message import DecodeError
 from werkzeug.wrappers import Response
 
@@ -39,7 +39,7 @@ from mailroom.mail_telemetry.push import (
     get_metrics_batch_id,
 )
 from mailroom.mail_telemetry.spool import Spool
-from mailroom.utils import get_config, log_error
+from mailroom.utils import get_config, log_error, utc_now
 
 API_PATHS = ("/api/v2/method/mailroom.api.telemetry.", "/api/method/mailroom.api.telemetry.")
 HOOK_PATHS = ("/api/v2/method/mailroom.api.send_usage.", "/api/method/mailroom.api.send_usage.")
@@ -200,7 +200,7 @@ def get_server_envelope(server: frappe._dict, batch_id: str) -> dict:
 
     return {
         "batch_id": batch_id,
-        "received_at": now_datetime(),
+        "received_at": utc_now(),
         "source": SOURCE,
         "host_ip": server.ipv4_address,
         "hostname": server.hostname,

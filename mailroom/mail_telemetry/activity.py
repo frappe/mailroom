@@ -7,11 +7,11 @@ sender's for a delivery, the recipient's for a message that came in.
 from datetime import timedelta
 
 import frappe
-from frappe.utils import now_datetime
 
 from mailroom.mail_telemetry import EVENTS
 from mailroom.mail_telemetry.install import is_telemetry_enabled
 from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.utils import utc_now
 
 CACHE_SECONDS = 300  # the warehouse loads every five minutes, so nothing newer is there to read
 SENT = ("delivery.delivered",)
@@ -40,7 +40,7 @@ ACTIVITY = f"""
 
 
 def get_tenant_activity(tenant: str, days: int, warehouse: Warehouse | None = None) -> dict:
-    """The tenant's mail per day of the system timezone for the last ``days``, today included,
+    """The tenant's mail per UTC day for the last ``days``, today included,
     newest first; a day with no mail is left out. ``tracked`` is false, with no days, while
     telemetry is off, since then nothing counts the mail. The answer is kept for five minutes."""
 
@@ -58,6 +58,6 @@ def read_days(tenant: str, days: int, warehouse: Warehouse) -> list[dict]:
     domains = frappe.get_all("Mail Domain", {"tenant": tenant}, pluck="name")
     if not domains:
         return []
-    since = now_datetime().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
+    since = utc_now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
     rows = warehouse.query(ACTIVITY, {"since": since, "domains": domains})
     return [dict(zip(("date", *COUNTS), row, strict=True)) for row in rows]

@@ -2,7 +2,7 @@
 
 import json
 import shutil
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import patch
@@ -11,7 +11,7 @@ from uuid import NAMESPACE_URL, uuid5, uuid7
 import frappe
 from duckdb import IOException
 from frappe.tests import IntegrationTestCase
-from frappe.utils import get_files_path, now_datetime
+from frappe.utils import get_files_path
 
 from mailroom.mail_service.tests.fixtures import error_log_count, make_cluster, make_node
 from mailroom.mail_telemetry import (
@@ -28,10 +28,11 @@ from mailroom.mail_telemetry.outbound_scans import get_scan_rows
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.mail_telemetry.tests.test_workbooks import shipped_workbook
 from mailroom.mail_telemetry.warehouse import DATA_SOURCE, Warehouse
+from mailroom.patches import store_telemetry_times_in_utc
 from mailroom.tests.fixtures import configure_settings
-from mailroom.utils import get_system_zone
+from mailroom.utils import utc_now
 
-NOW = now_datetime()
+NOW = utc_now()
 ENVELOPE = {"received_at": NOW, "source": "stalwart", "host_ip": "203.0.113.5", "hostname": "n1"}
 STALWART_DATA = (
     '{"accountName": "ana", "remoteIp": "198.51.100.7", "listenerId": "smtp", "domain": "example.com", '
@@ -267,7 +268,7 @@ class TestWarehouse(IntegrationTestCase):
 
     def test_a_load_takes_the_outbound_scans_and_their_rules(self) -> None:
         record = {
-            "time": NOW.replace(tzinfo=get_system_zone()).timestamp(),
+            "time": NOW.replace(tzinfo=UTC).timestamp(),
             "user": "ana@acme.test",
             "action": "reject",
             "score": 16.2,
@@ -302,7 +303,7 @@ class TestWarehouse(IntegrationTestCase):
         configure_settings(outbound_scan_mode="Enforce", outbound_scan_reject_score=15)
         records = [
             {
-                "time": NOW.replace(tzinfo=get_system_zone()).timestamp(),
+                "time": NOW.replace(tzinfo=UTC).timestamp(),
                 "user": "ana@acme.test",
                 "action": "no action",
                 "score": score,
@@ -536,6 +537,48 @@ class TestWarehouse(IntegrationTestCase):
         self.warehouse.prune_expired()
 
         self.assertEqual((self.count(EVENTS), self.count(METRICS)), (1, 0))
+
+    def stored_times(self, table: TelemetryTable) -> list[tuple]:
+        with self.warehouse.write_connection() as db:
+            return db.con.execute(f'SELECT "timestamp", received_at FROM "{table.name}"').fetchall()
+
+    def run_utc_patch(self) -> None:
+        with (
+            patch("mailroom.patches.store_telemetry_times_in_utc.Warehouse", return_value=self.warehouse),
+            patch("frappe.utils.get_system_timezone", return_value="Asia/Kolkata"),
+        ):
+            store_telemetry_times_in_utc.execute()
+
+    def test_the_utc_patch_moves_the_stored_and_the_staged_times_out_of_the_system_timezone(self) -> None:
+        local = datetime(2026, 7, 1, 12, 0)
+        envelope = {**ENVELOPE, "received_at": local}
+        self.spool.write(
+            EVENTS, EVENTS.get_batch({**envelope, "batch_id": "stored"}, [event(timestamp=local)]), "stored"
+        )
+        self.warehouse.load_pending()
+        self.spool.write(
+            METRICS,
+            METRICS.get_batch({**envelope, "batch_id": "staged"}, [metric(timestamp=local)]),
+            "staged",
+        )
+
+        self.run_utc_patch()
+
+        utc = datetime(2026, 7, 1, 6, 30)
+        self.assertEqual(
+            (self.stored_times(EVENTS), self.stored_times(METRICS)), ([(utc, utc)], [(utc, utc)])
+        )
+
+    def test_the_utc_patch_moves_nothing_while_a_staged_file_cannot_be_loaded(self) -> None:
+        local = datetime(2026, 7, 1, 12, 0)
+        self.stage(EVENTS, [event(timestamp=local)])
+        self.warehouse.load_pending()
+        self.stage(EVENTS, [event(timestamp=local)])
+
+        with patch.object(self.warehouse, "load_pending"), self.assertRaises(frappe.ValidationError):
+            self.run_utc_patch()
+
+        self.assertEqual([row[0] for row in self.stored_times(EVENTS)], [local])
 
     def test_node_and_domain_records_are_copied_beside_the_telemetry(self) -> None:
         cluster = make_cluster()

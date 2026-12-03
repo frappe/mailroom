@@ -12,7 +12,7 @@ from pathlib import Path
 import frappe
 import pyarrow.parquet as parquet
 from frappe import _
-from frappe.utils import cint, flt, now_datetime
+from frappe.utils import cint, flt
 
 from mailroom.mail_service.cluster.rspamd import SCAN_FIELDS
 from mailroom.mail_telemetry import (
@@ -27,7 +27,7 @@ from mailroom.mail_telemetry import (
     TelemetryTable,
 )
 from mailroom.mail_telemetry.spool import Spool
-from mailroom.utils import get_config, log_exception
+from mailroom.utils import get_config, log_exception, utc_now
 
 DATA_SOURCE = "mailroom_telemetry"  # the Insights data source and its file under private files
 BATCH_FILES = 200  # files loaded under one lock: with 5000 rows each, seconds of hold at most
@@ -321,7 +321,7 @@ class Warehouse:
     def refresh_current_metrics(self) -> None:
         """Rewrites current_metrics from the newest gauge readings of the nodes still pushing."""
 
-        since = now_datetime() - CURRENT_AFTER
+        since = utc_now() - CURRENT_AFTER
         columns = ", ".join(f'"{column}"' for column in CURRENT_METRICS.columns)
         with self.write_connection() as db:
             db.con.begin()
@@ -335,7 +335,7 @@ class Warehouse:
             db.con.commit()
 
     def prune_expired(self) -> None:
-        cutoff = now_datetime() - timedelta(days=self.retention_days)
+        cutoff = utc_now() - timedelta(days=self.retention_days)
         with self.write_connection() as db:
             for table in TABLES:
                 db.raw_sql(table.create_statement)
