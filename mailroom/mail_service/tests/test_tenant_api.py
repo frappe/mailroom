@@ -686,6 +686,12 @@ class TestDirectoryApi(TenantApiTestCase):
         options = meta.get_account_options()["quotas"]
         self.assertEqual([o["value"] for o in options], ["maxEmails", "maxSieveScripts"])
 
+        # The tenant sets what an account that asks for none gets; an explicit 0 still means none.
+        self.assertEqual(update_tenant_profile(default_disk_quota_gb=3)["limits"]["default_disk_quota_gb"], 3)
+        self.assertEqual(accounts.create_account("carol@acme.com", "secret-pw")["disk_quota_gb"], 3)
+        unlimited = accounts.create_account("dave@acme.com", "secret-pw", disk_quota_gb=0)
+        self.assertEqual(unlimited["disk_quota_gb"], 0)
+
     def test_an_account_can_be_created_unable_to_receive(self) -> None:
         domains.create_domain("acme.com")
         self.verify("acme.com")

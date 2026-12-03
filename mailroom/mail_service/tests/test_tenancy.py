@@ -1187,11 +1187,8 @@ class TestMailAccount(TenancyTestCase):
         tenant = frappe.get_doc("Mail Tenant", self.tenant.name)
         tenant.max_disk_gb = -1
         self.assertRaisesRegex(frappe.ValidationError, "negative", tenant.save)
-        tenant.reload()
-        tenant.max_disk_gb = 1
-        tenant.save()
 
-        # The site's disk figure is a plan size, not a cap: a quota beyond it is granted as asked.
+        # A tenant without a Total Disk Quota grants a quota as asked.
         account = self.make_account("q1@acme.com", disk_quota_gb=5)
         self.assertEqual(self.fake.find("Account", name="q1")["quotas"]["maxDiskQuota"], 5 * 1024**3)
         self.assertEqual(account.to_api()["disk_quota_gb"], 5)
@@ -1207,8 +1204,50 @@ class TestMailAccount(TenancyTestCase):
         self.addCleanup(frappe.cache.delete_value, key)
         self.fake.find("Account", name="q1")["usedDiskQuota"] = 4096
         usage = frappe.get_doc("Mail Tenant", self.tenant.name).to_api()["usage"]
-        self.assertNotIn("allocated_disk_gb", usage)
-        self.assertEqual(usage["used_disk_bytes"], 4096)
+        self.assertEqual((usage["used_disk_bytes"], usage["allocated_disk_gb"]), (4096, 0))
+
+    def test_a_total_disk_quota_is_shared_out_among_accounts_and_groups(self) -> None:
+        tenant = frappe.get_doc("Mail Tenant", self.tenant.name)
+        account = self.make_account("q1@acme.com", disk_quota_gb=4)
+        # The fixture's group has no disk quota, so the tenant cannot get one yet.
+        tenant.max_disk_gb = 10
+        self.assertRaisesRegex(frappe.ValidationError, "1 accounts or groups .* no disk quota", tenant.save)
+        self.group.set_disk_quota_gb(3)
+        self.group.save()
+        refusals = (
+            ({"max_disk_gb": 5}, "have 7 GB of disk together"),
+            ({"max_disk_gb": 10, "default_disk_quota_gb": 11}, "cannot be above the Total Disk Quota"),
+        )
+        for values, reason in refusals:
+            tenant.reload()  # a refused save leaves the document dirty
+            tenant.update(values)
+            self.assertRaisesRegex(frappe.ValidationError, reason, tenant.save)
+        tenant.reload()
+        tenant.update({"max_disk_gb": 10, "default_disk_quota_gb": 2})
+        tenant.save()
+
+        # A new account or group that names no quota takes the default, while it fits.
+        self.assertEqual(self.make_account("q2@acme.com").to_api()["disk_quota_gb"], 2)
+        ops = frappe.get_doc({"doctype": "Mail Group", "email": "ops@acme.com", "tenant": self.tenant.name})
+        self.assertRaisesRegex(
+            frappe.ValidationError, "cannot have 2 GB of disk: 1 GB of the tenant's 10 GB", ops.insert
+        )
+        # A quota is raised into what is free, and never lifted.
+        account.set_disk_quota_gb(5)
+        account.save()
+        for quota, reason in ((5.5, "cannot have 5.5 GB of disk: 5 GB"), (0, "needs a disk quota")):
+            account.reload()
+            account.set_disk_quota_gb(quota)
+            self.assertRaisesRegex(frappe.ValidationError, reason, account.save)
+        self.assertEqual(tenant.to_api()["usage"]["allocated_disk_gb"], 10)
+
+        # A smaller plan fits only once the accounts and groups hold less.
+        tenant.max_disk_gb = 8
+        self.assertRaisesRegex(frappe.ValidationError, "have 10 GB of disk together", tenant.save)
+        frappe.delete_doc("Mail Account", "q2@acme.com", force=True)
+        tenant.reload()
+        tenant.max_disk_gb = 8
+        tenant.save()
 
     def test_group_and_mailing_list_limits(self) -> None:
         self.tenant.db_set({"max_groups": 1, "max_mailing_lists": 0})  # one group exists; lists unlimited

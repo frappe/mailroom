@@ -10,7 +10,7 @@ from mailroom.mail_service.tenancy.permissions import create_tenant_user
 from mailroom.mail_service.tenancy.placement import pick_cluster
 
 COUNT_LIMITS = ("max_domains", "max_accounts", "max_groups", "max_mailing_lists")
-LIMITS = (*COUNT_LIMITS, "max_disk_gb")
+LIMITS = (*COUNT_LIMITS, "max_disk_gb", "default_disk_quota_gb")
 LIMIT_CAP = 2**31 - 1  # what an Int column holds
 ALLOWED_IPS_CAP = 100
 

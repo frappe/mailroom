@@ -57,7 +57,9 @@ Module `mailroom.api.mail.accounts`, plus `mail.meta.get_account_options`. The c
 
 ### Quotas
 
-An account's disk quota is whatever the tenant sets: `disk_quota_gb` of 0, or none, means no limit. Mailroom applies no default and does not check the quotas against the tenant's `max_disk_gb`.
+An account's disk quota is what the tenant sets: `disk_quota_gb` of 0 means no limit. A new account that names none gets the tenant's `default_disk_quota_gb`, when the tenant has one.
+
+A tenant with a `max_disk_gb` shares it out among its accounts and groups. Each of them must then have a disk quota, and their quotas together cannot be above `max_disk_gb`. A create or an update that names no quota where one is needed, lifts a quota, or asks for more than is free is a 422 that names the free disk. The [tenant object](tenant.md) reports the sum as `usage.allocated_disk_gb`.
 
 `quotas` is an object of Stalwart `StorageQuota` names to limits. `maxDiskQuota` (bytes) is the disk quota; the others are counts (messages, mailboxes, Sieve scripts, calendars, contact cards, app passwords and so on). `get_account_options` lists the other names. On a create or update, `quotas` replaces the other rows (`{}` lifts them all) and keeps the disk row unless it names `maxDiskQuota`; `disk_quota_gb` sets the disk row in GB and wins over a `maxDiskQuota` inside `quotas`. A limit of 0 lifts it. A new account gets `maxAppPasswords` and `maxApiKeys` of 10 unless `quotas` names them.
 
@@ -123,7 +125,7 @@ Answers the account's history, newest first, as far back as Mailroom keeps it (t
 | `aliases` | array | | See aliases |
 | `groups` | array of strings | | Group addresses of the tenant, at most 500 |
 | `mailing_lists` | array of strings | | List addresses of the tenant the account joins as a recipient, at most 500 |
-| `disk_quota_gb` | number | no limit | See quotas |
+| `disk_quota_gb` | number | the tenant's default, or no limit | See quotas |
 | `quotas` | object | | See quotas |
 | `locale` | string | `en-US` | One of `get_account_options` |
 | `time_zone` | string | | One of `get_account_options` |

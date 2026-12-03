@@ -20,6 +20,8 @@
   "client_reference",
   "plan_section",
   "max_disk_gb",
+  "column_break_disk_quota",
+  "default_disk_quota_gb",
   "mail_tab",
   "cluster_section",
   "stalwart_cluster",
@@ -151,11 +153,22 @@
   },
   {
    "default": "0",
-   "description": "Disk in the plan across all services. 0 means unlimited. Does not limit mail quotas.",
+   "description": "Disk the tenant's accounts and groups can have together. 0 means unlimited. With a quota, each account and group needs its own disk quota.",
    "fieldname": "max_disk_gb",
    "fieldtype": "Float",
    "label": "Total Disk Quota (GB)",
    "permlevel": 1
+  },
+  {
+   "fieldname": "column_break_disk_quota",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "Disk quota of a new account or group that names none. 0 gives it none. The tenant can change it.",
+   "fieldname": "default_disk_quota_gb",
+   "fieldtype": "Float",
+   "label": "Default Disk Quota (GB)"
   },
   {
    "fieldname": "mail_tab",
@@ -313,7 +326,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-01 14:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

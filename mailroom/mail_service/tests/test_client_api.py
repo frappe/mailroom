@@ -197,6 +197,8 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         self.assertEqual((updated["limits"]["max_accounts"], updated["limits"]["max_groups"]), (25, 0))
         self.assertEqual(updated["allowed_ips"], ["203.0.113.9/32"])
         self.assertEqual(tenants.update_tenant(tenant, allowed_ips=[])["allowed_ips"], [])
+        quota = {"max_disk_gb": 100, "default_disk_quota_gb": 2.5}
+        self.assertLessEqual(quota.items(), tenants.update_tenant(tenant, limits=quota)["limits"].items())
         for field in ("title", "contact_email"):
             self.assertRaises(InvalidInputError, tenants.update_tenant, tenant, **{field: " "})
         self.assertRaises(frappe.ValidationError, tenants.update_tenant, tenant, allowed_ips=["nonsense"])

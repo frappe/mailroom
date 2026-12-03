@@ -503,12 +503,14 @@ def update_tenant_profile(
     title: str | None = None,
     contact_email: str | None = None,
     default_daily_send_limit: int | None = None,
+    default_disk_quota_gb: float | None = None,
 ) -> dict:
     """What the tenant says about itself: its workspace name as the title, and where to reach it.
 
     Only the fields passed change; an empty string puts the contact back to the owner's email. The
     title cannot be empty. ``default_daily_send_limit`` is the limit a new account starts at, one
-    of the tenant's ``send_limits``; the accounts that exist keep theirs.
+    of the tenant's ``send_limits``; the accounts that exist keep theirs. ``default_disk_quota_gb``
+    is the disk quota of a new account or group that names none, and 0 gives it none.
     """
 
     tenant = current_tenant()
@@ -519,6 +521,8 @@ def update_tenant_profile(
         tenant.title = title.strip()
     if contact_email is not None:
         tenant.contact_email = contact_email.strip() or None
+    if default_disk_quota_gb is not None:
+        tenant.default_disk_quota_gb = default_disk_quota_gb
     # The default is an operator's field, which the tenant may write once it may set send limits.
     tenant.save(ignore_permissions=default_daily_send_limit is not None)
     return tenant.to_api()

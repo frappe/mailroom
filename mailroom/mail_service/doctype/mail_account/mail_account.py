@@ -91,6 +91,7 @@ class MailAccount(QuotaHolder, Document):
         if self.is_new() and not self.flags.adopting:
             tenant.assert_can_add_account()
             account_credentials.apply_default_limits(self)
+        quotas.validate_disk_quota(self, tenant)
         quotas.validate(self)
         assert_address_available(self.email, exclude=None if self.is_new() else (self.doctype, self.name))
         sync.validate_aliases(self)
