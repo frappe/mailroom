@@ -19,8 +19,9 @@ from mailroom.mail_telemetry.alerts import ERROR_RATE, METRICS_SILENT, SCAN_SILE
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.mail_telemetry.warehouse import Warehouse
 from mailroom.tests.fixtures import configure_settings
+from mailroom.utils import utc_now
 
-NOW = now_datetime()
+NOW = utc_now()  # what the telemetry tables store
 QUIET = "203.0.113.5"
 NOISY = "203.0.113.6"
 SCANNER = "203.0.113.8"

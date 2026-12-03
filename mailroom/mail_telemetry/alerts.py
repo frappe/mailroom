@@ -26,7 +26,7 @@ from frappe.utils import (
 from mailroom.mail_service.cluster import rspamd
 from mailroom.mail_telemetry import status
 from mailroom.mail_telemetry.warehouse import Warehouse
-from mailroom.utils import get_config, log_exception
+from mailroom.utils import get_config, local_datetime, log_exception, utc_now
 
 ALERT = "Server Alert"
 METRICS_SILENT = "Metrics Silent"
@@ -127,7 +127,7 @@ class Alerts:
         open alert stays silent until a newer push proves it is back: past the lookback it keeps
         its alert, and once the retention has deleted its last rows it is still not recovered."""
 
-        now = now_datetime()
+        now = utc_now()
         rows = self.get_last_pushes("received_at >= $since", {"since": now - LOOKBACK})
         recent = {host_ip for host_ip, _hostname, _last in rows}
         if stale := [host_ip for host_ip in watched if host_ip not in recent]:
@@ -138,8 +138,8 @@ class Alerts:
                 METRICS_SILENT,
                 host_ip,
                 hostname,
-                _("No metrics received since {0}.").format(format_seen(last)),
-                seen_at=last,
+                _("No metrics received since {0}.").format(format_seen(local_datetime(last))),
+                seen_at=local_datetime(last),
             )
             for host_ip, hostname, last in rows
             if last < silent
@@ -153,7 +153,7 @@ class Alerts:
         return findings
 
     def get_last_pushes(self, condition: str, parameters: dict) -> list[tuple]:
-        """``(host_ip, hostname, received_at)`` of each host's last metrics push among the rows
+        """``(host_ip, hostname, received_at)`` of each host's last metrics push, in UTC, among the rows
         matching the condition. A condition on ``received_at`` alone lets DuckDB skip the older row
         groups; only a host silent past the lookback needs the whole history read."""
 
@@ -210,7 +210,7 @@ class Alerts:
         """Servers that logged at least the threshold of error events in the last hour. Stalwart
         pushes only the events Mailroom lists, so a share of all events means nothing."""
 
-        since = now_datetime() - timedelta(hours=1)
+        since = utc_now() - timedelta(hours=1)
         rows = self.warehouse.query(
             'SELECT host_ip, arg_max(hostname, "timestamp"), count(*) FROM "events" '
             "WHERE \"timestamp\" >= $since AND level = 'error' GROUP BY host_ip HAVING count(*) >= $limit",

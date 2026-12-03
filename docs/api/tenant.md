@@ -109,7 +109,7 @@ Answers the messages the tenant's domains sent and received per day, newest firs
 | `received` | Messages stored in a mailbox of the tenant, spam included |
 | `spam` | The received messages the spam filter marked |
 
-The counts come from the events the mail servers report, and are the ones the Tenants dashboard shows. A day is a day of Mailroom's own timezone. The days reach back only as far as the Telemetry Retention. `tracked` is `false`, with no days, while telemetry is off, since nothing counts the mail then. Mailroom keeps an answer for 5 minutes.
+The counts come from the events the mail servers report, and are the ones the Tenants dashboard shows. A day is a UTC day. The days reach back only as far as the Telemetry Retention. `tracked` is `false`, with no days, while telemetry is off, since nothing counts the mail then. Mailroom keeps an answer for 5 minutes.
 
 ## `update_tenant_profile`
 
