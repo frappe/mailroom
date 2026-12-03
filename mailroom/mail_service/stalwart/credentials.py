@@ -23,7 +23,7 @@ class Credential:
         if self.expires_at:
             payload["expiresAt"] = self.expires_at
         if self.allowed_ips:
-            payload["allowedIps"] = list(self.allowed_ips)
+            payload["allowedIps"] = id_set(self.allowed_ips)
         return payload
 
 

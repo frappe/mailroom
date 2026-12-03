@@ -15,12 +15,14 @@ from frappe.utils import escape_html, now_datetime
 
 from mailroom.mail_service.stalwart.credentials import Credential
 from mailroom.mail_service.stalwart.errors import StalwartError, StalwartRejectedError
+from mailroom.mail_service.stalwart.service import id_set
 from mailroom.utils import local_datetime, utc_iso
 
 # Accounts on live clusters hold their login under this name. Under another one, a rotation would
 # mint a second login and leave the one in use behind.
 SITE_LOGIN = "Suite Cloud"
 DEFAULT_LIMIT = 10
+MIN_PREFIX = 8  # the cluster refuses a wider network
 PROPERTIES = ["id", "description", "createdAt", "expiresAt", "allowedIps"]
 
 
@@ -100,19 +102,25 @@ def reorder(doc, kind: Kind, rows: list) -> None:
 
 
 def parse_ips(text: str | None) -> list[str]:
-    """One address or network per line (commas work too); anything else stops before the cluster."""
+    """One address or network per line (commas work too), each once and as the cluster writes it;
+    anything else stops before the cluster."""
 
-    ips = []
-    for line in (text or "").replace(",", "\n").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            ipaddress.ip_network(line, strict=False)
-        except ValueError:
-            frappe.throw(_("{0} is not an IP address or network.").format(line))
-        ips.append(line)
-    return ips
+    lines = (line.strip() for line in (text or "").replace(",", "\n").splitlines())
+    return list(dict.fromkeys(as_ip(line) for line in lines if line))
+
+
+def as_ip(text: str) -> str:
+    """The cluster's form of an address or a network: 203.0.113.7, 203.0.113.0/24, 2001:db8::/32."""
+
+    try:
+        network = ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        frappe.throw(_("{0} is not an IP address or network.").format(text))
+    if network.prefixlen < MIN_PREFIX:
+        frappe.throw(_("{0} is too wide a network. Use /{1} or a longer prefix.").format(text, MIN_PREFIX))
+    if network.prefixlen == network.max_prefixlen:
+        return str(network.network_address)
+    return str(network)
 
 
 # --- cluster ------------------------------------------------------------------------------------
@@ -262,7 +270,7 @@ def patch(row) -> dict:
     return {
         "description": row.description,
         "expiresAt": utc_iso(row.expires_at),
-        "allowedIps": parse_ips(row.allowed_ips),
+        "allowedIps": id_set(parse_ips(row.allowed_ips)),
     }
 
 
@@ -275,7 +283,9 @@ def as_row(live: dict) -> dict:
         "credential_id": live["id"],
         "description": live.get("description") or live["id"],
         "expires_at": local_datetime(live.get("expiresAt")),
-        "allowed_ips": "\n".join(live.get("allowedIps") or []),
+        "allowed_ips": "\n".join(
+            as_ip(ip) for ip, allowed in (live.get("allowedIps") or {}).items() if allowed
+        ),
         "created_at": local_datetime(live.get("createdAt")),
     }
 

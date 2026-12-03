@@ -359,6 +359,10 @@ class FakeStalwart:
             for ref in roles.get("roleIds") or {}:
                 if ref not in self.objects["Role"]:
                     raise FakeError("invalidProperties", f"roleIds references unknown Role {ref}")
+        # A set is a map of its members to true; the real server refuses an array.
+        allowed_ips = payload.get("allowedIps", {})
+        if not isinstance(allowed_ips, dict) or any(value is not True for value in allowed_ips.values()):
+            raise FakeError("invalidPatch", "Invalid value for object property")
 
     def _create(self, type: str, payload: dict, collection: dict, account_id: str | None = None) -> dict:
         self._check_unique(type, payload)

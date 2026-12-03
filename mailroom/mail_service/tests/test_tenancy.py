@@ -970,7 +970,9 @@ class TestMailAccount(TenancyTestCase):
         )
         account.save()
         phone = account.app_passwords[1]
-        self.assertEqual(stored[phone.credential_id]["allowedIps"], ["203.0.113.0/24", "198.51.100.7"])
+        self.assertEqual(
+            stored[phone.credential_id]["allowedIps"], {"203.0.113.0/24": True, "198.51.100.7": True}
+        )
         self.assertIn(account.flags.credential_secrets[phone.name], str(frappe.get_message_log()))
 
         # Edits travel as updates; a removed row is revoked once the save commits.
@@ -978,7 +980,7 @@ class TestMailAccount(TenancyTestCase):
         phone.allowed_ips = ""
         account.save()
         live = stored[phone.credential_id]
-        self.assertEqual((live["description"], live["allowedIps"]), ("Old phone", []))
+        self.assertEqual((live["description"], live["allowedIps"]), ("Old phone", {}))
         account.remove(phone)
         account.save()
         self.assertIn(phone.credential_id, stored)
@@ -986,9 +988,10 @@ class TestMailAccount(TenancyTestCase):
         self.assertNotIn(phone.credential_id, stored)
 
         # Bad IPs stop before the cluster; the site's login is rotated, never renamed.
-        account.append("app_passwords", {"description": "Bad", "allowed_ips": "not-an-ip"})
-        self.assertRaisesRegex(frappe.ValidationError, "not an IP", account.save)
-        account.reload()
+        for allowed_ips, refusal in (("not-an-ip", "not an IP"), ("10.0.0.0/7", "too wide")):
+            account.append("app_passwords", {"description": "Bad", "allowed_ips": allowed_ips})
+            self.assertRaisesRegex(frappe.ValidationError, refusal, account.save)
+            account.reload()
         account.app_passwords[0].description = "Renamed"
         self.assertRaisesRegex(frappe.ValidationError, "Rotate", account.save)
         account.reload()
