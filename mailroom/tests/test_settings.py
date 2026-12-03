@@ -72,12 +72,19 @@ class TestMailroomSettings(IntegrationTestCase):
         self.assertEqual(get_config("webhook_discard_after_minutes"), 1)
 
     def test_the_telemetry_user_is_created_without_roles(self) -> None:
-        from mailroom.install import TELEMETRY_USER, ensure_user
+        from mailroom.install import TELEMETRY_USER, TELEMETRY_USER_NAME, ensure_user
 
-        ensure_user(TELEMETRY_USER, "Telemetry Agent")
-        ensure_user(TELEMETRY_USER, "Telemetry Agent")  # a second migrate changes nothing
+        ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
+        ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)  # a second migrate changes nothing
         user = frappe.get_doc("User", TELEMETRY_USER)
-        self.assertEqual((user.user_type, user.roles), ("Website User", []))
+        self.assertEqual((user.user_type, user.roles, user.full_name), ("Website User", [], "Stalwart"))
+
+    def test_a_migrate_renames_the_telemetry_user(self) -> None:
+        from mailroom.install import TELEMETRY_USER, TELEMETRY_USER_NAME, ensure_user
+
+        frappe.db.set_value("User", TELEMETRY_USER, {"first_name": "Telemetry", "last_name": ""})
+        ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
+        self.assertEqual(frappe.db.get_value("User", TELEMETRY_USER, "full_name"), "Stalwart")
 
     def test_blank_stalwart_settings_use_the_app_defaults(self) -> None:
         for field in DEFAULT_CONFIG:

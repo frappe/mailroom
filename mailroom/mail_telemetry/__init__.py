@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import pyarrow
 
 TELEMETRY_USER = "stalwart@mailroom.internal"  # a server's telemetry token signs this user in
+TELEMETRY_USER_NAME = "Stalwart"
 
 
 # The events the Stalwart workbook and the alerts read, at the level Stalwart logs each. The events

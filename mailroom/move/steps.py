@@ -18,7 +18,7 @@ from pypika.functions import Replace
 
 from mailroom.install import ensure_role, ensure_user
 from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE
-from mailroom.mail_telemetry import TELEMETRY_USER
+from mailroom.mail_telemetry import TELEMETRY_USER, TELEMETRY_USER_NAME
 from mailroom.move import insights
 from mailroom.move.names import (
     BUILDER_PATHS,
@@ -132,7 +132,7 @@ def set_aside(old: str, new: str) -> None:
 def create_users() -> None:
     ensure_role(CLIENT_ROLE, 0)
     ensure_user(CLIENT_USER, "Suite Cloud", (CLIENT_ROLE,))
-    ensure_user(TELEMETRY_USER, "Telemetry Agent")
+    ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
     frappe.db.set_value("User", OLD_TELEMETRY_USER, "enabled", 0, update_modified=False)
 
 
