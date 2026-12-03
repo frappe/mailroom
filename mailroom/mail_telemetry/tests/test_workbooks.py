@@ -109,7 +109,7 @@ class TestShippedWorkbooks(unittest.TestCase):
         self.assertLessEqual({column.name for column in EVENT_DATA_COLUMNS}, set(selected["column_names"]))
 
     def test_the_sending_usage_query_reads_fields_the_doctypes_have(self) -> None:
-        """The query names Mail Send Usage columns; a renamed field fails here,
+        """The query names Mail Usage columns; a renamed field fails here,
         not on an operator's dashboard."""
 
         def fields(doctype: str) -> set[str]:
@@ -118,9 +118,21 @@ class TestShippedWorkbooks(unittest.TestCase):
 
         operations = shipped_workbook("stalwart")["queries"]["stalwart-sending-usage"]["operations"]
         source = operations[0]
-        self.assertEqual(source["table"]["table_name"], "tabMail Send Usage")
-        usage_fields = {"account", "tenant", "cluster", "date", "sent", "send_limit", "reported_at"}
-        self.assertLessEqual(usage_fields, fields("mail_send_usage"))
+        self.assertEqual(source["table"]["table_name"], "tabMail Usage")
+        usage_fields = {
+            "account_type",
+            "account",
+            "tenant",
+            "cluster",
+            "date",
+            "sent",
+            "send_limit",
+            "reported_at",
+        }
+        self.assertLessEqual(usage_fields, fields("mail_usage"))
+        # A group's rows hold only what it received, so they stay out of the sending charts.
+        kept = operations[1]["filters"][0]
+        self.assertEqual((kept["column"]["column_name"], kept["value"]), ("account_type", "Mail Account"))
         # A row outlives its account and keeps its own tenant and cluster, so nothing joins the account.
         tables = {op["table"]["table_name"] for op in operations if op["type"] == "join"}
         self.assertNotIn("tabMail Account", tables)

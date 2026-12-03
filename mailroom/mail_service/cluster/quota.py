@@ -1,8 +1,8 @@
 """The sending limits on the cluster's side. Stalwart enforces them: one inbound throttle per Mail
 Send Limit of the cluster counts each signed-in account's recipients per UTC day, and a Memory
 Lookup Key-Value names each account's limit. An account without a key gets the cluster's default. A
-WebHook sends each queued message to Mailroom, which counts it. Mail Account owns the limit; the
-keys are a copy."""
+WebHook sends what each node sent and received to Mailroom, which counts it. Mail Account owns the
+limit; the keys are a copy."""
 
 from typing import TYPE_CHECKING
 
@@ -14,7 +14,7 @@ from mailroom.mail_service.cluster import server_token
 from mailroom.mail_service.cluster.lookup_keys import create_key, delete_key
 from mailroom.mail_service.cluster.plan import as_list, as_set
 from mailroom.mail_service.cluster.telemetry import public_url
-from mailroom.mail_service.send_usage import QUEUED_EVENT
+from mailroom.mail_service.mail_usage import EVENTS
 from mailroom.mail_service.stalwart.errors import StalwartRejectedError
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ def usage_webhook_operation(cluster: Document) -> dict:
         "enable": server_token.has_every_token(cluster),
         "url": f"{public_url()}{USAGE_METHOD}",
         "level": "info",
-        "events": as_set([QUEUED_EVENT]),
+        "events": as_set(EVENTS),
         "eventsPolicy": "include",
         "httpAuth": server_token.bearer_auth(),
         "httpHeaders": {HOOK_HEADER: "sending-usage"},

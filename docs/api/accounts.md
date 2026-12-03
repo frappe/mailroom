@@ -103,7 +103,7 @@ Answers `{"<email>": {"disk_quota_gb": 5, "used_disk_bytes": 734003200}, …}` f
 | `email` | string, required | | The account |
 | `days` | integer | 30 | UTC days back from today, at most 400 |
 
-Answers the account's history, newest first, as far back as Mailroom keeps it (the operator's Sending Usage Retention, 90 days by default):
+Answers the account's history, newest first, as far back as Mailroom keeps it (the operator's Mail Usage Retention, 90 days by default):
 
 ```json
 {

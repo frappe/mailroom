@@ -16,7 +16,7 @@
   "dmarc_report_retention_days",
   "tls_report_retention_days",
   "column_break_retention",
-  "send_usage_retention_days",
+  "mail_usage_retention_days",
   "stalwart_tab",
   "versions_section",
   "stalwart_version",
@@ -126,10 +126,10 @@
   },
   {
    "default": "90",
-   "description": "Days to keep sending counts for the Sending Usage dashboard.",
-   "fieldname": "send_usage_retention_days",
+   "description": "Days to keep the daily counts of sent and received mail, for billing, a tenant's activity and the Sending Usage dashboard.",
+   "fieldname": "mail_usage_retention_days",
    "fieldtype": "Int",
-   "label": "Sending Usage Retention (Days)",
+   "label": "Mail Usage Retention (Days)",
    "reqd": 1
   },
   {
@@ -375,7 +375,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

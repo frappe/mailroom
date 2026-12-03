@@ -5579,7 +5579,7 @@
    },
    "description": null,
    "folder": null,
-   "info": "Recipients sent per UTC day in the Date Range, as far back as the Sending Usage Retention in Mailroom Settings.",
+   "info": "Recipients sent per UTC day in the Date Range, as far back as the Mail Usage Retention in Mailroom Settings.",
    "name": "stalwart-sending-by-day",
    "query": "stalwart-sending-usage",
    "sort_order": 93,
@@ -11070,10 +11070,24 @@
     {
      "table": {
       "data_source": "Site DB",
-      "table_name": "tabMail Send Usage",
+      "table_name": "tabMail Usage",
       "type": "table"
      },
      "type": "source"
+    },
+    {
+     "filters": [
+      {
+       "column": {
+        "column_name": "account_type",
+        "type": "column"
+       },
+       "operator": "=",
+       "value": "Mail Account"
+      }
+     ],
+     "logical_operator": "And",
+     "type": "filter_group"
     },
     {
      "join_condition": {

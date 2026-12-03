@@ -10,7 +10,7 @@ from frappe.utils import cint, flt
 
 from mailroom.mail_service.cluster import outbound_scan, quota
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
-from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import sent_by_account
+from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
 from mailroom.mail_service.tenancy import account_credentials, quotas, sync

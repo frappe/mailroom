@@ -71,13 +71,13 @@ scheduler_events = {
         "mailroom.mail_service.doctype.dmarc_report.dmarc_report.prune_expired_reports",
         "mailroom.mail_service.doctype.tls_report.tls_report.prune_expired_reports",
         "mailroom.mail_telemetry.warehouse.prune_expired_rows",
-        "mailroom.mail_service.doctype.mail_send_usage.mail_send_usage.prune_usage_job",
+        "mailroom.mail_service.doctype.mail_usage.mail_usage.prune_usage_job",
     ],
 }
 
 # Execution history points back at its server, and billing history at its account and tenant; neither
 # may block deleting what it points at, nor go with it.
-ignore_links_on_delete = ["Server Job", "Mail Send Usage"]
+ignore_links_on_delete = ["Server Job", "Mail Usage"]
 
 export_python_type_annotations = True
 require_type_annotated_api_methods = True

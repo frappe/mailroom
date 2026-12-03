@@ -1,6 +1,6 @@
 """Sending limits: Stalwart enforces each account's Mail Send Limit with a throttle per limit of the
-cluster, picked by a lookup key, and Mailroom counts the messages Stalwart queued, which a node's
-WebHook sends, into Mail Send Usage."""
+cluster, picked by a lookup key, and Mailroom counts what Stalwart sent and received, which a node's
+WebHook sends, into Mail Usage."""
 
 import json
 from datetime import UTC, date, datetime, timedelta
@@ -11,13 +11,15 @@ from frappe.utils import get_test_client
 
 from mailroom.api import send_usage as send_usage_api
 from mailroom.api import tenant as tenant_api
-from mailroom.api.mail import accounts, domains
+from mailroom.api.mail import accounts, domains, groups
 from mailroom.api.telemetry import authenticate
 from mailroom.api.tenant import SendLimitsNotAllowedError
-from mailroom.mail_service import send_usage
+from mailroom.mail_service import mail_usage as usage_events
 from mailroom.mail_service.cluster import plan, push, quota, server_token
-from mailroom.mail_service.doctype.mail_send_usage import mail_send_usage
-from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import (
+from mailroom.mail_service.doctype.mail_usage import mail_usage
+from mailroom.mail_service.doctype.mail_usage.mail_usage import (
+    COUNTERS,
+    Mailbox,
     add_usage,
     prune_usage_job,
     usage_name,
@@ -42,27 +44,49 @@ def frozen_clock(moment: datetime) -> type[datetime]:
     return Frozen
 
 
-def queued(sender: str, recipients: int, queue_id: int, at: datetime) -> dict:
-    """One event as Stalwart's WebHook sends it."""
+def usage_event(kind: str, queue_id: int, at: datetime, **data) -> dict:
+    """One event as Stalwart's WebHook sends it: its own keys, then those of its delivery."""
 
     return {
         "id": f"event-{queue_id}",
         "createdAt": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "type": send_usage.QUEUED_EVENT,
-        "data": {
-            "queueId": queue_id,
-            "from": sender,
-            "to": [f"rcpt{i}@example.net" for i in range(recipients)],
-            "size": 1200,
-        },
+        "type": kind,
+        "data": {**data, "queueId": queue_id},
     }
+
+
+def queued(sender: str, recipients: int, queue_id: int, at: datetime) -> dict:
+    to = [f"rcpt{i}@example.net" for i in range(recipients)]
+    return usage_event(usage_events.QUEUED_EVENT, queue_id, at, **{"from": sender, "to": to, "size": 1200})
+
+
+def failed(sender: str, recipient: str, queue_id: int, at: datetime) -> dict:
+    """A recipient Stalwart gave up on."""
+
+    refusal = {"to": recipient, "hostname": "mx.example.net", "details": "Code: 550, Message: No such user"}
+    return usage_event(usage_events.FAILED_EVENT, queue_id, at, **refusal, **{"from": sender})
+
+
+def received(account_id: int, queue_id: int, at: datetime, kind: str = "message-ingest.ham") -> dict:
+    """A message stored in the mailbox Stalwart numbers ``account_id``."""
+
+    delivery = {"from": "out@example.net", "to": ["alice@acme.com", "team@acme.com"]}
+    return usage_event(kind, queue_id, at, accountId=account_id, documentId=queue_id, **delivery)
+
+
+def add_sent(totals: dict[tuple[str, date], int]) -> None:
+    """Adds ``{(account, day): recipients sent}``."""
+
+    add_usage(
+        {(Mailbox("Mail Account", account), day): {"sent": sent} for (account, day), sent in totals.items()}
+    )
 
 
 def clear_seen() -> None:
     """The dev site may count real mail under the same prefix, so only the test server's keys go."""
 
-    client = send_usage.get_client()
-    for key in client.scan_iter(match=frappe.cache.make_key("send_usage:queued:n*")):
+    client = usage_events.get_client()
+    for key in client.scan_iter(match=frappe.cache.make_key("mail_usage:n*")):
         client.delete(key)
 
 
@@ -77,7 +101,7 @@ class SendingLimitsTestCase(TenantApiTestCase):
             accounts.create_account(f"{name}@acme.com", "secret-pw", daily_send_limit=500)
         # One moment for the test and the code, so a run across midnight UTC sees one day.
         self.now = datetime.now(UTC).replace(microsecond=0)
-        clock = patch.object(mail_send_usage, "datetime", frozen_clock(self.now))
+        clock = patch.object(mail_usage, "datetime", frozen_clock(self.now))
         clock.start()
         self.addCleanup(clock.stop)
         clear_seen()
@@ -88,7 +112,7 @@ class SendingLimitsTestCase(TenantApiTestCase):
 
     def tearDown(self) -> None:
         frappe.local.stalwart_server = None
-        frappe.db.delete("Mail Send Usage", {"account": ("like", "%@acme.com")})
+        frappe.db.delete("Mail Usage", {"account": ("like", "%@acme.com")})
         super().tearDown()
 
     def sign_in(self, token: str | None = None) -> None:
@@ -106,7 +130,13 @@ class SendingLimitsTestCase(TenantApiTestCase):
         return send_usage_api.record(events=list(events))
 
     def stored(self, account: str, day: date, field: str = "sent") -> int | None:
-        return frappe.db.get_value("Mail Send Usage", {"account": account, "date": day}, field)
+        return frappe.db.get_value("Mail Usage", {"account": account, "date": day}, field)
+
+    def counts(self, mailbox: Mailbox) -> dict | None:
+        """Today's row of the account or group."""
+
+        filters = {"account_type": mailbox.doctype, "account": mailbox.name, "date": self.today}
+        return frappe.db.get_value("Mail Usage", filters, list(COUNTERS), as_dict=True)
 
     @property
     def today(self) -> date:
@@ -146,7 +176,7 @@ class TestUsageHook(SendingLimitsTestCase):
         self.assertEqual(self.stored("alice@acme.com", day), 5)
         self.assertEqual(self.stored("bob@acme.com", day), 1)
         self.assertEqual(self.stored("alice@acme.com", day, "send_limit"), 500)
-        self.assertEqual(frappe.db.count("Mail Send Usage", {"account": "alice@acme.com"}), 1)
+        self.assertEqual(frappe.db.count("Mail Usage", {"account": "alice@acme.com"}), 1)
 
     def test_a_message_counts_on_the_day_it_was_queued(self) -> None:
         late = self.now - timedelta(days=1)
@@ -172,14 +202,52 @@ class TestUsageHook(SendingLimitsTestCase):
 
     def test_a_failed_write_is_counted_when_the_batch_comes_again(self) -> None:
         event = queued("alice@acme.com", 3, 1, self.now)
-        with patch.object(send_usage, "add_usage", side_effect=RuntimeError("db down")):
+        with patch.object(usage_events, "add_usage", side_effect=RuntimeError("db down")):
             self.assertRaises(RuntimeError, self.send_usage, event)
         self.send_usage(event)
         self.assertEqual(self.stored("alice@acme.com", self.today), 3)
 
+    def test_received_mail_counts_for_the_mailbox_that_took_it(self) -> None:
+        self.act_as(self.tenant)
+        groups.create_group("team@acme.com")
+        # A real Stalwart names the mailbox whose id is ``d`` by 3 in its events; 32 is the first
+        # number that takes two characters.
+        frappe.db.set_value("Mail Account", "alice@acme.com", "stalwart_id", "d")
+        frappe.db.set_value("Mail Group", "team@acme.com", "stalwart_id", "ba")
+        spam = received(3, 2, self.now, "message-ingest.spam")
+
+        answer = self.send_usage(
+            received(3, 1, self.now),
+            spam,
+            received(32, 2, self.now),  # the same message, stored for the group too
+            spam,  # a batch brings it again
+        )
+
+        self.assertEqual(answer, {"counted": 3})
+        self.assertEqual(
+            self.counts(Mailbox("Mail Account", "alice@acme.com")),
+            {"sent": 0, "failed": 0, "received": 2, "spam": 1},
+        )
+        self.assertEqual(
+            self.counts(Mailbox("Mail Group", "team@acme.com")),
+            {"sent": 0, "failed": 0, "received": 1, "spam": 0},
+        )
+
+    def test_a_recipient_that_failed_counts_for_the_sender_on_the_day_it_failed(self) -> None:
+        yesterday = self.now - timedelta(days=1)
+        self.send_usage(queued("alice@acme.com", 2, 1, yesterday))
+        gone = failed("alice@acme.com", "gone@example.net", 1, self.now)
+
+        answer = self.send_usage(gone, failed("alice@acme.com", "full@example.net", 1, self.now), gone)
+
+        self.assertEqual(answer, {"counted": 2})
+        self.assertEqual(self.stored("alice@acme.com", self.today, "failed"), 2)
+        self.assertEqual(self.stored("alice@acme.com", yesterday.date(), "failed"), 0)
+        self.assertEqual(self.stored("alice@acme.com", yesterday.date()), 2)
+
     def test_other_clusters_unknown_senders_and_other_events_are_skipped(self) -> None:
         other = make_cluster("c2", hostname=f"mail.c2.{ROOT_DOMAIN}")
-        frappe.db.set_value("Mail Account", "bob@acme.com", "cluster", other.name)
+        frappe.db.set_value("Mail Account", "bob@acme.com", {"cluster": other.name, "stalwart_id": "e"})
         bounce = queued("", 1, 4, self.now)
         message_queued = {**queued("carol@acme.com", 1, 5, self.now), "type": "queue.message-queued"}
         answer = self.send_usage(
@@ -187,10 +255,13 @@ class TestUsageHook(SendingLimitsTestCase):
             queued("ghost@acme.com", 1, 2, self.now),
             bounce,
             message_queued,
-            {"type": send_usage.QUEUED_EVENT, "data": {}},
+            {"type": usage_events.QUEUED_EVENT, "data": {}},
+            received(4, 6, self.now),  # a cluster numbers its own mailboxes: this 4 is not bob
+            failed("<>", "carol@acme.com", 7, self.now),  # a bounce that bounced
+            failed("out@example.net", "ghost@acme.com", 8, self.now),  # mail from outside
         )
         self.assertEqual(answer, {"counted": 0})
-        self.assertFalse(frappe.db.exists("Mail Send Usage", {"account": ("like", "%@acme.com")}))
+        self.assertFalse(frappe.db.exists("Mail Usage", {"account": ("like", "%@acme.com")}))
 
     def test_only_a_node_s_own_token_signs_in(self) -> None:
         gateway = frappe.get_doc(
@@ -475,7 +546,15 @@ class TestQuotaPlan(SendingLimitsTestCase):
         self.assertEqual(quota.USAGE_METHOD, USAGE_HOOK)
         self.assertEqual(
             (webhook["events"], webhook["eventsPolicy"]),
-            ({"queue.authenticated-message-queued": True}, "include"),
+            (
+                {
+                    "queue.authenticated-message-queued": True,
+                    "delivery.dsn-perm-fail": True,
+                    "message-ingest.ham": True,
+                    "message-ingest.spam": True,
+                },
+                "include",
+            ),
         )
         self.assertEqual(webhook["httpHeaders"], {"X-Mailroom-Hook": "sending-usage"})
         self.assertEqual(webhook["discardAfter"], 24 * 3_600_000)
@@ -578,8 +657,8 @@ class TestTenantSendLimits(SendingLimitsTestCase):
 
     def test_a_tenant_reads_its_usage_per_month(self) -> None:
         last_month = self.today.replace(day=1) - timedelta(days=1)
-        add_usage({("alice@acme.com", self.today): 3, ("bob@acme.com", self.today): 4})
-        add_usage(
+        add_sent({("alice@acme.com", self.today): 3, ("bob@acme.com", self.today): 4})
+        add_sent(
             {("alice@acme.com", last_month): 10, ("alice@acme.com", last_month - timedelta(days=40)): 99}
         )
         this, previous = f"{self.today:%Y-%m}", f"{last_month:%Y-%m}"
@@ -592,6 +671,31 @@ class TestTenantSendLimits(SendingLimitsTestCase):
         self.act_as(self.other)
         self.assertEqual(tenant_api.get_send_usage(), {"months": []})
 
+    def test_a_tenant_reads_its_activity_per_day(self) -> None:
+        groups.create_group("team@acme.com")
+        alice, team = Mailbox("Mail Account", "alice@acme.com"), Mailbox("Mail Group", "team@acme.com")
+        today, yesterday, before = (self.today - timedelta(days=days) for days in (0, 1, 2))
+        add_usage(
+            {
+                (alice, today): {"sent": 5, "failed": 1, "received": 2, "spam": 1},
+                (team, today): {"received": 3},
+                (alice, yesterday): {"sent": 4},
+                (alice, before): {"sent": 9},
+            }
+        )
+
+        self.assertEqual(
+            tenant_api.get_mail_activity(days=2),
+            {
+                "days": [
+                    {"date": str(today), "sent": 5, "failed": 1, "received": 5, "spam": 1},
+                    {"date": str(yesterday), "sent": 4, "failed": 0, "received": 0, "spam": 0},
+                ]
+            },
+        )
+        self.act_as(self.other)
+        self.assertEqual(tenant_api.get_mail_activity(), {"days": []})
+
     def test_tenants_read_an_account_s_daily_history(self) -> None:
         now = self.now
         # The window's first day is six days back, which some dates put in the previous month.
@@ -601,7 +705,7 @@ class TestTenantSendLimits(SendingLimitsTestCase):
         days = {
             moment.date() for moment in (today, two_days_ago, first_day, long_ago, future, start_of_month)
         }
-        add_usage({("alice@acme.com", day): 9 for day in days})
+        add_sent({("alice@acme.com", day): 9 for day in days})
 
         history = accounts.get_send_usage("alice@acme.com", days=7)
         self.assertEqual(
@@ -625,22 +729,22 @@ class TestUsage(SendingLimitsTestCase):
         today, yesterday = self.today, self.today - timedelta(days=1)
         totals = {("bob@acme.com", today): 1, ("alice@acme.com", today): 1, ("alice@acme.com", yesterday): 1}
         with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
-            add_usage(totals)
-        insert = next(call for call in sql.call_args_list if "Mail Send Usage" in str(call.args[0]))
+            add_sent(totals)
+        insert = next(call for call in sql.call_args_list if "Mail Usage" in str(call.args[0]))
         # Each row's name stands for its account and day, in the order of the statement.
         expected = [
-            usage_name("alice@acme.com", yesterday),
-            usage_name("alice@acme.com", today),
-            usage_name("bob@acme.com", today),
+            usage_name(Mailbox("Mail Account", "alice@acme.com"), yesterday),
+            usage_name(Mailbox("Mail Account", "alice@acme.com"), today),
+            usage_name(Mailbox("Mail Account", "bob@acme.com"), today),
         ]
         names = [value for value in insert.args[1].values() if value in expected]
         self.assertEqual(names, expected)
 
     def test_counts_add_up_and_a_past_day_keeps_its_limit(self) -> None:
         day, yesterday = self.today, self.today - timedelta(days=1)
-        add_usage({("alice@acme.com", day): 5, ("alice@acme.com", yesterday): 90})
+        add_sent({("alice@acme.com", day): 5, ("alice@acme.com", yesterday): 90})
         frappe.db.set_value("Mail Account", "alice@acme.com", "daily_send_limit", 250)
-        add_usage({("alice@acme.com", day): 2, ("alice@acme.com", yesterday): 1})
+        add_sent({("alice@acme.com", day): 2, ("alice@acme.com", yesterday): 1})
         self.assertEqual(
             (self.stored("alice@acme.com", day), self.stored("alice@acme.com", day, "send_limit")), (7, 250)
         )
@@ -654,13 +758,14 @@ class TestUsage(SendingLimitsTestCase):
 
     def test_the_row_name_fits_any_account(self) -> None:
         long_account = f"{'a' * 64}@{'b' * 75}.com"  # 140 characters, the longest name
-        self.assertEqual(len(usage_name(long_account, date(2026, 10, 28))), 40)
+        self.assertEqual(len(usage_name(Mailbox("Mail Account", long_account), date(2026, 10, 28))), 40)
         self.assertNotEqual(
-            usage_name("alice@acme.com", date(2026, 10, 28)), usage_name("alice@acme.com", date(2026, 10, 29))
+            usage_name(Mailbox("Mail Account", "alice@acme.com"), date(2026, 10, 28)),
+            usage_name(Mailbox("Mail Account", "alice@acme.com"), date(2026, 10, 29)),
         )
 
     def test_an_account_deleted_meanwhile_does_not_fail_the_batch(self) -> None:
-        add_usage({("gone@acme.com", self.today): 3, ("alice@acme.com", self.today): 2})
+        add_sent({("gone@acme.com", self.today): 3, ("alice@acme.com", self.today): 2})
         self.assertEqual(self.stored("alice@acme.com", self.today), 2)
         self.assertIsNone(self.stored("gone@acme.com", self.today))
 
@@ -668,8 +773,8 @@ class TestUsage(SendingLimitsTestCase):
         earlier = [self.today - timedelta(days=days) for days in range(1, 4)]
         this_month = [day for day in earlier if day.month == self.today.month]
         last_month = self.today.replace(day=1) - timedelta(days=1)
-        add_usage({("alice@acme.com", self.today): 80, ("alice@acme.com", last_month): 1000})
-        add_usage({("alice@acme.com", day): 100 for day in earlier})
+        add_sent({("alice@acme.com", self.today): 80, ("alice@acme.com", last_month): 1000})
+        add_sent({("alice@acme.com", day): 100 for day in earlier})
         usage = {"day": 80, "month": 80 + 100 * len(this_month)}
         doc = frappe.get_doc("Mail Account", "alice@acme.com")
         doc.run_method("onload")
@@ -686,26 +791,26 @@ class TestUsage(SendingLimitsTestCase):
         accounts.delete_account("alice@acme.com")
         # Billing outlives the account: its rows stay under its tenant, and still add up.
         self.assertTrue(
-            frappe.db.exists("Mail Send Usage", {"account": "alice@acme.com", "tenant": self.tenant.name})
+            frappe.db.exists("Mail Usage", {"account": "alice@acme.com", "tenant": self.tenant.name})
         )
         this_month = tenant_api.get_send_usage(months=1)["months"]
         self.assertEqual(this_month, [{"month": f"{self.today:%Y-%m}", "sent": usage["month"]}])
 
     def test_prune_keeps_the_days_of_the_retention(self) -> None:
         days = [self.today - timedelta(days=days) for days in (0, 29, 30, 31, 70)]
-        add_usage({("alice@acme.com", day): 1 for day in days})
+        add_sent({("alice@acme.com", day): 1 for day in days})
         with (
-            patch(f"{mail_send_usage.__name__}.get_config", return_value=30),
+            patch(f"{mail_usage.__name__}.get_config", return_value=30),
             patch.object(frappe.db, "delete", wraps=frappe.db.delete) as delete,
         ):
             prune_usage_job()
         # One day per statement, so a shortened retention never deletes months of rows at once.
         self.assertEqual(len(delete.call_args_list), 2)
         self.assertTrue(all(set(call.args[1]) == {"date"} for call in delete.call_args_list))
-        kept = set(frappe.get_all("Mail Send Usage", {"account": "alice@acme.com"}, pluck="date"))
+        kept = set(frappe.get_all("Mail Usage", {"account": "alice@acme.com"}, pluck="date"))
         self.assertEqual(kept, set(days[:3]))
 
     def test_a_retention_under_a_day_falls_back_to_the_default(self) -> None:
         for days in (0, -5):
-            with patch(f"{mail_send_usage.__name__}.get_config", return_value=days):
-                self.assertEqual(mail_send_usage.retention_days(), mail_send_usage.DEFAULT_RETENTION_DAYS)
+            with patch(f"{mail_usage.__name__}.get_config", return_value=days):
+                self.assertEqual(mail_usage.retention_days(), mail_usage.DEFAULT_RETENTION_DAYS)
