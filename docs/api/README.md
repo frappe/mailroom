@@ -4,7 +4,7 @@ Mailroom exposes one REST API over Frappe's v2 method endpoint. The **client API
 
 | Page | Covers |
 | --- | --- |
-| [Tenant](tenant.md) | `ping`, `update_tenant_profile`, `get_disk_usage`, `get_send_usage` |
+| [Tenant](tenant.md) | `ping`, `update_tenant_profile`, `get_disk_usage`, `get_send_usage`, `get_mail_activity` |
 | [Domains](domains.md) | Adding a domain, its DNS records and verification |
 | [Accounts](accounts.md) | Mailboxes, passwords, quotas, aliases, group membership, account options |
 | [Groups](groups.md) | Groups, their members and aliases |

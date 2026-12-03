@@ -8,7 +8,8 @@ from frappe.tests import IntegrationTestCase
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
 from mailroom.mail_service.stalwart import forget_sessions
 from mailroom.mail_service.stalwart.credentials import AppPasswordService
-from mailroom.mail_service.stalwart.errors import StalwartRejectedError
+from mailroom.mail_service.stalwart.errors import StalwartRejectedError, StalwartUnavailableError
+from mailroom.mail_service.tenancy import sync
 from mailroom.mail_service.tenancy.addresses import get_tenant_domain
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tests.fake_stalwart import FakeError, FakeStalwart
@@ -558,6 +559,29 @@ class TestMailDomain(TenancyTestCase):
         domain.save()
         self.assertFalse(domain.is_verified)
         self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+
+    def test_a_suspended_tenant_has_its_domains_off_until_it_resumes(self) -> None:
+        domain = self.make_domain()
+        self.make_domain("unproved.com", is_verified=0)
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+
+        self.tenant.set_suspended()
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+
+        # What the domain has proved stays, and a change saved meanwhile does not switch it on.
+        domain.reload()
+        domain.description = "Acme"
+        domain.save()
+        self.assertTrue(domain.is_live())
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+
+        self.tenant.set_active()
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="unproved.com")["isEnabled"])
+
+        # A domain the cluster does not switch fails the suspension where the caller sees it.
+        with patch.object(sync, "push_update", side_effect=StalwartUnavailableError()):
+            self.assertRaises(StalwartUnavailableError, self.tenant.set_suspended)
 
     def test_only_a_live_domain_takes_accounts_groups_and_lists(self) -> None:
         domain = self.make_domain(is_verified=0)

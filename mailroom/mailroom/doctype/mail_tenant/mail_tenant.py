@@ -12,10 +12,11 @@ from frappe.utils import cint, flt, get_first_day, now, now_datetime, today
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_daily_limits, get_default_limit
 from mailroom.mail_service.stalwart import get_client
 from mailroom.mail_service.stalwart.errors import StalwartError
+from mailroom.mail_service.tenancy import sync
 from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, assert_can_own, is_tenant_user
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tenancy.usage import USAGE_PROPERTIES
-from mailroom.utils import get_config, log_exception, utc_iso
+from mailroom.utils import get_config, utc_iso
 
 DIRECTORY_DOCTYPES = ("Mail Account", "Mail Group", "Mailing List", "Mail Domain")
 REPORT_DOCTYPES = ("DMARC Report", "TLS Report")
@@ -175,9 +176,13 @@ class MailTenant(Document):
         self.set_suspended()
 
     def set_suspended(self) -> None:
+        """Stops the tenant API and the tenant's mail: its domains are turned off at the cluster.
+        Nothing is saved when the cluster does not switch a domain, and the call can be repeated."""
+
         if self.status == "Archived":
             frappe.throw(_("An archived tenant cannot be suspended."))
         self.db_set({"status": "Suspended"})
+        self.sync_domains()
 
     @frappe.whitelist()
     def resume(self) -> None:
@@ -188,6 +193,17 @@ class MailTenant(Document):
         if self.status == "Archived":
             frappe.throw(_("An archived tenant cannot be resumed."))
         self.db_set({"enabled": 1, "status": "Active"})
+        self.sync_domains()
+
+    def sync_domains(self) -> None:
+        """Sets every domain of the tenant on the cluster to what the tenant's status makes it now.
+        A domain the cluster does not switch fails the request, so a tenant is never suspended on
+        record while its mail still flows. The domains switched before it stay switched."""
+
+        filters = {"tenant": self.name, "stalwart_id": ["is", "set"]}
+        for name in frappe.get_all("Mail Domain", filters, pluck="name"):
+            domain = frappe.get_doc("Mail Domain", name)
+            sync.push_update(domain, "domains", {"isEnabled": domain.takes_mail()})
 
     @frappe.whitelist()
     def archive(self, delete_data: bool = False) -> None:

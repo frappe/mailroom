@@ -19,7 +19,7 @@ from frappe.utils import cint
 from mailroom.dns.resolver import verify_dns_record
 from mailroom.utils import get_config
 
-VALUE_PREFIX = "frappe-suite-verification="
+VALUE_PREFIX = "frappe-mail-verification="
 
 
 class DomainNotVerifiedError(frappe.ValidationError):

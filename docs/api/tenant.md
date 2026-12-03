@@ -81,6 +81,34 @@ Answers the recipients the tenant's accounts sent per UTC month, newest first. A
 
 A month sums the days Mailroom keeps, so it reaches back only as far as the Sending Usage Retention, 90 days by default; an older month comes back partly or not at all. A deleted account's usage stays in its tenant's months. [`get_send_usage`](accounts.md#get_send_usage) on an account answers its days.
 
+## `get_mail_activity`
+
+`GET tenant.get_mail_activity`
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `days` | integer | `30` | Days to answer, today included, at most 90 |
+
+Answers the messages the tenant's domains sent and received per day, newest first. A day with no mail is left out:
+
+```json
+{
+  "tracked": true,
+  "days": [
+    {"date": "2026-12-03", "sent": 412, "failed": 3, "received": 958, "spam": 41}
+  ]
+}
+```
+
+| Field | Counts |
+| --- | --- |
+| `sent` | Deliveries a remote server accepted, one for each recipient |
+| `failed` | Deliveries that failed for good |
+| `received` | Messages stored in a mailbox of the tenant, spam included |
+| `spam` | The received messages the spam filter marked |
+
+The counts come from the events the mail servers report, and are the ones the Tenants dashboard shows. A day is a day of Mailroom's own timezone. The days reach back only as far as the Telemetry Retention. `tracked` is `false`, with no days, while telemetry is off, since nothing counts the mail then. Mailroom keeps an answer for 5 minutes.
+
 ## `update_tenant_profile`
 
 `PATCH tenant.update_tenant_profile`

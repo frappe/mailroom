@@ -23,6 +23,7 @@ from mailroom.mail_telemetry import (
     OUTBOUND_SCANS,
     TelemetryTable,
 )
+from mailroom.mail_telemetry.activity import get_tenant_activity
 from mailroom.mail_telemetry.outbound_scans import get_scan_rows
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.mail_telemetry.tests.test_workbooks import shipped_workbook
@@ -93,6 +94,11 @@ def event(**fields) -> dict:
         "data": None,
         **fields,
     }
+
+
+def mail(name: str, sender: str, recipient: str, days_ago: int = 0) -> dict:
+    data = json.dumps({"from": sender, "to": recipient})
+    return event(event=name, timestamp=NOW - timedelta(days=days_ago), data=data)
 
 
 def minutes(count: int) -> datetime:
@@ -584,6 +590,59 @@ class TestWarehouse(IntegrationTestCase):
         )
         self.assertEqual(domains, [("acme.frappe.test", tenant.name, "Acme")])
         self.assertEqual(self.registered(), TABLE_NAMES)
+
+    def test_a_tenants_mail_is_counted_per_day_by_its_own_domains(self) -> None:
+        cluster = make_cluster()
+        tenant = frappe.get_doc(
+            {"doctype": "Mail Tenant", "name": str(uuid7()), "title": "Busy", "user": "Administrator"}
+        )
+        tenant.db_insert()
+        frappe.get_doc(
+            {
+                "doctype": "Mail Domain",
+                "domain_name": "busy.frappe.test",
+                "tenant": tenant.name,
+                "cluster": cluster.name,
+            }
+        ).db_insert()
+        ours, theirs = "ana@busy.frappe.test", "bo@example.com"
+        self.stage(
+            EVENTS,
+            [
+                mail("delivery.delivered", ours, theirs),
+                mail("delivery.delivered", "Ana@BUSY.frappe.test", theirs),
+                mail("delivery.failed", ours, theirs),
+                mail("delivery.dsn-perm-fail", ours, theirs, days_ago=1),
+                mail("message-ingest.ham", theirs, ours),
+                mail("message-ingest.spam", theirs, ours),
+                # Not this tenant's: another sender's delivery, and its own message once it is
+                # another domain's to receive. Not counted: a retry, and a day before the window.
+                mail("delivery.delivered", theirs, ours),
+                mail("message-ingest.ham", ours, theirs),
+                mail("queue.rescheduled", ours, theirs),
+                mail("delivery.delivered", ours, theirs, days_ago=2),
+            ],
+        )
+        self.warehouse.load_pending()
+        enabled = "mailroom.mail_telemetry.activity.is_telemetry_enabled"
+
+        with patch(enabled, return_value=True):
+            activity = get_tenant_activity(tenant.name, 2, self.warehouse)
+        with patch(enabled, return_value=False):
+            untracked = get_tenant_activity(tenant.name, 2, self.warehouse)
+
+        today, yesterday = (str((NOW - timedelta(days=days)).date()) for days in (0, 1))
+        self.assertEqual(
+            activity,
+            {
+                "tracked": True,
+                "days": [
+                    {"date": today, "sent": 2, "failed": 1, "received": 2, "spam": 1},
+                    {"date": yesterday, "sent": 0, "failed": 1, "received": 0, "spam": 0},
+                ],
+            },
+        )
+        self.assertEqual(untracked, {"tracked": False, "days": []})
 
     def test_a_retention_under_a_day_falls_back_to_the_default(self) -> None:
         with patch("mailroom.mail_telemetry.warehouse.get_config", return_value=-5):

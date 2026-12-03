@@ -120,8 +120,13 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         self.assertEqual(get_decrypted_password("Mail Tenant", first["tenant"], "secret"), second["secret"])
         self.assertEqual(frappe.db.count("Mail Tenant", {"client": self.client}), 1)
 
+        # A client that lost the answer finds the tenant by the reference it sent.
+        self.assertEqual(tenants.get_tenant(reference="suite-1")["tenant"], first["tenant"])
+        self.assertRaises(frappe.DoesNotExistError, tenants.get_tenant, reference="suite-2")
+
         # A reference belongs to its client: another client's is another tenant.
         self.act_as_client(self.rival)
+        self.assertRaises(frappe.DoesNotExistError, tenants.get_tenant, reference="suite-1")
         self.assertNotEqual(self.create()["tenant"], first["tenant"])
 
     def test_the_index_stops_a_create_that_missed_the_first(self) -> None:
