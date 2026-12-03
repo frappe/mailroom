@@ -70,7 +70,7 @@ Mailroom asks the mail server for every account and group of the tenant in as fe
 | --- | --- | --- | --- |
 | `months` | integer | `12` | UTC months to answer, this one included, at most 24 |
 
-Answers the recipients the tenant's accounts sent per UTC month, newest first. A month with nothing sent is left out:
+Answers the recipients the tenant's accounts and groups sent per UTC month, newest first. A month with nothing sent is left out:
 
 ```json
 {
@@ -81,7 +81,7 @@ Answers the recipients the tenant's accounts sent per UTC month, newest first. A
 }
 ```
 
-A month sums the days Mailroom keeps, so it reaches back only as far as the Sending Usage Retention, 90 days by default; an older month comes back partly or not at all. A deleted account's usage stays in its tenant's months. [`get_send_usage`](accounts.md#get_send_usage) on an account answers its days.
+A month sums the days Mailroom keeps, so it reaches back only as far as the Mail Usage Retention, 90 days by default; an older month comes back partly or not at all. A deleted account's usage stays in its tenant's months. [`get_send_usage`](accounts.md#get_send_usage) on an account answers its days.
 
 ## `get_mail_activity`
 
@@ -91,11 +91,10 @@ A month sums the days Mailroom keeps, so it reaches back only as far as the Send
 | --- | --- | --- | --- |
 | `days` | integer | `30` | Days to answer, today included, at most 90 |
 
-Answers the messages the tenant's domains sent and received per day, newest first. A day with no mail is left out:
+Answers what the tenant's accounts and groups sent and received per day, newest first. A day with no mail is left out:
 
 ```json
 {
-  "tracked": true,
   "days": [
     {"date": "2026-12-03", "sent": 412, "failed": 3, "received": 958, "spam": 41}
   ]
@@ -104,12 +103,12 @@ Answers the messages the tenant's domains sent and received per day, newest firs
 
 | Field | Counts |
 | --- | --- |
-| `sent` | Deliveries a remote server accepted, one for each recipient |
-| `failed` | Deliveries that failed for good |
-| `received` | Messages stored in a mailbox of the tenant, spam included |
+| `sent` | Recipients of the messages the mail servers accepted from the addresses of the tenant's accounts and groups, the count the bill uses |
+| `failed` | Recipients a message did not reach, on the day the delivery failed for good |
+| `received` | Messages stored in a mailbox of an account or group, spam included |
 | `spam` | The received messages the spam filter marked |
 
-The counts come from the events the mail servers report, and are the ones the Tenants dashboard shows. A day is a UTC day. The days reach back only as far as the Telemetry Retention. `tracked` is `false`, with no days, while telemetry is off, since nothing counts the mail then. Mailroom keeps an answer for 5 minutes.
+The counts are the sums of the tenant's [Mail Usage](../sending-limits.md#mail-usage) rows, deleted accounts and groups included. A day is a UTC day. The days reach back only as far as the Mail Usage Retention. The counts do not need telemetry.
 
 ## `update_tenant_profile`
 

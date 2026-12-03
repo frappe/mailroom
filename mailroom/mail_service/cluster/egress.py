@@ -402,6 +402,7 @@ def gateway_plan(gateway: Document) -> list[dict]:
     operations.append(gateway_throttle_operation())
     operations.append(plan.tracer_operation())
     operations.extend(plan.telemetry_operations(gateway))
+    operations.append(quota.usage_webhook_operation(gateway, gateway.doctype))
     operations.append(
         {
             "@type": "update",

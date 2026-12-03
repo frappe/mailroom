@@ -41,7 +41,7 @@ class TestMailroomSettings(IntegrationTestCase):
         self.assertRaises(frappe.ValidationError, get_config, "root_domain_name")
 
     def test_a_retention_under_a_day_is_refused(self) -> None:
-        for field in ("telemetry_retention_days", "send_usage_retention_days"):
+        for field in ("telemetry_retention_days", "mail_usage_retention_days"):
             with self.subTest(field=field):
                 settings = frappe.get_doc("Mailroom Settings")
                 settings.set(field, 0)

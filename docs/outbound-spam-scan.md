@@ -212,7 +212,7 @@ The filters are Date Range (the last 7 days by default), Host, Account and Messa
 | An Egress Gateway | It does not scan. The node scanned the message before it relayed it |
 | A sender who sends test messages | Can learn what the scanner refuses. The refusal names the top rules, so this takes fewer tries |
 | No Bayes, neural or reply learning | Scores come from rules, blocklists and, with an Outbound Scan Store, the learned fuzzy hashes |
-| A refused message | The sending-limit throttles counted its recipients at RCPT, so they count against the daily limit. Mail Send Usage does not count them: the message was never queued |
+| A refused message | The sending-limit throttles counted its recipients at RCPT, so they count against the daily limit. Mail Usage does not count them: the message was never queued |
 | Records while telemetry is off, or Mailroom is down for a long time | The node keeps 100 MB of them, then deletes the oldest |
 
 ## Roll-out

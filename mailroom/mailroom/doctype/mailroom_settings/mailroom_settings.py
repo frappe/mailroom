@@ -38,11 +38,11 @@ class MailroomSettings(Document):
         dmarc_report_retention_days: DF.Int
         enable_telemetry: DF.Check
         mail_service_tenant: DF.Link | None
+        mail_usage_retention_days: DF.Int
         outbound_scan_mode: DF.Literal["Off", "Observe", "Enforce"]
         outbound_scan_reject_score: DF.Float
         public_url: DF.Data | None
         rspamd_version: DF.Data | None
-        send_usage_retention_days: DF.Int
         server_job_timeout: DF.Int
         sign_with_ed25519: DF.Check
         skip_domain_verification: DF.Check
@@ -117,7 +117,7 @@ class MailroomSettings(Document):
         for field in (
             "dmarc_report_retention_days",
             "tls_report_retention_days",
-            "send_usage_retention_days",
+            "mail_usage_retention_days",
             "telemetry_retention_days",
         ):
             if cint(self.get(field)) < 1:

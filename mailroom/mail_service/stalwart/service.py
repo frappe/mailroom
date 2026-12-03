@@ -6,6 +6,7 @@ from mailroom.mail_service.stalwart.errors import StalwartRejectedError, Stalwar
 
 CORE_CAPABILITY = "urn:ietf:params:jmap:core"
 MANAGEMENT_CAPABILITY = "urn:stalwart:jmap"
+ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz792013"
 
 
 class ManagementService:
@@ -211,6 +212,17 @@ class SingletonService(ManagementService):
 
 def as_payload(payload: Any) -> dict:
     return payload.to_dict() if hasattr(payload, "to_dict") else dict(payload)
+
+
+def id_text(number: int) -> str:
+    """The id the API gives an object, from the number an event names it by: base 32 in Stalwart's
+    alphabet, without leading zeros."""
+
+    digits = ""
+    while number:
+        number, digit = divmod(number, len(ID_ALPHABET))
+        digits = ID_ALPHABET[digit] + digits
+    return digits or ID_ALPHABET[0]
 
 
 def id_set(ids: Any) -> dict[str, bool]:

@@ -1,8 +1,8 @@
 # Sending limits
 
-A Mail Account's **Send Limit** counts recipients per UTC day. A message to 50 recipients counts as 50. Stalwart enforces it. Mailroom only counts what Stalwart accepted, in Mail Send Usage, for billing. A failure or outage of Mailroom does not change what an account may send.
+A Mail Account's **Send Limit** counts recipients per UTC day. A message to 50 recipients counts as 50. Stalwart enforces it. Mailroom only counts what Stalwart accepted, in Mail Usage, for billing. Mail Usage also counts the recipients a message did not reach and the mail each account and group received. A failure or outage of Mailroom does not change what an account may send.
 
-The code is in `mailroom/mail_service/doctype/mail_send_limit/` (the limits), `mailroom/mail_service/cluster/quota.py` (the Stalwart config and the lookup keys), `mailroom/mail_service/send_usage.py` (the counting), `mailroom/api/send_usage.py` (the WebHook endpoint) and `mailroom/mail_service/doctype/mail_send_usage/mail_send_usage.py` (the stored totals).
+The code is in `mailroom/mail_service/doctype/mail_send_limit/` (the limits), `mailroom/mail_service/cluster/quota.py` (the Stalwart config and the lookup keys), `mailroom/mail_service/mail_usage.py` (the counting), `mailroom/api/send_usage.py` (the WebHook endpoint) and `mailroom/mail_service/doctype/mail_usage/mail_usage.py` (the stored totals).
 
 ## Mail Send Limit
 
@@ -16,7 +16,7 @@ A **Mail Send Limit** is one daily limit the accounts of one cluster may have, s
 | Mail Tenant **Default Send Limit** | Required once the tenant has a cluster: one of the cluster's limits, which an admin may change. Left blank, it takes the cluster's default; changing the cluster clears it. It is only the default for new accounts. The tenant object answers its value as `default_daily_send_limit` and lists the cluster's limits as `send_limits` |
 | Stalwart Cluster **Submission Rate (Messages per Minute)** | At least 1, 90 by default. The messages each signed-in sender may submit per minute, whatever its limit. A saved change pushes the cluster |
 
-A new cluster starts with 50 (the default), 250, 500, 1,000, 2,500, 5,000, 10,000, 25,000, 50,000 and 1,00,000. An admin adds a limit for anything else. The cluster form lists its limits, accounts, groups and lists under Connections. An admin sets an account's limit on its form; a tenant sets it through the API only while **Tenant May Set Send Limits** is on, by its value, which must be one of `send_limits`. There is no monthly limit. Mail Send Usage still keeps monthly totals.
+A new cluster starts with 50 (the default), 250, 500, 1,000, 2,500, 5,000, 10,000, 25,000, 50,000 and 1,00,000. An admin adds a limit for anything else. The cluster form lists its limits, accounts, groups and lists under Connections. An admin sets an account's limit on its form; a tenant sets it through the API only while **Tenant May Set Send Limits** is on, by its value, which must be one of `send_limits`. There is no monthly limit. Mail Usage still keeps monthly totals.
 
 ## Stalwart config
 
@@ -25,7 +25,7 @@ The cluster plan holds two operations, from `quota.cluster_operations()`:
 | Operation | Purpose |
 | --- | --- |
 | `upsert` MtaInboundThrottle, matched on `description` | `mailroom-send-limit-<daily limit>` for each Mail Send Limit: key `authenticatedAs`, `rate` the limit per day. The default takes every signed-in account without a key: `!key_exists('mailroom-send-limit', authenticated_as)`. Each other limit takes the accounts whose key holds it: `key_get('mailroom-send-limit', authenticated_as) == '<daily limit>'`. Each `match` also reads `rcpt`, so Stalwart checks it once per recipient at RCPT. `mailroom-submission-rate` caps each signed-in sender at the cluster's **Submission Rate (Messages per Minute)**, 90 by default, checked at MAIL FROM, whatever its limit |
-| `upsert` WebHook `sending-usage`, matched on the header `X-Mailroom-Hook: sending-usage` | Sends `queue.authenticated-message-queued` to `mailroom.api.send_usage.record` with the calling node's `MAILROOM_TOKEN`. It stays switched off until every Provisioned, Active and Draining node of the cluster has **Mailroom Token Installed**. **Enable Telemetry** does not matter. `discardAfter` is 24 hours |
+| `upsert` WebHook `sending-usage`, matched on the header `X-Mailroom-Hook: sending-usage` | Sends `queue.authenticated-message-queued`, `delivery.dsn-perm-fail`, `message-ingest.ham` and `message-ingest.spam` to `mailroom.api.send_usage.record` with the calling node's `MAILROOM_TOKEN`. It stays switched off until every Provisioned, Active and Draining node of the cluster has **Mailroom Token Installed**. **Enable Telemetry** does not matter. `discardAfter` is 24 hours |
 
 Each account not on its cluster's default has a `MemoryLookupKeyValue` in the namespace `mailroom-send-limit`: the key is its address, the value its daily limit. Mail Account owns the limit and the key is a copy. A save that changes the limit, an insert and a delete write the key at once and run `ReloadLookupStores`. Stalwart cannot find a key by its name, so Mail Account keeps the key's id in **Send Limit Key** and writes by it. A key gone from Stalwart is created again; a key that holds the address while the account lost its id is found from Stalwart's `primaryKeyViolation`, which names it. Only Sync Config reads the whole namespace, and records each account's id. An account on the cluster's default has no key, so creating or deleting one makes no call. Stalwart reads keys only after that action; `ReloadSettings` does not reload them. A refused write fails the save.
 
@@ -37,6 +37,8 @@ Recovery mode leaves the throttles out: Stalwart adds its default throttles only
 
 An Egress Gateway throttles nothing: it takes mail only from the cluster's nodes, which have applied the accounts' limits already. Stalwart's defaults would cap each node at 5 messages a second (**Sender IP throttle**) and each sender domain at 25 messages an hour to one recipient. So the gateway plan keeps one disabled throttle, `mailroom-gateway-no-throttle`, and its Sync Config deletes every other. Stalwart adds its defaults again on any start that finds no throttle, disabled ones counted, so the placeholder keeps them out.
 
+The gateway plan holds the `sending-usage` WebHook too, with one event: `delivery.dsn-perm-fail`. A gateway makes the deliveries of the mail that the nodes relay to it, so only the gateway sees a remote server refuse a recipient. The WebHook stays switched off until a Provisioned, Active or Draining gateway has **Mailroom Token Installed**.
+
 ## Over a limit
 
 A recipient over the account's limit, or a message over the submission rate, gets `452 4.4.5 Rate limit exceeded, try again later.` The text is fixed in Stalwart. 452 is temporary, so an SMTP client keeps the message and tries again later. The other recipients of the same message that fit are accepted. A JMAP `EmailSubmission/set` succeeds even when every recipient is refused: Stalwart writes the refusal only to `EmailSubmission.deliveryStatus.<address>`.
@@ -45,7 +47,7 @@ A throttle window is fixed: it starts at the UTC day, since Stalwart divides the
 
 ## Counting
 
-1. Stalwart queues a message from a signed-in sender and logs `queue.authenticated-message-queued` with `queueId`, `from` and the `to` list. Only recipients the throttles accepted are in it.
+1. Stalwart queues a message from a signed-in sender and logs `queue.authenticated-message-queued` with `queueId`, `from` and the `to` list. Only recipients the throttles accepted are in it. Later it logs `delivery.dsn-perm-fail` for each recipient the message will not reach. On a cluster that sends through an Egress Gateway, the gateway logs that event for the mail it took from a node. For each message it stores in a mailbox it logs `message-ingest.ham`, or `message-ingest.spam`.
 2. The WebHook sends the waiting events at most every 30 seconds:
 
    ```http
@@ -56,18 +58,36 @@ A throttle window is fixed: it starts at the UTC day, since Stalwart divides the
    {"events": [{"id": "...", "createdAt": "2026-11-20T09:59:00Z", "type": "queue.authenticated-message-queued", "data": {"queueId": 1234, "from": "jane@acme.example", "to": ["a@example.com", "b@example.com"]}}]}
    ```
 
-3. The `authenticate` auth hook takes the bearer as the calling node's Mailroom token (`mailroom/mail_service/cluster/server_token.py`). A gateway's token, an unknown key or a wrong secret is a 401.
-4. The sender is lowercased and mapped to a Mail Account of the caller's cluster, directly or through an alias. Nodes make a signed-in sender use one of its own addresses. Another sender, a bounce and every other event type are skipped.
-5. `SET NX` on `send_usage:queued:<node>:<queueId>` in the Redis cache, for 3 days, marks each message counted. A batch Stalwart sends again counts only its new messages.
-6. The recipients are added to the account's row for the UTC day the event was created, in one statement. If the write fails, the marks are deleted and the request fails, so the retried batch counts them.
+3. The `authenticate` auth hook takes the bearer as the Mailroom token of the calling node or gateway (`mailroom/mail_service/cluster/server_token.py`). An unknown key or a wrong secret is a 401.
+4. Each event adds to one counter of one mailbox. The table below names them. An event of another type, and one whose sender or mailbox is not of the caller's cluster, is skipped. From a gateway, only `delivery.dsn-perm-fail` counts: a gateway also queues each relayed message for a signed-in sender, the node, which has counted it.
+5. `SET NX` on `mail_usage:<server>:<key>` in the Redis cache, for 3 days, marks each event counted. A batch Stalwart sends again counts only its new events. Stalwart gives an event a new `id` each time it sends it, so the key comes from the event's data.
+6. The counts are added to the mailbox's row for the UTC day the event was created, in one statement. If the write fails, the marks are deleted and the request fails, so the retried batch counts them.
 
-The answer is `{"data": {"counted": 2}}`.
+| Event | Counter | Mailbox | Key |
+| --- | --- | --- | --- |
+| `queue.authenticated-message-queued` | `sent`, by the length of `to` | The Mail Account or Mail Group that `from` is the address or an alias of | `queued:<queueId>` |
+| `delivery.dsn-perm-fail` | `failed`, by 1 | The Mail Account or Mail Group that `from` is the address or an alias of | `failed:<queueId>:<to>` |
+| `message-ingest.ham` | `received`, by 1 | The Mail Account or Mail Group that `accountId` names | `received:<queueId>:<accountId>` |
+| `message-ingest.spam` | `received` and `spam`, by 1 | The Mail Account or Mail Group that `accountId` names | `received:<queueId>:<accountId>` |
 
-## Mail Send Usage
+Stalwart adds the keys of a delivery (`queueId`, `from` and the `to` list) to each event of that delivery, so a failed recipient names its sender. It logs `delivery.dsn-perm-fail` once for each recipient it gives up on, whether a server refused the recipient or the message expired in the queue. `accountId` is the number of the mailbox that stored the message. The **Stalwart ID** of a Mail Account or Mail Group is the same number in base 32 with Stalwart's alphabet, and a cluster numbers its accounts and groups together. Mail to a group is stored once, in the group's own mailbox, so it counts for the group and not for its members. A sent message names only the address it was sent from, not the account that signed in. So a message that a member sends from a group's address counts for the group.
 
-One row per account and UTC day, unique on `account` and `date`. A row keeps the account's `tenant` and `cluster`, and stays when the account is deleted: `ignore_links_on_delete` in `hooks.py` lets the delete go through. So a tenant's totals, and the dashboard, keep its deleted accounts. `sent` only grows. `send_limit` is the account's daily limit while the day was current. A month's usage, for an account or a tenant, is the sum of its days: Mailroom stores no month rows. Mail Send Usage does not count refused recipients; the dashboard shows them from Stalwart's events (below).
+The answer is `{"data": {"counted": 2}}`, the number of events counted.
 
-The Mail Account form shows today's and this month's totals: orange from 80% of the daily limit, red at 100%. Mailroom keeps each account's days for **Sending Usage Retention (Days)** in Mailroom Settings (90 by default) and deletes older days daily, one day per transaction. A month the retention has partly passed sums only the days kept. In Insights, the **Sending Usage** dashboard of the Stalwart Mail workbook shows the totals. Its readings and limit tables show today, the UTC day; its **Date Range** filter, the last 7 days by default, picks the days of the Sending by Day, Account Sending History and **Refused Over a Limit** charts.
+## Mail Usage
+
+One row per mailbox and UTC day, unique on `account`, `date` and `account_type`. **Account Type** is Mail Account or Mail Group, and **Account** links to it. A row keeps the mailbox's `tenant` and `cluster`, and stays when the mailbox is deleted: `ignore_links_on_delete` in `hooks.py` lets the delete go through. So a tenant's totals, and the dashboard, keep its deleted accounts.
+
+| Field | Counts | Mail Account | Mail Group |
+| --- | --- | --- | --- |
+| `sent` | Recipients of the messages Stalwart queued from the mailbox's address or alias for a signed-in sender | Yes | Yes |
+| `failed` | Recipients a message did not reach, on the day the delivery failed for good | Yes | Yes |
+| `received` | Messages stored in the mailbox, spam included | Yes | Yes |
+| `spam` | The received messages the spam filter marked | Yes | Yes |
+
+A group has no limit of its own: Stalwart counts what a member sends from the group's address against the member's limit, while Mail Usage counts it for the group. So the `sent` of a member's row can be less than what Stalwart counted against the member's limit. The counters only grow. `send_limit` is the account's daily limit while the day was current, and 0 for a group. A month's usage, for an account or a tenant, is the sum of its days: Mailroom stores no month rows. Mail Usage does not count refused recipients; the dashboard shows them from Stalwart's events (below). [`get_mail_activity`](api/tenant.md#get_mail_activity) answers a tenant's days.
+
+The Mail Account form shows today's and this month's totals: orange from 80% of the daily limit, red at 100%. Mailroom keeps each mailbox's days for **Mail Usage Retention (Days)** in Mailroom Settings (90 by default) and deletes older days daily, one day per transaction. A month the retention has partly passed sums only the days kept. In Insights, the **Sending Usage** dashboard of the Stalwart Mail workbook shows the rows that sent mail, of accounts and of groups. A group has no limit, so its row shows a limit of 0 and is not in the limit readings or the **Accounts Nearest Their Limits** table. Its readings and limit tables show today, the UTC day; its **Date Range** filter, the last 7 days by default, picks the days of the Sending by Day, Account Sending History and **Refused Over a Limit** charts.
 
 **Refused Over a Limit** counts, per account, the recipients Stalwart refused over its daily limit and the messages refused over the submission rate. It reads `smtp.rate-limit-exceeded` from the telemetry warehouse. Stalwart names only the throttle's rate in that event (`limit_count` and `limit_period` in the events table), so after each load the warehouse fills the refusal's `account` from its session: the `auth.success` login, else the `smtp.mail-from` sender of a JMAP submission. A refusal whose session is not loaded yet is named on a later load. It needs **Enable Telemetry**.
 
@@ -80,6 +100,13 @@ The Mail Account form shows today's and this month's totals: orange from 80% of 
 | A message refused at DATA, such as by the outbound spam scan | Not queued, so not counted |
 | A message queued and then bounced | Counted |
 | The same address twice in one message | Counted once: Stalwart keeps one recipient |
+| A message appended over IMAP or JMAP | Not received mail, so not counted |
+| A cluster whose config is older than Mail Usage | Its hook sends only queued messages, so `failed`, `received` and `spam` stay 0 until its next Sync Config |
+| A gateway whose config is older than Mail Usage | It has no hook, so the recipients a remote server refused are not in `failed` until its next Sync Config |
+
+## Moving from Mail Send Usage
+
+The patch `rename_mail_send_usage_to_mail_usage` renames the DocType with its rows, which all become rows of a Mail Account, replaces the unique key and moves the retention setting to **Mail Usage Retention (Days)** with its value. The patch `fill_mail_usage_from_telemetry` then adds the failed and the received mail of the days in the retention from the telemetry events that Mailroom still has. It counts `delivery.dsn-perm-fail` by the sender and the `message-ingest` events by `accountId`, each one time, for the accounts and groups that exist. It leaves `sent` as it is, so the mail sent from a group's address before the deploy stays uncounted. A day that gets its first row from the patch takes the daily limit that the account has now. A site without the telemetry store keeps the new counters at 0. After the deploy, run **Sync Config** on each cluster, which adds the three new events to its hook, and on each gateway, which adds its hook. Mail that arrives between the migrate and the Sync Config of a cluster is not counted. The same applies to a recipient that fails on a gateway before its Sync Config.
 
 ## Moving from the RCPT hook
 

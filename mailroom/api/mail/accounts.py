@@ -21,7 +21,7 @@ from mailroom.mail_service.doctype.mail_account.mail_account import (
     account_payloads,
     validate_password,
 )
-from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import usage_history
+from mailroom.mail_service.doctype.mail_usage.mail_usage import usage_history
 from mailroom.mail_service.tenancy import account_credentials, sync
 from mailroom.mail_service.tenancy import quotas as quota_rows
 from mailroom.mail_service.tenancy.account_credentials import API_KEYS, APP_PASSWORDS, Kind

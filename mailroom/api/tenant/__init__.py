@@ -22,7 +22,7 @@ from frappe.utils import cint, get_datetime, sbool
 from frappe.utils.password import get_decrypted_password
 
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import find_send_limit
-from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import tenant_usage_by_month
+from mailroom.mail_service.doctype.mail_usage.mail_usage import tenant_usage_by_day, tenant_usage_by_month
 from mailroom.mail_service.stalwart.errors import (
     StalwartError,
     StalwartRejectedError,
@@ -30,7 +30,6 @@ from mailroom.mail_service.stalwart.errors import (
     StalwartUnavailableError,
 )
 from mailroom.mail_service.tenancy.addresses import NOUNS
-from mailroom.mail_telemetry.activity import get_tenant_activity
 
 API_PATHS = ("/api/v2/method/mailroom.api.", "/api/method/mailroom.api.")
 ERROR_KEYS = ("type", "message", "exception")
@@ -481,7 +480,7 @@ def get_disk_usage(fresh: bool = False) -> dict:
 @mail_api
 def get_send_usage(months: int = 12) -> dict:
     """The recipients the tenant's accounts sent per UTC month, newest first, for the last
-    ``months`` (at most 24), this month included; only as far back as the Sending Usage Retention
+    ``months`` (at most 24), this month included; only as far back as the Mail Usage Retention
     keeps."""
 
     return {"months": tenant_usage_by_month(current_tenant().name, page_size(months, SEND_USAGE_MONTHS_CAP))}
@@ -490,11 +489,11 @@ def get_send_usage(months: int = 12) -> dict:
 @frappe.whitelist(methods=["GET"])
 @tenant_api
 def get_mail_activity(days: int = 30) -> dict:
-    """The messages the tenant's domains sent, failed to send and received per day, newest first,
-    for the last ``days`` (at most 90), today included; only as far back as the telemetry
-    retention keeps."""
+    """What the tenant's accounts and groups sent, failed to send and received per UTC day, newest
+    first, for the last ``days`` (at most 90), today included; only as far back as the Mail Usage
+    Retention keeps."""
 
-    return get_tenant_activity(current_tenant().name, page_size(days, MAIL_ACTIVITY_DAYS_CAP))
+    return {"days": tenant_usage_by_day(current_tenant().name, page_size(days, MAIL_ACTIVITY_DAYS_CAP))}
 
 
 @frappe.whitelist(methods=["PATCH"])
