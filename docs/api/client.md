@@ -51,6 +51,7 @@ Returns the regions that have an active cluster, as `[{"code": "bom", "title": "
 | `mail_region` | string | A code from `list_mail_regions`. Without one, or when the region has no active cluster, the tenant goes to the default cluster. |
 | `limits` | object | See [limits](#limits) |
 | `allowed_ips` | array | The only addresses or CIDR ranges that can use the tenant's secret, at most 100. Without them, any address can. |
+| `custom_send_limits` | boolean | Lets the tenant set the [send limit](accounts.md#send-limits) of its accounts and its own default. Without it, only an operator can. |
 
 Answers 201 with the [tenant profile](tenant.md#ping), the `reference` and the `secret`. The app stores the `tenant` and the `secret`.
 
@@ -75,7 +76,7 @@ Takes `tenant`, or the `reference` that you gave to `create_tenant`. Returns the
 
 `PATCH client.tenants.update_tenant`
 
-Takes `tenant`, and any of `title`, `contact_email`, `limits` and `allowed_ips`. It changes only what you pass. An empty `allowed_ips` array allows any address. The title and the contact email cannot be empty. Returns the profile as `get_tenant` does.
+Takes `tenant`, and any of `title`, `contact_email`, `limits`, `allowed_ips` and `custom_send_limits`. It changes only what you pass. An empty `allowed_ips` array allows any address. The title and the contact email cannot be empty. Returns the profile as `get_tenant` does.
 
 ### Limits
 

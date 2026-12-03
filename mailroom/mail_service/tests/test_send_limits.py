@@ -531,6 +531,7 @@ class TestTenantSendLimits(SendingLimitsTestCase):
         for call in (
             lambda: accounts.create_account("dave@acme.com", "secret-pw", daily_send_limit=250),
             lambda: accounts.update_account("bob@acme.com", daily_send_limit=250),
+            lambda: tenant_api.update_tenant_profile(default_daily_send_limit=250),
         ):
             self.assertRaisesRegex(SendLimitsNotAllowedError, "may not set send limits", call)
         self.assertFalse(frappe.db.exists("Mail Account", "dave@acme.com"))
@@ -541,6 +542,22 @@ class TestTenantSendLimits(SendingLimitsTestCase):
             accounts.update_account("bob@acme.com", daily_send_limit=1000)["daily_send_limit"], 1000
         )
         self.assertEqual(self.limit_keys()["bob@acme.com"], "1000")
+
+    def test_a_tenant_sets_the_limit_its_new_accounts_start_at(self) -> None:
+        profile = tenant_api.update_tenant_profile(default_daily_send_limit=1000)
+        self.assertEqual(profile["limits"]["default_daily_send_limit"], 1000)
+        self.assertEqual(accounts.create_account("dave@acme.com", "secret-pw")["daily_send_limit"], 1000)
+        self.assertEqual(accounts.get_account("bob@acme.com")["daily_send_limit"], 500)  # kept
+        self.assertRaisesRegex(
+            frappe.ValidationError,
+            "must be one of",
+            tenant_api.update_tenant_profile,
+            default_daily_send_limit=260,
+        )
+        self.assertEqual(
+            tenant_api.update_tenant_profile(title="next.frappe.test")["limits"]["default_daily_send_limit"],
+            1000,
+        )
 
     def test_a_tenant_s_default_is_a_limit_of_its_cluster_and_its_limits_list_them(self) -> None:
         frappe.set_user("Administrator")

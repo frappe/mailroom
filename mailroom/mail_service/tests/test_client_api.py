@@ -201,6 +201,15 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
             self.assertRaises(InvalidInputError, tenants.update_tenant, tenant, **{field: " "})
         self.assertRaises(frappe.ValidationError, tenants.update_tenant, tenant, allowed_ips=["nonsense"])
 
+    def test_a_client_lets_a_tenant_set_its_send_limits(self) -> None:
+        self.assertFalse(self.create()["limits"]["custom_send_limits"])
+        allowed = self.create("suite-2", custom_send_limits=True)
+        self.assertTrue(allowed["limits"]["custom_send_limits"])
+        kept = tenants.update_tenant(allowed["tenant"], title="next.frappe.test")
+        self.assertTrue(kept["limits"]["custom_send_limits"])
+        withdrawn = tenants.update_tenant(allowed["tenant"], custom_send_limits=False)
+        self.assertFalse(withdrawn["limits"]["custom_send_limits"])
+
     def test_a_tenant_is_suspended_resumed_and_archived_for_good(self) -> None:
         tenant = self.create()["tenant"]
         self.assertEqual(tenants.suspend_tenant(tenant), {"tenant": tenant, "status": "Suspended"})
