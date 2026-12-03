@@ -447,8 +447,6 @@ class TestDirectoryApi(TenantApiTestCase):
         )
         self.assertEqual(account["groups"], ["sales@acme.com"])
         self.assertEqual(account["aliases"][0]["email"], "ally@acme.com")
-        self.assertTrue(account["app_password"].startswith("apppassword-"))
-        self.assertNotIn("app_password", accounts.get_account("alice@acme.com"))
         # Usage is read from the cluster for a single account only; a list would cost one call each.
         self.fake.find("Account", name="alice")["usedDiskQuota"] = 4096
         self.assertEqual(accounts.get_account("alice@acme.com")["used_disk_bytes"], 4096)
@@ -469,8 +467,6 @@ class TestDirectoryApi(TenantApiTestCase):
             accounts.get_quotas(["alice@acme.com", "nobody@acme.com"]),
             {"alice@acme.com": {"disk_quota_gb": 0, "used_disk_bytes": 4096}},
         )
-        rotated = accounts.rotate_app_password("alice@acme.com")["app_password"]
-        self.assertNotEqual(rotated, account["app_password"])
         page = mailing_lists.list_recipients("all@acme.com")
         self.assertEqual([r["email"] for r in page["items"]], ["alice@acme.com", "ext@example.org"])
         self.assertEqual(page["total"], 2)
@@ -537,8 +533,12 @@ class TestDirectoryApi(TenantApiTestCase):
         domains.create_domain("acme.com")
         self.verify("acme.com")
         account = accounts.create_account("alice@acme.com", "secret-pw")
-        self.assertTrue(account["app_password"].startswith("apppassword-"))
         self.assertEqual(account["quotas"]["maxAppPasswords"], 10)
+        # An account has no app password until the tenant asks for one.
+        self.assertNotIn("app_password", account)
+        self.assertEqual(accounts.list_app_passwords("alice@acme.com")["items"], [])
+        login = accounts.rotate_app_password("alice@acme.com")["app_password"]
+        self.assertTrue(login.startswith("apppassword-"))
         listed = accounts.list_app_passwords("alice@acme.com")["items"]
         self.assertEqual([p["description"] for p in listed], ["Suite Cloud"])
         self.assertNotIn("secret", listed[0])
@@ -567,19 +567,20 @@ class TestDirectoryApi(TenantApiTestCase):
             (live[created["id"]]["description"], live[created["id"]]["allowedIps"]), ("Old phone", [])
         )
 
-        # The site's own login is rotated, not deleted; the others go for good.
-        self.assertRaises(
-            frappe.ValidationError, accounts.delete_app_password, "alice@acme.com", listed[0]["id"]
-        )
         self.assertRaises(frappe.DoesNotExistError, accounts.delete_app_password, "alice@acme.com", "nope")
         accounts.delete_app_password("alice@acme.com", created["id"])
         self.assertEqual(frappe.local.response["http_status_code"], 204)
         frappe.db.after_commit.run()
         self.assertNotIn(created["id"], live)
+        # A rotation replaces the site's own login, which can also be deleted like any other.
         rotated = accounts.rotate_app_password("alice@acme.com")["app_password"]
-        self.assertNotEqual(rotated, account["app_password"])
+        self.assertNotEqual(rotated, login)
         frappe.db.after_commit.run()
         self.assertEqual([c["description"] for c in live.values()], ["Suite Cloud"])
+        self.assertNotIn(listed[0]["id"], live)
+        accounts.delete_app_password("alice@acme.com", next(iter(live)))
+        frappe.db.after_commit.run()
+        self.assertEqual(live, {})
 
         # A credential made outside Mailroom is listed, and its id works for a change or a revoke.
         live["ap-watch"] = {"id": "ap-watch", "description": "Watch", "createdAt": "2026-02-01T00:00:00Z"}
@@ -595,8 +596,8 @@ class TestDirectoryApi(TenantApiTestCase):
         frappe.db.after_commit.run()
         self.assertNotIn("ap-watch", live)
 
-        # The default limit counts the site's login; another site sees nothing.
-        for number in range(9):
+        # The default limit is 10; another site sees nothing.
+        for number in range(10):
             accounts.create_app_password("alice@acme.com", f"Device {number}")
         self.assertRaisesRegex(
             frappe.ValidationError,

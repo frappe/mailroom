@@ -954,12 +954,12 @@ class TestMailAccount(TenancyTestCase):
 
     def test_app_passwords_mirror_the_cluster(self) -> None:
         account = self.make_account("carol@acme.com")
-        # The site's login is minted with the account and its secret handed over once.
-        login = account.app_passwords[0]
-        self.assertEqual(login.description, "Suite Cloud")
-        secret = account.flags.credential_secrets[login.name]
-        self.assertTrue(secret.startswith("apppassword-"))
+        # An account starts without an app password; the site's login exists once it is asked for.
         stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
+        self.assertEqual((account.app_passwords, stored), ([], {}))
+        secret = account.mint_app_password()
+        account = frappe.get_doc("Mail Account", account.name)
+        login = account.app_passwords[0]
         self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
         self.assertEqual(stored_credential_fields(account.name), [])
 
@@ -998,22 +998,22 @@ class TestMailAccount(TenancyTestCase):
         self.assertNotIn(login.credential_id, stored)
         self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
 
-    def test_app_password_limit_and_the_login_outranking_the_oldest(self) -> None:
+    def test_app_password_limit_counts_the_login(self) -> None:
         account = self.make_account("dave@acme.com")
         self.assertEqual(account.quota_map()["maxAppPasswords"], 10)
         account.quotas = [row for row in account.quotas if row.quota != "maxAppPasswords"]
         account.append("quotas", {"quota": "maxAppPasswords", "value": 2})
         account.append("app_passwords", {"description": "Phone"})
-        account.save()
         account.append("app_passwords", {"description": "Tablet"})
+        account.save()
+        account.append("app_passwords", {"description": "Watch"})
         self.assertRaisesRegex(frappe.ValidationError, "at most 2", account.save)
         account.reload()
         stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
         self.assertEqual(len(stored), 2)
 
         # Passwords made elsewhere show up when the form opens, and stay in the database.
-        login_id = account.app_passwords[0].credential_id
-        del stored[login_id]
+        del stored[account.app_passwords[1].credential_id]
         stored["ap-laptop"] = {
             "id": "ap-laptop",
             "description": "Laptop",
@@ -1026,15 +1026,16 @@ class TestMailAccount(TenancyTestCase):
             ["Phone", "Laptop"],
         )
 
-        # A lost login is minted again; when the account is full it pushes out the oldest other one.
+        # A save mints no login, and a full account has no room for one.
         account.save()
-        self.assertEqual([r.description for r in account.app_passwords], ["Suite Cloud", "Laptop"])
-        frappe.db.after_commit.run()
-        self.assertEqual(sorted(c["description"] for c in stored.values()), ["Laptop", "Suite Cloud"])
+        self.assertEqual([r.description for r in account.app_passwords], ["Phone", "Laptop"])
+        self.assertRaisesRegex(frappe.ValidationError, "at most 2", account.mint_app_password)
+        self.assertEqual(sorted(c["description"] for c in stored.values()), ["Laptop", "Phone"])
 
     def test_first_mirror_knows_what_the_cluster_holds(self) -> None:
         # An account from before the tables: the database has no rows, the cluster has the login.
         account = self.make_account("grace@acme.com")
+        account.mint_app_password()
         stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
         old_id = account.app_passwords[0].credential_id
         stored["ap-phone"] = {"id": "ap-phone", "description": "Phone", "createdAt": "2026-02-01T00:00:00Z"}
@@ -1052,6 +1053,7 @@ class TestMailAccount(TenancyTestCase):
     def test_a_disabled_account_keeps_its_mirrored_credentials(self) -> None:
         # The disabled role leaves the account no session, so its credentials cannot be reached.
         account = self.make_account("ivan@acme.com")
+        account.mint_app_password()
         account.set_enabled(False)
         account = frappe.get_doc("Mail Account", account.name)
         with patch("frappe.log_error") as log_error:
@@ -1090,9 +1092,9 @@ class TestMailAccount(TenancyTestCase):
 
         with patch.object(AppPasswordService, "create_secret", second_create_fails):
             self.assertRaises(StalwartRejectedError, account.save)
-        self.assertEqual(sorted(c["description"] for c in stored.values()), ["Phone", "Suite Cloud"])
+        self.assertEqual([c["description"] for c in stored.values()], ["Phone"])
         frappe.db.after_rollback.run()  # what the request handler does with the failed save
-        self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
+        self.assertEqual(stored, {})
 
     def test_api_keys_are_a_table_with_a_reserved_description(self) -> None:
         account = self.make_account("frank@acme.com")
