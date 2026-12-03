@@ -14,7 +14,7 @@ from mailroom.mail_service.cluster import server_token
 from mailroom.mail_service.cluster.lookup_keys import create_key, delete_key
 from mailroom.mail_service.cluster.plan import as_list, as_set
 from mailroom.mail_service.cluster.telemetry import public_url
-from mailroom.mail_service.mail_usage import EVENTS
+from mailroom.mail_service.mail_usage import SERVER_EVENTS
 from mailroom.mail_service.stalwart.errors import StalwartRejectedError
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ NEVER = {"match": as_list([]), "else": "false"}
 
 
 def cluster_operations(cluster: Document) -> list[dict]:
-    return [throttle_operation(cluster), usage_webhook_operation(cluster)]
+    return [throttle_operation(cluster), usage_webhook_operation(cluster, "Stalwart Node")]
 
 
 def throttle_operation(cluster: Document) -> dict:
@@ -90,15 +90,16 @@ def throttle(description: str, condition: str, count: int, period: int) -> dict:
     }
 
 
-def usage_webhook_operation(cluster: Document) -> dict:
-    """Off until every running node has its Mailroom token, as the reload needs it. Telemetry
-    being off does not switch it off: it bills."""
+def usage_webhook_operation(owner: Document, server_doctype: str) -> dict:
+    """The WebHook of a cluster's nodes or of a gateway, with the events Mailroom counts from that
+    kind of server. Off until every running server of the plan has its Mailroom token, as the reload
+    needs it. Telemetry being off does not switch it off: it bills."""
 
     webhook = {
-        "enable": server_token.has_every_token(cluster),
+        "enable": server_token.has_every_token(owner),
         "url": f"{public_url()}{USAGE_METHOD}",
         "level": "info",
-        "events": as_set(EVENTS),
+        "events": as_set(SERVER_EVENTS[server_doctype]),
         "eventsPolicy": "include",
         "httpAuth": server_token.bearer_auth(),
         "httpHeaders": {HOOK_HEADER: "sending-usage"},

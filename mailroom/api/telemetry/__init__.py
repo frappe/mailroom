@@ -4,8 +4,8 @@ sending usage; each node's scan shipper pushes what its Rspamd scored.
 Stalwart and the shipper send ``Authorization: Bearer <key>.<secret>``, the Mailroom token of the
 one node or gateway that sent the request (``server_token``). ``webhook``, ``otlp`` and
 ``outbound_scans`` take any server's token
-while telemetry is on; the sending-usage WebHook (``mailroom.api.send_usage``) takes a
-Stalwart Node's whatever telemetry is set to. The ``authenticate`` auth hook checks the token and runs the
+while telemetry is on; the sending-usage WebHook (``mailroom.api.send_usage``) takes it
+whatever telemetry is set to. The ``authenticate`` auth hook checks the token and runs the
 request as the telemetry user, which holds no role, so a token opens nothing but these methods. A
 batch is staged as one parquet file and acknowledged; the warehouse loads it later. The cache notes
 when each host last sent each kind of telemetry, for the status on the node forms.
@@ -74,26 +74,24 @@ def authenticate() -> None:
 
 
 def get_caller(token: str, is_hook: bool) -> frappe._dict | None:
-    """The usage WebHook takes a Stalwart Node's token: billing counts whether telemetry is on or
-    not. The telemetry API takes any server's, while telemetry is on."""
+    """The usage WebHook takes a server's token whether telemetry is on or not, since billing
+    counts either way. The telemetry API takes it only while telemetry is on."""
 
     server = server_token.get_server(token)
     if not server:
         return None
-    if is_hook:
-        return server if server.doctype == "Stalwart Node" else None
-    return server if cint(get_config("enable_telemetry")) else None
+    return server if is_hook or cint(get_config("enable_telemetry")) else None
 
 
 def hook_api(fn: Callable) -> Callable:
-    """Only a Stalwart Node, signed in with its Mailroom token, may call the method. It is not
+    """Only Stalwart, signed in with a server's Mailroom token, may call the method. It is not
     throttled: a refused batch would be counted late."""
 
     @wraps(fn)
     def wrapper(*args, **kwargs):
         server = getattr(frappe.local, "stalwart_server", None)
-        if frappe.session.user != TELEMETRY_USER or not server or server.doctype != "Stalwart Node":
-            frappe.throw(_("Only a Stalwart node may call this method."), frappe.PermissionError)
+        if frappe.session.user != TELEMETRY_USER or not server:
+            frappe.throw(_("Only a Stalwart server may call this method."), frappe.PermissionError)
         assert_arguments(fn, args, kwargs)
         return fn(*args, **kwargs)
 

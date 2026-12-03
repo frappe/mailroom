@@ -38,8 +38,8 @@ def execute() -> None:
     the rest, so the failed and the received mail of the days in the Mail Usage Retention is added
     from them, for the accounts and groups that exist. ``sent`` stays: it never came from telemetry.
 
-    The usage WebHook starts to send these events with a cluster's next Sync Config, which is after
-    this patch, so nothing is counted twice. A day that gets its first row here takes the account's
+    The usage WebHook starts to send these events with the next Sync Config of a cluster or a
+    gateway, which is after this patch, so nothing is counted twice. A day that gets its first row here takes the account's
     daily limit of today.
     """
 

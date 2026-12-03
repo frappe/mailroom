@@ -22,6 +22,9 @@ RECEIVED_COUNTS = {
     "message-ingest.spam": {"received": 1, "spam": 1},
 }
 EVENTS = (QUEUED_EVENT, FAILED_EVENT, *RECEIVED_COUNTS)
+# A gateway makes the deliveries of the mail a node relays to it, so only it sees a remote server
+# refuse a recipient. It queues that mail for a signed-in sender too, the node, which counted it.
+SERVER_EVENTS = {"Stalwart Node": EVENTS, "Egress Gateway": (FAILED_EVENT,)}
 SEEN_TTL = 3 * 86400  # longer than a WebHook keeps a batch it could not send
 
 
@@ -36,11 +39,13 @@ class Counted(NamedTuple):
     mailbox_id: str = ""
 
 
-def record_events(cluster: str, server: str, events: list[dict]) -> int:
-    """Adds what each event counts to the Mail Usage of its account or group, and returns how many
-    events it counted. An event is counted once, even when a later batch brings it again."""
+def record_events(server: frappe._dict, events: list[dict]) -> int:
+    """Adds what each event of the node or gateway counts to the Mail Usage of its account or group,
+    and returns how many events it counted. An event is counted once, even when a later batch
+    brings it again."""
 
-    counted = [item for event in events if (item := parse_event(event))]
+    cluster, kinds = server.cluster, SERVER_EVENTS[server.doctype]
+    counted = [item for event in events if event.get("type") in kinds and (item := parse_event(event))]
     senders = get_accounts_by_address(cluster, {item.sender for item in counted if item.sender})
     takers = get_mailboxes_by_id(cluster, {item.mailbox_id for item in counted if item.mailbox_id})
     owned = [
@@ -48,7 +53,7 @@ def record_events(cluster: str, server: str, events: list[dict]) -> int:
         for item in counted
         if (mailbox := senders.get(item.sender) or takers.get(item.mailbox_id))
     ]
-    is_new = mark_seen(server, [item.key for _mailbox, item in owned])
+    is_new = mark_seen(server.name, [item.key for _mailbox, item in owned])
     fresh = [pair for pair, new in zip(owned, is_new, strict=True) if new]
     totals = defaultdict(Counter)
     for mailbox, item in fresh:
@@ -56,7 +61,7 @@ def record_events(cluster: str, server: str, events: list[dict]) -> int:
     try:
         add_usage(totals)
     except Exception:
-        forget_seen(server, [item.key for _mailbox, item in fresh])  # so the retried batch counts them
+        forget_seen(server.name, [item.key for _mailbox, item in fresh])  # the retried batch counts them
         raise
     return len(fresh)
 

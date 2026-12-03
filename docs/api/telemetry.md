@@ -7,7 +7,7 @@ Module `mailroom.api.telemetry`. Each Stalwart node and egress gateway pushes it
 | `telemetry.webhook` | POST | Stalwart | Stages a batch of events |
 | `telemetry.otlp` | POST | Stalwart | Stages one OTLP metrics push |
 
-Stalwart's sending-usage WebHook, `mailroom.api.send_usage.record`, goes through the same auth hook with the calling node's Mailroom token, whether telemetry is on or not. See [Sending limits](../sending-limits.md).
+Stalwart's sending-usage WebHook, `mailroom.api.send_usage.record`, goes through the same auth hook with the Mailroom token of the calling node or gateway, whether telemetry is on or not. See [Sending limits](../sending-limits.md).
 
 ## Authentication
 
@@ -23,7 +23,7 @@ The WebHooks, the OTLP push and the sending-usage WebHook read the variable on t
 Authorization: Bearer <key>.<secret>
 ```
 
-The token opens only `webhook`, `otlp` and, for a node, the sending-usage WebHook, and runs as a user without any role. The server record gives every row its `source` (`stalwart`), `host_ip` (the server's IPv4 address) and `hostname`. The request carries none of them. With **Enable Telemetry** off, every `webhook` and `otlp` request gets a 401. **Rotate Mailroom Token** on a node or gateway form replaces the secret at once and queues a job that writes it to the server and restarts Stalwart. Until the job ends, Stalwart sends the old token, gets a 401 and tries again.
+The token opens only `webhook`, `otlp` and the sending-usage WebHook, and runs as a user without any role. The server record gives every row its `source` (`stalwart`), `host_ip` (the server's IPv4 address) and `hostname`. The request carries none of them. With **Enable Telemetry** off, every `webhook` and `otlp` request gets a 401. **Rotate Mailroom Token** on a node or gateway form replaces the secret at once and queues a job that writes it to the server and restarts Stalwart. Until the job ends, Stalwart sends the old token, gets a 401 and tries again.
 
 ## WebHook
 

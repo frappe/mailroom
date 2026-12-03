@@ -37,6 +37,8 @@ Recovery mode leaves the throttles out: Stalwart adds its default throttles only
 
 An Egress Gateway throttles nothing: it takes mail only from the cluster's nodes, which have applied the accounts' limits already. Stalwart's defaults would cap each node at 5 messages a second (**Sender IP throttle**) and each sender domain at 25 messages an hour to one recipient. So the gateway plan keeps one disabled throttle, `mailroom-gateway-no-throttle`, and its Sync Config deletes every other. Stalwart adds its defaults again on any start that finds no throttle, disabled ones counted, so the placeholder keeps them out.
 
+The gateway plan holds the `sending-usage` WebHook too, with one event: `delivery.dsn-perm-fail`. A gateway makes the deliveries of the mail that the nodes relay to it, so only the gateway sees a remote server refuse a recipient. The WebHook stays switched off until a Provisioned, Active or Draining gateway has **Mailroom Token Installed**.
+
 ## Over a limit
 
 A recipient over the account's limit, or a message over the submission rate, gets `452 4.4.5 Rate limit exceeded, try again later.` The text is fixed in Stalwart. 452 is temporary, so an SMTP client keeps the message and tries again later. The other recipients of the same message that fit are accepted. A JMAP `EmailSubmission/set` succeeds even when every recipient is refused: Stalwart writes the refusal only to `EmailSubmission.deliveryStatus.<address>`.
@@ -45,7 +47,7 @@ A throttle window is fixed: it starts at the UTC day, since Stalwart divides the
 
 ## Counting
 
-1. Stalwart queues a message from a signed-in sender and logs `queue.authenticated-message-queued` with `queueId`, `from` and the `to` list. Only recipients the throttles accepted are in it. Later it logs `delivery.dsn-perm-fail` for each recipient the message will not reach. For each message it stores in a mailbox it logs `message-ingest.ham`, or `message-ingest.spam`.
+1. Stalwart queues a message from a signed-in sender and logs `queue.authenticated-message-queued` with `queueId`, `from` and the `to` list. Only recipients the throttles accepted are in it. Later it logs `delivery.dsn-perm-fail` for each recipient the message will not reach. On a cluster that sends through an Egress Gateway, the gateway logs that event for the mail it took from a node. For each message it stores in a mailbox it logs `message-ingest.ham`, or `message-ingest.spam`.
 2. The WebHook sends the waiting events at most every 30 seconds:
 
    ```http
@@ -56,9 +58,9 @@ A throttle window is fixed: it starts at the UTC day, since Stalwart divides the
    {"events": [{"id": "...", "createdAt": "2026-11-20T09:59:00Z", "type": "queue.authenticated-message-queued", "data": {"queueId": 1234, "from": "jane@acme.example", "to": ["a@example.com", "b@example.com"]}}]}
    ```
 
-3. The `authenticate` auth hook takes the bearer as the calling node's Mailroom token (`mailroom/mail_service/cluster/server_token.py`). A gateway's token, an unknown key or a wrong secret is a 401.
-4. Each event adds to one counter of one mailbox. The table below names them. An event of another type, and one whose sender or mailbox is not of the caller's cluster, is skipped.
-5. `SET NX` on `mail_usage:<node>:<key>` in the Redis cache, for 3 days, marks each event counted. A batch Stalwart sends again counts only its new events. Stalwart gives an event a new `id` each time it sends it, so the key comes from the event's data.
+3. The `authenticate` auth hook takes the bearer as the Mailroom token of the calling node or gateway (`mailroom/mail_service/cluster/server_token.py`). An unknown key or a wrong secret is a 401.
+4. Each event adds to one counter of one mailbox. The table below names them. An event of another type, and one whose sender or mailbox is not of the caller's cluster, is skipped. From a gateway, only `delivery.dsn-perm-fail` counts: a gateway also queues each relayed message for a signed-in sender, the node, which has counted it.
+5. `SET NX` on `mail_usage:<server>:<key>` in the Redis cache, for 3 days, marks each event counted. A batch Stalwart sends again counts only its new events. Stalwart gives an event a new `id` each time it sends it, so the key comes from the event's data.
 6. The counts are added to the mailbox's row for the UTC day the event was created, in one statement. If the write fails, the marks are deleted and the request fails, so the retried batch counts them.
 
 | Event | Counter | Mailbox | Key |
@@ -101,10 +103,11 @@ The Mail Account form shows today's and this month's totals: orange from 80% of 
 | A message a member sends from a group's address | Not counted: the event names only the group's address, which is no account. Stalwart still counts it against the member's limit |
 | A message appended over IMAP or JMAP | Not received mail, so not counted |
 | A cluster whose config is older than Mail Usage | Its hook sends only queued messages, so `failed`, `received` and `spam` stay 0 until its next Sync Config |
+| A gateway whose config is older than Mail Usage | It has no hook, so the recipients a remote server refused are not in `failed` until its next Sync Config |
 
 ## Moving from Mail Send Usage
 
-The patch `rename_mail_send_usage_to_mail_usage` renames the DocType with its rows, which all become rows of a Mail Account, replaces the unique key and moves the retention setting to **Mail Usage Retention (Days)** with its value. The patch `fill_mail_usage_from_telemetry` then adds the failed and the received mail of the days in the retention from the telemetry events that Mailroom still has. It counts `delivery.dsn-perm-fail` by the sender and the `message-ingest` events by `accountId`, each one time, for the accounts and groups that exist. It leaves `sent` as it is. A day that gets its first row from the patch takes the daily limit that the account has now. A site without the telemetry store keeps the new counters at 0. After the deploy, run **Sync Config** on each cluster, which adds the three new events to its hook. Mail that arrives between the migrate and the Sync Config of a cluster is not counted.
+The patch `rename_mail_send_usage_to_mail_usage` renames the DocType with its rows, which all become rows of a Mail Account, replaces the unique key and moves the retention setting to **Mail Usage Retention (Days)** with its value. The patch `fill_mail_usage_from_telemetry` then adds the failed and the received mail of the days in the retention from the telemetry events that Mailroom still has. It counts `delivery.dsn-perm-fail` by the sender and the `message-ingest` events by `accountId`, each one time, for the accounts and groups that exist. It leaves `sent` as it is. A day that gets its first row from the patch takes the daily limit that the account has now. A site without the telemetry store keeps the new counters at 0. After the deploy, run **Sync Config** on each cluster, which adds the three new events to its hook, and on each gateway, which adds its hook. Mail that arrives between the migrate and the Sync Config of a cluster is not counted. The same applies to a recipient that fails on a gateway before its Sync Config.
 
 ## Moving from the RCPT hook
 

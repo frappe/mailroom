@@ -1,12 +1,13 @@
 """Sending limits: Stalwart enforces each account's Mail Send Limit with a throttle per limit of the
 cluster, picked by a lookup key, and Mailroom counts what Stalwart sent and received, which a node's
-WebHook sends, into Mail Usage."""
+WebHook sends, into Mail Usage. A gateway's WebHook sends the recipients it gave up on."""
 
 import json
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import frappe
+from frappe.model.document import Document
 from frappe.utils import get_test_client
 
 from mailroom.api import send_usage as send_usage_api
@@ -15,7 +16,7 @@ from mailroom.api.mail import accounts, domains, groups
 from mailroom.api.telemetry import authenticate
 from mailroom.api.tenant import SendLimitsNotAllowedError
 from mailroom.mail_service import mail_usage as usage_events
-from mailroom.mail_service.cluster import plan, push, quota, server_token
+from mailroom.mail_service.cluster import egress, plan, push, quota, server_token
 from mailroom.mail_service.doctype.mail_usage import mail_usage
 from mailroom.mail_service.doctype.mail_usage.mail_usage import (
     COUNTERS,
@@ -125,9 +126,13 @@ class SendingLimitsTestCase(TenantApiTestCase):
         frappe.local.form_dict = frappe._dict()
         authenticate()
 
-    def send_usage(self, *events: dict) -> dict:
-        self.sign_in()
+    def send_usage(self, *events: dict, token: str | None = None) -> dict:
+        self.sign_in(token)
         return send_usage_api.record(events=list(events))
+
+    def make_gateway(self) -> Document:
+        gateway = {"doctype": "Egress Gateway", "cluster": self.cluster.name, "ipv4_address": "203.0.113.50"}
+        return frappe.get_doc(gateway).insert()
 
     def stored(self, account: str, day: date, field: str = "sent") -> int | None:
         return frappe.db.get_value("Mail Usage", {"account": account, "date": day}, field)
@@ -159,6 +164,14 @@ class SendingLimitsTestCase(TenantApiTestCase):
         account = frappe.get_doc("Mail Account", email)
         account.send_limit = self.limit(value)
         account.save()
+
+    def usage_webhook(self, operations: list[dict]) -> dict:
+        """The usage WebHook of a cluster's or a gateway's plan."""
+
+        (operation,) = (
+            op for op in operations if op["object"] == "WebHook" and "sending-usage" in op["value"]
+        )
+        return operation["value"]["sending-usage"]
 
     def throttle_descriptions(self) -> list[str]:
         return [item["description"] for item in self.fake.all("MtaInboundThrottle")]
@@ -245,6 +258,25 @@ class TestUsageHook(SendingLimitsTestCase):
         self.assertEqual(self.stored("alice@acme.com", yesterday.date(), "failed"), 0)
         self.assertEqual(self.stored("alice@acme.com", yesterday.date()), 2)
 
+    def test_a_gateway_counts_only_the_recipients_it_gave_up_on(self) -> None:
+        self.send_usage(queued("alice@acme.com", 2, 1, self.now))
+        frappe.set_user("Administrator")
+        token = server_token.get_token(self.make_gateway())
+        frappe.db.set_value("Mail Account", "alice@acme.com", "stalwart_id", "d")
+
+        answer = self.send_usage(
+            queued("alice@acme.com", 2, 1, self.now),  # the node relays as a signed-in sender
+            failed("alice@acme.com", "gone@example.net", 1, self.now),
+            received(3, 1, self.now),
+            token=token,
+        )
+
+        self.assertEqual(answer, {"counted": 1})
+        self.assertEqual(
+            self.counts(Mailbox("Mail Account", "alice@acme.com")),
+            {"sent": 2, "failed": 1, "received": 0, "spam": 0},
+        )
+
     def test_other_clusters_unknown_senders_and_other_events_are_skipped(self) -> None:
         other = make_cluster("c2", hostname=f"mail.c2.{ROOT_DOMAIN}")
         frappe.db.set_value("Mail Account", "bob@acme.com", {"cluster": other.name, "stalwart_id": "e"})
@@ -263,23 +295,24 @@ class TestUsageHook(SendingLimitsTestCase):
         self.assertEqual(answer, {"counted": 0})
         self.assertFalse(frappe.db.exists("Mail Usage", {"account": ("like", "%@acme.com")}))
 
-    def test_only_a_node_s_own_token_signs_in(self) -> None:
-        gateway = frappe.get_doc(
-            {"doctype": "Egress Gateway", "cluster": self.cluster.name, "ipv4_address": "203.0.113.50"}
-        ).insert()
+    def test_only_a_server_s_own_token_signs_in(self) -> None:
+        gateway = self.make_gateway()
         key, secret = self.node.mailroom_key, self.node.get_password("mailroom_secret")
-        for token in ("wrong", f"{key}.wrong", f"{key}:{secret}", server_token.get_token(gateway)):
+        for token in ("wrong", f"{key}.wrong", f"{key}:{secret}"):
             with self.subTest(token=token[:24]), self.assertRaises(frappe.AuthenticationError) as raised:
                 self.sign_in(token)
             self.assertEqual(raised.exception.http_status_code, 401)
 
-        # Billing counts whether telemetry is on or not, and only a signed-in node may call.
+        # Billing counts whether telemetry is on or not, and only a signed-in server may call.
         frappe.set_user("Administrator")
         configure_settings(enable_telemetry=0)
-        self.sign_in()
-        self.assertEqual(
-            (frappe.session.user, frappe.local.stalwart_server.cluster), (TELEMETRY_USER, self.cluster.name)
-        )
+        for server in (self.node, gateway):
+            self.sign_in(server_token.get_token(server))
+            signed_in = frappe.local.stalwart_server
+            self.assertEqual(
+                (frappe.session.user, signed_in.name, signed_in.cluster),
+                (TELEMETRY_USER, server.name, self.cluster.name),
+            )
         frappe.set_user("Administrator")
         frappe.local.stalwart_server = None
         self.assertRaises(frappe.PermissionError, send_usage_api.record, events=[])
@@ -536,12 +569,7 @@ class TestQuotaPlan(SendingLimitsTestCase):
 
     def test_the_usage_webhook_waits_for_every_node_s_token(self) -> None:
         configure_settings(enable_telemetry=0, public_url="https://cloud.example.test")
-        operation = next(
-            op
-            for op in plan.cluster_plan(self.cluster)
-            if op["object"] == "WebHook" and "sending-usage" in op["value"]
-        )
-        webhook = operation["value"]["sending-usage"]
+        webhook = self.usage_webhook(plan.cluster_plan(self.cluster))
         self.assertEqual(webhook["url"], f"https://cloud.example.test{quota.USAGE_METHOD}")
         self.assertEqual(quota.USAGE_METHOD, USAGE_HOOK)
         self.assertEqual(
@@ -565,9 +593,21 @@ class TestQuotaPlan(SendingLimitsTestCase):
         self.assertTrue(webhook["enable"])  # the node is not running yet, and telemetry is off
 
         self.node.db_set("status", "Active")
-        self.assertFalse(quota.usage_webhook_operation(self.cluster)["value"]["sending-usage"]["enable"])
+        self.assertFalse(self.usage_webhook(plan.cluster_plan(self.cluster))["enable"])
         self.node.db_set("mailroom_token_installed", 1)
-        self.assertTrue(quota.usage_webhook_operation(self.cluster)["value"]["sending-usage"]["enable"])
+        self.assertTrue(self.usage_webhook(plan.cluster_plan(self.cluster))["enable"])
+
+    def test_a_gateway_s_usage_webhook_sends_only_the_recipients_it_gave_up_on(self) -> None:
+        configure_settings(enable_telemetry=0, public_url="https://cloud.example.test")
+        gateway = self.make_gateway()
+        webhook = self.usage_webhook(egress.gateway_plan(gateway))
+        self.assertEqual(webhook["events"], {"delivery.dsn-perm-fail": True})
+        self.assertEqual(webhook["url"], f"https://cloud.example.test{quota.USAGE_METHOD}")
+
+        gateway.db_set("status", "Active")
+        self.assertFalse(self.usage_webhook(egress.gateway_plan(gateway))["enable"])
+        gateway.db_set("mailroom_token_installed", 1)
+        self.assertTrue(self.usage_webhook(egress.gateway_plan(gateway))["enable"])
 
     def test_a_push_leaves_only_its_own_throttles(self) -> None:
         for description in ("Sender IP throttle", "Sender address to recipient throttle"):  # Stalwart's
