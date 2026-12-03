@@ -2,10 +2,11 @@
 # For license information, please see license.txt
 
 """What an account or group sent and received: one row per mailbox and UTC day, unique on the two
-with the type, for billing and for a tenant's activity; a month is the sum of its days. A group only
-receives: what a member sends from its address counts for the member. A row keeps the mailbox's
-tenant and cluster, and outlives the mailbox. ``mailroom.mail_service.mail_usage`` adds what each
-event of the usage WebHook counts; rows are kept for the retention in Mailroom Settings."""
+with the type, for billing and for a tenant's activity; a month is the sum of its days. Mail sent
+from a group's address counts for the group, since Stalwart names the address and not the member
+who signed in. A row keeps the mailbox's tenant and cluster, and outlives the mailbox.
+``mailroom.mail_service.mail_usage`` adds what each event of the usage WebHook counts; rows are kept
+for the retention in Mailroom Settings."""
 
 import hashlib
 from collections import defaultdict
@@ -24,7 +25,7 @@ from mailroom.utils import get_config
 
 DEFAULT_RETENTION_DAYS = 90
 COUNTERS = ("sent", "failed", "received", "spam")
-# An account has a daily limit to store with its day; a group sends nothing.
+# An account has a daily limit to store with its day; a group has none.
 MAILBOX_FIELDS = {"Mail Account": ["daily_send_limit"], "Mail Group": []}
 
 
@@ -136,7 +137,8 @@ def usage_history(account: str, days: int) -> dict[str, list[dict]]:
 
 def tenant_usage_by_month(tenant: str, months: int) -> list[dict]:
     """The tenant's recipients per UTC month for the last ``months``, this one included, newest
-    first: each month sums every day kept for the tenant's accounts, deleted ones included."""
+    first: each month sums every day kept for the tenant's accounts and groups, deleted ones
+    included."""
 
     first = add_months(utc_today().replace(day=1), -(months - 1))
     usage = frappe.qb.DocType("Mail Usage")

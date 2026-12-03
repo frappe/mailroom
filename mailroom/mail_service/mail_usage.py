@@ -11,7 +11,12 @@ import frappe
 import redis
 from frappe.utils import cint
 
-from mailroom.mail_service.doctype.mail_usage.mail_usage import Mailbox, add_usage, utc_date
+from mailroom.mail_service.doctype.mail_usage.mail_usage import (
+    MAILBOX_FIELDS,
+    Mailbox,
+    add_usage,
+    utc_date,
+)
 from mailroom.mail_service.stalwart.service import id_text
 
 QUEUED_EVENT = "queue.authenticated-message-queued"
@@ -29,8 +34,8 @@ SEEN_TTL = 3 * 86400  # longer than a WebHook keeps a batch it could not send
 
 
 class Counted(NamedTuple):
-    """What one event adds to a UTC day. A sent or failed message names the address of its sender,
-    a received one the Stalwart id of the mailbox that took it."""
+    """What one event adds to a UTC day. A sent or failed message names the address it was sent
+    from, a received one the Stalwart id of the mailbox that took it."""
 
     key: str  # the same when a later batch brings the event again
     day: date
@@ -46,7 +51,7 @@ def record_events(server: frappe._dict, events: list[dict]) -> int:
 
     cluster, kinds = server.cluster, SERVER_EVENTS[server.doctype]
     counted = [item for event in events if event.get("type") in kinds and (item := parse_event(event))]
-    senders = get_accounts_by_address(cluster, {item.sender for item in counted if item.sender})
+    senders = get_senders_by_address(cluster, {item.sender for item in counted if item.sender})
     takers = get_mailboxes_by_id(cluster, {item.mailbox_id for item in counted if item.mailbox_id})
     owned = [
         (mailbox, item)
@@ -96,29 +101,29 @@ def parse_event(event: dict) -> Counted | None:
     )
 
 
-def get_accounts_by_address(cluster: str, addresses: set[str]) -> dict[str, Mailbox]:
-    """``{address: account}`` for the addresses that are an account of the cluster or an alias of
-    one. An outside sender and a bounce, which has none, match nothing."""
+def get_senders_by_address(cluster: str, addresses: set[str]) -> dict[str, Mailbox]:
+    """``{address: account or group}`` for the addresses that are an account or a group of the
+    cluster, or an alias of one. An outside sender and a bounce, which has none, match nothing.
+
+    Stalwart names only the address a message was sent from, so what a member sends from a group's
+    address counts for the group.
+    """
 
     if not addresses:
         return {}
-    owners = {address: address for address in addresses}
     aliases = frappe.get_all(
         "Mail Address Alias",
-        filters={"parenttype": "Mail Account", "alias_email": ("in", list(addresses))},
-        fields=["alias_email", "parent"],
+        filters={"parenttype": ("in", list(MAILBOX_FIELDS)), "alias_email": ("in", list(addresses))},
+        fields=["alias_email", "parenttype", "parent"],
     )
-    owners.update({row.alias_email: row.parent for row in aliases})
-    accounts = set(
-        frappe.get_all(
-            "Mail Account", {"cluster": cluster, "name": ("in", list(set(owners.values())))}, pluck="name"
-        )
-    )
-    return {
-        address: Mailbox("Mail Account", account)
-        for address, account in owners.items()
-        if account in accounts
-    }
+    senders = {}
+    for doctype in MAILBOX_FIELDS:
+        owners = {address: address for address in addresses}
+        owners.update({row.alias_email: row.parent for row in aliases if row.parenttype == doctype})
+        filters = {"cluster": cluster, "name": ("in", list(set(owners.values())))}
+        names = set(frappe.get_all(doctype, filters, pluck="name"))
+        senders.update({address: Mailbox(doctype, name) for address, name in owners.items() if name in names})
+    return senders
 
 
 def get_mailboxes_by_id(cluster: str, ids: set[str]) -> dict[str, Mailbox]:

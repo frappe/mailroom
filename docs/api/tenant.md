@@ -70,7 +70,7 @@ Mailroom asks the mail server for every account and group of the tenant in as fe
 | --- | --- | --- | --- |
 | `months` | integer | `12` | UTC months to answer, this one included, at most 24 |
 
-Answers the recipients the tenant's accounts sent per UTC month, newest first. A month with nothing sent is left out:
+Answers the recipients the tenant's accounts and groups sent per UTC month, newest first. A month with nothing sent is left out:
 
 ```json
 {
@@ -103,7 +103,7 @@ Answers what the tenant's accounts and groups sent and received per day, newest 
 
 | Field | Counts |
 | --- | --- |
-| `sent` | Recipients of the messages the mail servers accepted from the tenant's accounts, the count the daily limit and the bill use |
+| `sent` | Recipients of the messages the mail servers accepted from the addresses of the tenant's accounts and groups, the count the bill uses |
 | `failed` | Recipients a message did not reach, on the day the delivery failed for good |
 | `received` | Messages stored in a mailbox of an account or group, spam included |
 | `spam` | The received messages the spam filter marked |

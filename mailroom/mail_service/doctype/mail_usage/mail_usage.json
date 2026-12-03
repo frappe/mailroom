@@ -25,7 +25,7 @@
  "fields": [
   {
    "default": "Mail Account",
-   "description": "A group only receives: what a member sends from the group's address is the member's.",
+   "description": "Mail sent from a group's address counts for the group, not for the member who sent it.",
    "fieldname": "account_type",
    "fieldtype": "Select",
    "in_standard_filter": 1,

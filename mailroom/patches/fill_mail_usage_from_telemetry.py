@@ -8,8 +8,8 @@ from mailroom.mail_service.doctype.mail_usage.mail_usage import Mailbox, add_usa
 from mailroom.mail_service.mail_usage import (
     FAILED_EVENT,
     RECEIVED_COUNTS,
-    get_accounts_by_address,
     get_mailboxes_by_id,
+    get_senders_by_address,
 )
 from mailroom.mail_service.stalwart.service import id_text
 from mailroom.mail_telemetry import EVENTS, data_text
@@ -67,7 +67,7 @@ def get_totals(cluster: str, counts: Counter) -> dict[tuple[Mailbox, date], Coun
     """``{(mailbox, day): {counter: count}}`` from the cluster's ``{(event, owner, day): count}``;
     an owner that is no account or group of the cluster, such as a deleted one, is left out."""
 
-    senders = get_accounts_by_address(cluster, {owner for event, owner, _ in counts if event == FAILED_EVENT})
+    senders = get_senders_by_address(cluster, {owner for event, owner, _ in counts if event == FAILED_EVENT})
     takers = get_mailboxes_by_id(
         cluster, {id_text(cint(owner)) for event, owner, _ in counts if event != FAILED_EVENT}
     )

@@ -258,6 +258,27 @@ class TestUsageHook(SendingLimitsTestCase):
         self.assertEqual(self.stored("alice@acme.com", yesterday.date(), "failed"), 0)
         self.assertEqual(self.stored("alice@acme.com", yesterday.date()), 2)
 
+    def test_mail_sent_from_a_group_s_address_counts_for_the_group(self) -> None:
+        self.act_as(self.tenant)
+        groups.create_group("team@acme.com")
+        frappe.set_user("Administrator")
+        group = frappe.get_doc("Mail Group", "team@acme.com")
+        group.append("aliases", {"alias_email": "crew@acme.com"})
+        group.save()
+
+        answer = self.send_usage(
+            queued("team@acme.com", 2, 1, self.now),  # Stalwart does not name the member who sent it
+            queued("crew@acme.com", 1, 2, self.now),
+            failed("team@acme.com", "gone@example.net", 1, self.now),
+        )
+
+        self.assertEqual(answer, {"counted": 3})
+        self.assertEqual(
+            self.counts(Mailbox("Mail Group", "team@acme.com")),
+            {"sent": 3, "failed": 1, "received": 0, "spam": 0},
+        )
+        self.assertFalse(frappe.db.exists("Mail Usage", {"account_type": "Mail Account", "date": self.today}))
+
     def test_a_gateway_counts_only_the_recipients_it_gave_up_on(self) -> None:
         self.send_usage(queued("alice@acme.com", 2, 1, self.now))
         frappe.set_user("Administrator")
