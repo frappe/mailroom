@@ -1,7 +1,7 @@
 import frappe
 
 from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, TENANT_ROLE
-from mailroom.mail_telemetry import TELEMETRY_USER
+from mailroom.mail_telemetry import TELEMETRY_USER, TELEMETRY_USER_NAME
 from mailroom.mail_telemetry.warehouse import Warehouse
 
 # None has the desk. A tenant owner reaches only what its tenants own (see
@@ -25,7 +25,7 @@ def setup() -> None:
     for role_name, desk_access in ROLES:
         ensure_role(role_name, desk_access)
 
-    ensure_user(TELEMETRY_USER, "Telemetry Agent")
+    ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
     ensure_setting_defaults()
     Warehouse().ensure_data_source()
 
@@ -44,6 +44,7 @@ def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> Non
     is for."""
 
     if frappe.db.exists("User", email):
+        ensure_first_name(email, first_name)
         return
     frappe.get_doc(
         {
@@ -55,6 +56,13 @@ def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> Non
             "roles": [{"role": role} for role in roles],
         }
     ).insert(ignore_permissions=True)
+
+
+def ensure_first_name(email: str, first_name: str) -> None:
+    if frappe.db.get_value("User", email, "first_name") != first_name:
+        user = frappe.get_doc("User", email)
+        user.first_name = first_name
+        user.save(ignore_permissions=True)
 
 
 def ensure_setting_defaults() -> None:
