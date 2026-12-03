@@ -21,6 +21,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, sbool
 from frappe.utils.password import get_decrypted_password
 
+from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import find_send_limit
 from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import tenant_usage_by_month
 from mailroom.mail_service.stalwart.errors import (
     StalwartError,
@@ -245,6 +246,17 @@ def mail_api(fn: Callable) -> Callable:
         return fn(*args, **kwargs)
 
     return tenant_api(wrapper)
+
+
+def get_send_limit(tenant, cluster: str, daily: int | None) -> str | None:
+    """The cluster's Mail Send Limit of ``daily`` recipients. A limit the tenant may not set is
+    refused rather than ignored, so the tenant learns of the setting."""
+
+    if daily is None:
+        return None
+    if not tenant.allow_custom_send_limits:
+        raise SendLimitsNotAllowedError(_("This tenant may not set send limits."))
+    return find_send_limit(cluster, daily, _("Daily Send Limit"))
 
 
 def assert_arguments(fn: Callable, args: tuple, kwargs: dict) -> None:
@@ -487,17 +499,26 @@ def get_mail_activity(days: int = 30) -> dict:
 
 @frappe.whitelist(methods=["PATCH"])
 @tenant_api
-def update_tenant_profile(title: str | None = None, contact_email: str | None = None) -> dict:
+def update_tenant_profile(
+    title: str | None = None,
+    contact_email: str | None = None,
+    default_daily_send_limit: int | None = None,
+) -> dict:
     """What the tenant says about itself: its workspace name as the title, and where to reach it.
 
     Only the fields passed change; an empty string puts the contact back to the owner's email. The
-    title cannot be empty.
+    title cannot be empty. ``default_daily_send_limit`` is the limit a new account starts at, one
+    of the tenant's ``send_limits``; the accounts that exist keep theirs.
     """
 
     tenant = current_tenant()
+    if default_daily_send_limit is not None:
+        tenant.assert_mail_configured()
+        tenant.default_send_limit = get_send_limit(tenant, tenant.stalwart_cluster, default_daily_send_limit)
     if title is not None:
         tenant.title = title.strip()
     if contact_email is not None:
         tenant.contact_email = contact_email.strip() or None
-    tenant.save()
+    # The default is an operator's field, which the tenant may write once it may set send limits.
+    tenant.save(ignore_permissions=default_daily_send_limit is not None)
     return tenant.to_api()

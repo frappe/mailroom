@@ -39,7 +39,7 @@ Confirms the credentials and returns the tenant profile, including where its mai
 }
 ```
 
-`status` is `Active`, `Suspended` or `Archived`. `cluster`, `jmap_url` and `mail_hostname` are `null` until an operator sets the tenant up for Mail; until then every mail call answers a 422 `MailNotConfiguredError`, while the tenant calls on this page keep working. A limit of `null` means no limit. `max_disk_gb` is the disk the tenant's plan includes; it does not cap the quotas of the tenant's accounts and groups. `default_daily_send_limit` is the [send limit](accounts.md#send-limits) a new account starts at (`null` until the tenant has a cluster), `send_limits` the values an account's limit may take (empty until then), and `custom_send_limits` says whether the tenant may set an account's limit itself. `used_disk_bytes` is the figure [`get_disk_usage`](#get_disk_usage) answers, or `null` when the mail server cannot answer.
+`status` is `Active`, `Suspended` or `Archived`. `cluster`, `jmap_url` and `mail_hostname` are `null` until an operator sets the tenant up for Mail; until then every mail call answers a 422 `MailNotConfiguredError`, while the tenant calls on this page keep working. A limit of `null` means no limit. `max_disk_gb` is the disk the tenant's plan includes; it does not cap the quotas of the tenant's accounts and groups. `default_daily_send_limit` is the [send limit](accounts.md#send-limits) a new account starts at (`null` until the tenant has a cluster), `send_limits` the values an account's limit may take (empty until then), and `custom_send_limits` says whether the tenant may set an account's limit and its own default itself. `used_disk_bytes` is the figure [`get_disk_usage`](#get_disk_usage) answers, or `null` when the mail server cannot answer.
 
 ## `get_disk_usage`
 
@@ -117,5 +117,6 @@ The counts come from the events the mail servers report, and are the ones the Te
 | --- | --- | --- |
 | `title` | string | The tenant's workspace name, shown to operators. It cannot be empty. |
 | `contact_email` | string | Where Mailroom sends tenant-specific notices. An empty string puts it back to the owner's email, or clears it on a tenant that a client created. |
+| `default_daily_send_limit` | integer | The [send limit](accounts.md#send-limits) a new account starts at, one of `send_limits`. The accounts that exist keep theirs. Needs `custom_send_limits`. |
 
 Only the fields passed change. Returns the tenant profile as `ping` does.

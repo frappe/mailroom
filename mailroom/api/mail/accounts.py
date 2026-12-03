@@ -7,10 +7,10 @@ from frappe.utils import sbool
 from mailroom.api.mail import aliases
 from mailroom.api.tenant import (
     MEMBERSHIP_CAP,
-    SendLimitsNotAllowedError,
     as_alias_rows,
     as_list,
     current_tenant,
+    get_send_limit,
     mail_api,
     owned,
     owned_page,
@@ -21,7 +21,6 @@ from mailroom.mail_service.doctype.mail_account.mail_account import (
     account_payloads,
     validate_password,
 )
-from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import find_send_limit
 from mailroom.mail_service.doctype.mail_send_usage.mail_send_usage import usage_history
 from mailroom.mail_service.tenancy import account_credentials, sync
 from mailroom.mail_service.tenancy import quotas as quota_rows
@@ -386,14 +385,3 @@ def delete_account(email: str) -> None:
     doc = owned("Mail Account", email)
     doc.delete(ignore_permissions=True)
     frappe.local.response["http_status_code"] = 204
-
-
-def get_send_limit(tenant, cluster: str, daily: int | None) -> str | None:
-    """The cluster's Mail Send Limit of ``daily`` recipients. A limit the tenant may not set is
-    refused rather than ignored, so the tenant learns of the setting."""
-
-    if daily is None:
-        return None
-    if not tenant.allow_custom_send_limits:
-        raise SendLimitsNotAllowedError(_("This tenant may not set send limits."))
-    return find_send_limit(cluster, daily, _("Daily Send Limit"))

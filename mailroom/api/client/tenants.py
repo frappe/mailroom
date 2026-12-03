@@ -36,8 +36,11 @@ def create_tenant(
     mail_region: str | None = None,
     limits: dict | None = None,
     allowed_ips: list[str] | None = None,
+    custom_send_limits: bool | None = None,
 ) -> dict:
     """Creates a tenant and returns its profile with its secret, which is shown only here.
+
+    ``custom_send_limits`` lets the tenant choose the daily send limits of its accounts.
 
     ``reference`` is the client's own id for the tenant. The same reference again returns the same
     tenant with a new secret, so a client that lost the answer can repeat the call. The other
@@ -60,7 +63,7 @@ def create_tenant(
             "user": create_tenant_user(),
         }
     )
-    set_profile(tenant, title, contact_email, limits, allowed_ips)
+    set_profile(tenant, title, contact_email, limits, allowed_ips, custom_send_limits)
     insert(tenant)
     frappe.local.response["http_status_code"] = 201
     return {**to_api(tenant), "secret": tenant.new_secret}
@@ -91,12 +94,13 @@ def update_tenant(
     contact_email: str | None = None,
     limits: dict | None = None,
     allowed_ips: list[str] | None = None,
+    custom_send_limits: bool | None = None,
 ) -> dict:
     """Changes only the fields passed, and only the limits named. An empty ``allowed_ips`` allows
     any address."""
 
     doc = owned_tenant(tenant)
-    set_profile(doc, title, contact_email, limits, allowed_ips)
+    set_profile(doc, title, contact_email, limits, allowed_ips, custom_send_limits)
     doc.save(ignore_permissions=True)
     return to_api(doc)
 
@@ -173,13 +177,22 @@ def get_cluster(mail_region: str | None) -> str:
     return cluster
 
 
-def set_profile(tenant, title: str | None, contact_email: str | None, limits: Any, allowed_ips: Any) -> None:
+def set_profile(
+    tenant,
+    title: str | None,
+    contact_email: str | None,
+    limits: Any,
+    allowed_ips: Any,
+    custom_send_limits: bool | None,
+) -> None:
     if title is not None:
         tenant.title = get_required("title", title)
     if contact_email is not None:
         tenant.contact_email = get_required("contact_email", contact_email)
     if allowed_ips is not None:
         tenant.allowed_ips = "\n".join(as_list(allowed_ips, ALLOWED_IPS_CAP))
+    if custom_send_limits is not None:
+        tenant.allow_custom_send_limits = int(sbool(custom_send_limits))
     tenant.update(get_limits(limits))
 
 
