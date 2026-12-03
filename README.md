@@ -196,7 +196,7 @@ The verb follows the method name (`list_` and `get_` are GETs, `update_` a PATCH
 ### How a domain goes live
 
 1. The tenant calls `check_domain`. Nothing is stored yet: the answer is a TXT record the domain
-   owner must publish at the apex, `frappe-suite-verification=<tenant id>`. The id is fixed for
+   owner must publish at the apex, `frappe-mail-verification=<tenant id>`. The id is fixed for
    the life of the tenant, so every domain it adds asks for the same record and no other tenant
    can produce it. This is what keeps one tenant from claiming another tenant's domain on a shared
    cluster. Operators adding a domain from the desk vouch for it themselves and skip this step.
