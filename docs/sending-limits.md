@@ -104,7 +104,7 @@ The Mail Account form shows today's and this month's totals: orange from 80% of 
 
 ## Moving from Mail Send Usage
 
-The patch `rename_mail_send_usage_to_mail_usage` renames the DocType with its rows, which all become rows of a Mail Account, replaces the unique key and moves the retention setting to **Mail Usage Retention (Days)** with its value. The new counters start at 0. After the deploy, run **Sync Config** on each cluster, which adds the three new events to its hook.
+The patch `rename_mail_send_usage_to_mail_usage` renames the DocType with its rows, which all become rows of a Mail Account, replaces the unique key and moves the retention setting to **Mail Usage Retention (Days)** with its value. The patch `fill_mail_usage_from_telemetry` then adds the failed and the received mail of the days in the retention from the telemetry events that Mailroom still has. It counts `delivery.dsn-perm-fail` by the sender and the `message-ingest` events by `accountId`, each one time, for the accounts and groups that exist. It leaves `sent` as it is. A day that gets its first row from the patch takes the daily limit that the account has now. A site without the telemetry store keeps the new counters at 0. After the deploy, run **Sync Config** on each cluster, which adds the three new events to its hook. Mail that arrives between the migrate and the Sync Config of a cluster is not counted.
 
 ## Moving from the RCPT hook
 

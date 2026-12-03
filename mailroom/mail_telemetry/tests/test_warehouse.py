@@ -27,7 +27,7 @@ from mailroom.mail_telemetry.outbound_scans import get_scan_rows
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.mail_telemetry.tests.test_workbooks import shipped_workbook
 from mailroom.mail_telemetry.warehouse import DATA_SOURCE, Warehouse
-from mailroom.patches import store_telemetry_times_in_utc
+from mailroom.patches import fill_mail_usage_from_telemetry, store_telemetry_times_in_utc
 from mailroom.tests.fixtures import configure_settings
 from mailroom.utils import utc_now
 
@@ -573,6 +573,70 @@ class TestWarehouse(IntegrationTestCase):
             self.run_utc_patch()
 
         self.assertEqual([row[0] for row in self.stored_times(EVENTS)], [local])
+
+    def test_the_usage_patch_adds_the_failed_and_received_mail_the_events_name(self) -> None:
+        cluster = make_cluster()
+        make_node(cluster, ipv4=ENVELOPE["host_ip"])
+        # Inserted as rows: the documents' hooks would need an active cluster to push to.
+        for doctype, email, stalwart_id in (
+            ("Mail Account", "ana@acme.test", "d"),
+            ("Mail Group", "team@acme.test", "ba"),
+        ):
+            mailbox = {
+                "doctype": doctype,
+                "email": email,
+                "cluster": cluster.name,
+                "stalwart_id": stalwart_id,
+            }
+            frappe.get_doc(mailbox).db_insert()
+            self.addCleanup(frappe.db.delete, "Mail Usage", {"account": email})
+        yesterday = NOW - timedelta(days=1)
+
+        def failed(queue_id: int, to: str, sender: str = "Ana@acme.test", **fields) -> dict:
+            data = json.dumps({"queueId": queue_id, "from": sender, "to": to})
+            return event(event="delivery.dsn-perm-fail", data=data, **fields)
+
+        def stored(queue_id: int, account_id: int, kind: str = "ham", **fields) -> dict:
+            data = json.dumps({"queueId": queue_id, "accountId": account_id, "to": ["ana@acme.test"]})
+            return event(event=f"message-ingest.{kind}", data=data, **fields)
+
+        self.stage(
+            EVENTS,
+            [
+                failed(1, "gone@example.com"),
+                failed(1, "gone@example.com"),  # the WebHook sent it again
+                failed(1, "full@example.com"),
+                failed(2, "gone@example.com", timestamp=yesterday),
+                stored(3, 3),
+                stored(4, 3, "spam"),
+                stored(4, 32),  # the same message, stored for the group too
+                # Left out: mail from outside, a mailbox the cluster does not have, a day the
+                # retention has passed, and an event that counts nothing.
+                failed(5, "ana@acme.test", sender="out@example.com"),
+                stored(6, 99),
+                stored(7, 3, timestamp=NOW - timedelta(days=40)),
+                event(data=json.dumps({"queueId": 8, "from": "ana@acme.test", "to": "bo@example.com"})),
+            ],
+        )
+        patched = patch(f"{fill_mail_usage_from_telemetry.__name__}.Warehouse", return_value=self.warehouse)
+        with patched, patch(f"{fill_mail_usage_from_telemetry.__name__}.retention_days", return_value=30):
+            fill_mail_usage_from_telemetry.execute()
+
+        rows = frappe.get_all(
+            "Mail Usage",
+            {"cluster": cluster.name},
+            ["account_type", "account", "date", "sent", "failed", "received", "spam"],
+            order_by="account, date",
+            as_list=True,
+        )
+        self.assertEqual(
+            rows,
+            (
+                ("Mail Account", "ana@acme.test", yesterday.date(), 0, 1, 0, 0),
+                ("Mail Account", "ana@acme.test", NOW.date(), 0, 2, 2, 1),
+                ("Mail Group", "team@acme.test", NOW.date(), 0, 0, 1, 0),
+            ),
+        )
 
     def test_node_and_domain_records_are_copied_beside_the_telemetry(self) -> None:
         cluster = make_cluster()
