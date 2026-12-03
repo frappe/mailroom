@@ -10,9 +10,13 @@ from typing import Any
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt
 
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, STORAGE_QUOTAS
+
+# What a tenant's Total Disk Quota is shared out among.
+HOLDER_DOCTYPES = ("Mail Account", "Mail Group")
 
 
 class QuotaHolder:
@@ -57,6 +61,51 @@ def validate(doc: Document) -> None:
             frappe.throw(_("Quota {0} must be above 0. Leave it out for no limit.").format(row.quota))
 
 
+def validate_disk_quota(doc: Document, tenant: Document) -> None:
+    """A new account or group that names no disk quota starts at its tenant's default, and a
+    tenant with a Total Disk Quota has room for a quota that is new or raised."""
+
+    if doc.flags.adopting:
+        return
+    before = doc.get_doc_before_save()
+    if before is None:
+        if doc.disk_row() is None and DISK_QUOTA not in (doc.flags.lifted_quotas or ()):
+            doc.set_disk_quota_gb(tenant.default_disk_quota_gb)
+    elif 0 < doc.disk_quota_bytes() <= before.disk_quota_bytes():
+        return
+    tenant.assert_disk_fits(doc)
+
+
+def allocated_disk_bytes(tenant: str, exclude: Document | None = None) -> int:
+    """The disk quotas of the tenant's accounts and groups together, without the one of ``exclude``."""
+
+    total = 0
+    quota = frappe.qb.DocType("Mail Quota")
+    for doctype in HOLDER_DOCTYPES:
+        holder = frappe.qb.DocType(doctype)
+        query = (
+            frappe.qb.from_(quota)
+            .join(holder)
+            .on(holder.name == quota.parent)
+            .where((quota.parenttype == doctype) & (quota.quota == DISK_QUOTA) & (holder.tenant == tenant))
+            .select(Sum(quota.value))
+        )
+        if exclude is not None and exclude.doctype == doctype:
+            query = query.where(holder.name != exclude.name)
+        total += cint(query.run()[0][0])
+    return total
+
+
+def count_without_disk_quota(tenant: str) -> int:
+    """How many of the tenant's accounts and groups have no disk quota."""
+
+    count = 0
+    for doctype in HOLDER_DOCTYPES:
+        names = frappe.get_all(doctype, {"tenant": tenant}, pluck="name")
+        count += sum(1 for quota in disk_quota_gb_by_name(doctype, names).values() if not quota)
+    return count
+
+
 def changed(before: Document, after: Document) -> bool:
     return before.quota_map() != after.quota_map()
 
@@ -65,7 +114,7 @@ def apply(doc: Document, disk_quota_gb: float | None, quotas: Any) -> None:
     """API input: ``quotas`` replaces the other rows (the disk row stays unless it names one),
     ``disk_quota_gb`` sets the disk row and wins over a ``maxDiskQuota`` inside ``quotas``.
     A limit of 0 in either lifts it; the names lifted are kept on ``doc.flags.lifted_quotas`` so
-    a default is not put back in their place."""
+    a default, the tenant's disk quota for one, is not put back in their place."""
 
     if isinstance(quotas, str) and not quotas.strip():
         quotas = None  # a form field left empty is not a request to lift every limit
@@ -79,6 +128,8 @@ def apply(doc: Document, disk_quota_gb: float | None, quotas: Any) -> None:
         doc.set("quotas", rows)
     if disk_quota_gb is not None:
         doc.set_disk_quota_gb(disk_quota_gb)
+        if flt(disk_quota_gb) <= 0:
+            doc.flags.lifted_quotas = {*(doc.flags.lifted_quotas or ()), DISK_QUOTA}
 
 
 def as_map(value: Any) -> dict[str, int]:

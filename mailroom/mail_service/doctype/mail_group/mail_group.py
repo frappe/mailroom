@@ -57,6 +57,7 @@ class MailGroup(QuotaHolder, Document):
         tenant = frappe.get_cached_doc("Mail Tenant", self.tenant)
         if self.is_new() and not self.flags.adopting:
             tenant.assert_can_add_group()
+        quotas.validate_disk_quota(self, tenant)
         quotas.validate(self)
         assert_address_available(self.email, exclude=None if self.is_new() else (self.doctype, self.name))
         sync.validate_aliases(self)

@@ -80,9 +80,11 @@ Takes `tenant`, and any of `title`, `contact_email`, `limits`, `allowed_ips` and
 
 ### Limits
 
-`limits` is an object with any of `max_domains`, `max_accounts`, `max_groups`, `max_mailing_lists` and `max_disk_gb`. Limits that you do not name stay as they are. On a new tenant, they get their defaults.
+`limits` is an object with any of `max_domains`, `max_accounts`, `max_groups`, `max_mailing_lists`, `max_disk_gb` and `default_disk_quota_gb`. Limits that you do not name stay as they are. On a new tenant, they get their defaults.
 
-Each value is a number from 0 to 2147483647, and only `max_disk_gb` can have a fraction. **0 means unlimited.** Any other value, such as text or `null`, is a 400.
+Each value is a number from 0 to 2147483647, and only `max_disk_gb` and `default_disk_quota_gb` can have a fraction. **0 means unlimited.** Any other value, such as text or `null`, is a 400.
+
+`max_disk_gb` is the disk that the accounts and groups of the tenant can have together. Only a client or an operator sets it; the tenant cannot. With a `max_disk_gb`, each account and group must have a [disk quota](accounts.md#quotas). A new or changed `max_disk_gb` is a 422 while an account or group has no disk quota, or while their quotas together are above it. To lower it, lower the quotas first. `default_disk_quota_gb` is the disk quota of a new account or group that names none, and the tenant can also set it.
 
 ## `rotate_secret`
 

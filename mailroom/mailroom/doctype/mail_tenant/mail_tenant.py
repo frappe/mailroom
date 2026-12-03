@@ -11,8 +11,9 @@ from frappe.utils import cint, flt, get_first_day, now, now_datetime, today
 
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_daily_limits, get_default_limit
 from mailroom.mail_service.stalwart import get_client
+from mailroom.mail_service.stalwart.directory import GB
 from mailroom.mail_service.stalwart.errors import StalwartError
-from mailroom.mail_service.tenancy import sync
+from mailroom.mail_service.tenancy import quotas, sync
 from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, assert_can_own, is_tenant_user
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tenancy.usage import USAGE_PROPERTIES
@@ -44,6 +45,7 @@ class MailTenant(Document):
         client: DF.Link | None
         client_reference: DF.Data | None
         contact_email: DF.Data | None
+        default_disk_quota_gb: DF.Float
         default_send_limit: DF.Link | None
         egress_pool: DF.Link | None
         enabled: DF.Check
@@ -88,6 +90,7 @@ class MailTenant(Document):
         if self.user and (self.is_new() or self.has_value_changed("user")):
             assert_can_own(self.user)  # a missing owner is the mandatory check's to report
         self.validate_limits()
+        self.validate_disk_quota()
         self.validate_stalwart_cluster()
         self.validate_send_limits()
 
@@ -237,6 +240,62 @@ class MailTenant(Document):
                 )
         if flt(self.max_disk_gb) < 0:
             frappe.throw(_("Total Disk Quota cannot be negative; 0 means unlimited."))
+        if flt(self.default_disk_quota_gb) < 0:
+            frappe.throw(_("Default Disk Quota cannot be negative; 0 means none."))
+
+    def validate_disk_quota(self) -> None:
+        """A Total Disk Quota is shared out among the accounts and groups: a new or changed one
+        is refused while one of them has no disk quota, or while they hold more together."""
+
+        total = flt(self.max_disk_gb)
+        if not total:
+            return
+        if flt(self.default_disk_quota_gb) > total:
+            frappe.throw(
+                _("Default Disk Quota cannot be above the Total Disk Quota of {0} GB.").format(gb_text(total))
+            )
+        if self.is_new() or not self.has_value_changed("max_disk_gb"):
+            return
+
+        self.lock()
+        without = quotas.count_without_disk_quota(self.name)
+        if without:
+            frappe.throw(
+                _(
+                    "{0} accounts or groups of tenant {1} have no disk quota. Give each of them one before the tenant gets a Total Disk Quota."
+                ).format(without, self.name)
+            )
+        allocated = as_gb(quotas.allocated_disk_bytes(self.name))
+        if allocated > total:
+            frappe.throw(
+                _(
+                    "The accounts and groups of tenant {0} have {1} GB of disk together. Its Total Disk Quota cannot be less."
+                ).format(self.name, gb_text(allocated))
+            )
+
+    def assert_disk_fits(self, holder: Document) -> None:
+        """With a Total Disk Quota, every account and group has a disk quota, and together
+        the quotas are within it."""
+
+        total = flt(self.max_disk_gb)
+        if not total:
+            return
+        wanted = holder.disk_quota_bytes()
+        if not wanted:
+            frappe.throw(
+                _("{0} needs a disk quota, because its tenant has a disk quota of {1} GB.").format(
+                    holder.name, gb_text(total)
+                )
+            )
+
+        self.lock()
+        free = int(total * GB) - quotas.allocated_disk_bytes(self.name, exclude=holder)
+        if wanted > free:
+            frappe.throw(
+                _("{0} cannot have {1} GB of disk: {2} GB of the tenant's {3} GB is free.").format(
+                    holder.name, gb_text(as_gb(wanted)), gb_text(as_gb(max(free, 0))), gb_text(total)
+                )
+            )
 
     def validate_send_limits(self) -> None:
         """A tenant with a cluster always has a default, one of the cluster's limits: left blank,
@@ -392,6 +451,7 @@ class MailTenant(Document):
                 "max_groups": self.max_groups,
                 "max_mailing_lists": self.max_mailing_lists,
                 "max_disk_gb": self.max_disk_gb,
+                "default_disk_quota_gb": self.default_disk_quota_gb,
                 "default_daily_send_limit": self.get_default_daily_send_limit() if cluster else None,
                 "send_limits": get_daily_limits(cluster.name) if cluster else [],
                 "custom_send_limits": bool(self.allow_custom_send_limits),
@@ -402,8 +462,19 @@ class MailTenant(Document):
                 "groups": self.group_count(),
                 "mailing_lists": self.mailing_list_count(),
                 "used_disk_bytes": self.get_mail_used_disk_bytes(),
+                "allocated_disk_gb": as_gb(quotas.allocated_disk_bytes(self.name)),
             },
         }
+
+
+def as_gb(size_bytes: int) -> float:
+    return round(size_bytes / GB, 6)
+
+
+def gb_text(size_gb: float) -> str:
+    """A size for a message: ``10`` and ``2.5``, not ``10.0``."""
+
+    return str(flt(size_gb, 3)).removesuffix(".0")
 
 
 def on_doctype_update() -> None:
