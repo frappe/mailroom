@@ -2,8 +2,8 @@
 
 A row without a credential id is created on the cluster when the account saves and its secret is
 shown once; a row taken out is revoked once the save commits. The description "Suite Cloud"
-is reserved for the credential Mailroom itself mints: the app password is the tenant's login
-and is always present and first; the API key exists only once an operator rotates it.
+is reserved for the credential a rotation mints: the app password is the tenant's login, which
+exists once the tenant asks for it; the API key exists once an operator rotates it. Either is listed first.
 """
 
 import ipaddress
@@ -17,8 +17,8 @@ from mailroom.mail_service.stalwart.credentials import Credential
 from mailroom.mail_service.stalwart.errors import StalwartError, StalwartRejectedError
 from mailroom.utils import local_datetime, utc_iso
 
-# Accounts on live clusters hold their login under this name. Under another one, a save would mint a
-# second login and could revoke the one in use to make room for it.
+# Accounts on live clusters hold their login under this name. Under another one, a rotation would
+# mint a second login and leave the one in use behind.
 SITE_LOGIN = "Suite Cloud"
 DEFAULT_LIMIT = 10
 PROPERTIES = ["id", "description", "createdAt", "expiresAt", "allowedIps"]
@@ -30,11 +30,10 @@ class Kind:
     quota: str
     label: str
     plural: str
-    always_present: bool  # the SITE_LOGIN row is minted whenever it is missing
 
 
-APP_PASSWORDS = Kind("app_passwords", "maxAppPasswords", "App password", "app passwords", always_present=True)
-API_KEYS = Kind("api_keys", "maxApiKeys", "API key", "API keys", always_present=False)
+APP_PASSWORDS = Kind("app_passwords", "maxAppPasswords", "App password", "app passwords")
+API_KEYS = Kind("api_keys", "maxApiKeys", "API key", "API keys")
 KINDS = (APP_PASSWORDS, API_KEYS)
 
 
@@ -47,7 +46,7 @@ def apply_default_limits(doc) -> None:
 
 
 def validate(doc) -> None:
-    """Well-formed IPs, the SITE_LOGIN row only where Mailroom put it, and rows within the limit."""
+    """Well-formed IPs, the SITE_LOGIN row only where a rotation put it, and rows within the limit."""
 
     before = doc.get_doc_before_save()
     for kind in KINDS:
@@ -73,7 +72,7 @@ def validate(doc) -> None:
                 )
 
         limit = doc.quota_map().get(kind.quota)
-        place_site_login(doc, kind, limit)
+        place_site_login(doc, kind)
         if limit and len(doc.get(kind.field)) > limit:
             frappe.throw(_("The account may have at most {0} {1}.").format(limit, kind.plural))
 
@@ -85,34 +84,12 @@ def keep_mirror(doc, before, kind: Kind) -> None:
         frappe.throw(_("Enable the account before changing its {0}.").format(kind.plural))
 
 
-def place_site_login(doc, kind: Kind, limit: int | None) -> None:
+def place_site_login(doc, kind: Kind) -> None:
     rows = [r for r in doc.get(kind.field) if r.description == SITE_LOGIN]
     if len(rows) > 1:
         frappe.throw(_("{0} is listed twice.").format(SITE_LOGIN))
     if rows:
-        login = rows[0]
-    elif kind.always_present:
-        login = append_site_login(doc, kind)
-        make_room(doc, kind, limit)
-    else:
-        return
-    reorder(doc, kind, [login, *[r for r in doc.get(kind.field) if r is not login]])
-
-
-def append_site_login(doc, kind: Kind):
-    row = doc.append(kind.field, {"description": SITE_LOGIN})
-    row.flags.site_login = True
-    return row
-
-
-def make_room(doc, kind: Kind, limit: int | None) -> None:
-    """The tenant's login outranks the oldest of the other credentials when the account is full."""
-
-    while limit and len(doc.get(kind.field)) > limit:
-        existing = [r for r in doc.get(kind.field) if r.credential_id and r.description != SITE_LOGIN]
-        if not existing:
-            return
-        doc.get(kind.field).remove(min(existing, key=lambda r: str(r.created_at or "")))
+        reorder(doc, kind, [rows[0], *[r for r in doc.get(kind.field) if r is not rows[0]]])
 
 
 def reorder(doc, kind: Kind, rows: list) -> None:
@@ -149,8 +126,7 @@ def rotate_site_login(doc, kind: Kind) -> str:
     if doc.stalwart_id and not doc.get(kind.field):
         load(doc, kind)  # an account mirrored for the first time: the old credential must be known to go
     doc.set(kind.field, [r for r in doc.get(kind.field) if r.description != SITE_LOGIN])
-    if not kind.always_present:
-        append_site_login(doc, kind)
+    doc.append(kind.field, {"description": SITE_LOGIN}).flags.site_login = True
     doc.flags.secrets_in_response = True
     doc.save(ignore_permissions=True)
     return site_login_secret(doc, kind)

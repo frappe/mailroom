@@ -162,7 +162,7 @@ Mailroom uses new names for the objects and files that Suite Cloud made on its s
 
 Do not install a token, upgrade a node or provision a server before step 3. Each job replaces `SUITE_CLOUD_TOKEN` with `MAILROOM_TOKEN`, and the old WebHooks still need the old variable. **Install Mailroom Tokens** pushes the config first, but a job for one server does not.
 
-Mailroom keeps one old name. The app password that a tenant uses for the mail access of an account is still called `Suite Cloud`. Do not change it: the next save of each account would make a second password, and could revoke the one in use.
+Mailroom keeps one old name. The app password that a tenant uses for the mail access of an account is still called `Suite Cloud`. Do not change it: the next rotation of each account would make a second password, and the one in use would stay.
 
 `mailroom/mail_service/cluster/old_names.py` lists the old names. Delete it, and the cleanup tasks in `install-rspamd.yml`, after every cluster is moved.
 

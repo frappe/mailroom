@@ -135,7 +135,6 @@ def create_account(
     )
     quota_rows.apply(doc, disk_quota_gb, quotas)
     doc.flags.password = password
-    doc.flags.secrets_in_response = True
     doc.insert(ignore_permissions=True)
 
     # The list memberships are separate cluster calls after the insert: if one fails the row
@@ -153,9 +152,7 @@ def create_account(
         raise
 
     frappe.local.response["http_status_code"] = 201
-    # Returned once; rotate_app_password issues a fresh one later. Mailroom stores neither it
-    # nor the account's own password.
-    return {**doc.to_api(), "app_password": account_credentials.site_login_secret(doc, APP_PASSWORDS)}
+    return doc.to_api()
 
 
 @frappe.whitelist(methods=["PATCH"])
@@ -212,7 +209,8 @@ def set_password(email: str, password: str) -> None:
 @frappe.whitelist(methods=["POST"])
 @mail_api
 def rotate_app_password(email: str) -> dict:
-    """Mints a new app password for the account, revokes the previous one, and returns it once."""
+    """Mints the tenant's own app password for the account and returns it once. The one that an
+    earlier call minted is revoked."""
 
     return {"app_password": owned("Mail Account", email, for_update=True).mint_app_password()}
 
@@ -330,14 +328,8 @@ def update_credential(kind: Kind, email: str, id: str, description, expires_at, 
 
 
 def delete_credential(kind: Kind, email: str, id: str) -> None:
-    """Revokes one credential; the tenant's own app password is rotated, never deleted."""
-
     doc = owned("Mail Account", email, for_update=True)
     row = account_credentials.row_by_id(doc, kind, id)
-    if row.description == account_credentials.SITE_LOGIN and kind.always_present:
-        frappe.throw(
-            _("Use rotate_app_password for the {0} app password.").format(account_credentials.SITE_LOGIN)
-        )
     doc.remove(row)
     doc.save(ignore_permissions=True)
     frappe.local.response["http_status_code"] = 204

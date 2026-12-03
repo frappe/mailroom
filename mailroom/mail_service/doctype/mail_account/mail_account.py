@@ -265,7 +265,7 @@ class MailAccount(QuotaHolder, Document):
     # --- Mailroom credentials ---------------------------------------------------------------
 
     def mint_app_password(self) -> str:
-        """Replaces the tenant's login; the previous one is revoked once the save commits."""
+        """Mints the tenant's login; the one minted before it is revoked once the save commits."""
 
         return account_credentials.rotate_site_login(self, APP_PASSWORDS)
 
