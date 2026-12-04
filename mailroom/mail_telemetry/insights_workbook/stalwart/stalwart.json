@@ -5472,16 +5472,11 @@
      "filters": [
       {
        "column": {
-        "column_name": "event",
+        "column_name": "failed",
         "type": "column"
        },
-       "operator": "in",
-       "value": [
-        "delivery.failed",
-        "delivery.dsn-perm-fail",
-        "delivery.dsn-temp-fail",
-        "delivery.double-bounce"
-       ]
+       "operator": ">",
+       "value": 0
       },
       {
        "column": {
@@ -5517,7 +5512,7 @@
        "measure": {
         "data_type": "Integer",
         "expression": {
-         "expression": "count()",
+         "expression": "sum(failed)",
          "type": "expression"
         },
         "measure_name": "Send Failures"
@@ -5529,9 +5524,9 @@
    },
    "description": null,
    "folder": null,
-   "info": "Outbound: deliveries that failed or bounced, attributed by the sender's domain.",
+   "info": "From Mail Usage: the recipients a message did not reach, on the day the delivery failed for good.",
    "name": "stalwart-send-failures-by-tenant",
-   "query": "stalwart-events-by-tenant",
+   "query": "stalwart-usage-by-tenant",
    "sort_order": 64,
    "title": "Send Failures by Tenant",
    "workbook": "stalwart"
@@ -5707,11 +5702,11 @@
      "filters": [
       {
        "column": {
-        "column_name": "event",
+        "column_name": "sent",
         "type": "column"
        },
-       "operator": "=",
-       "value": "delivery.delivered"
+       "operator": ">",
+       "value": 0
       },
       {
        "column": {
@@ -5747,7 +5742,7 @@
        "measure": {
         "data_type": "Integer",
         "expression": {
-         "expression": "count()",
+         "expression": "sum(sent)",
          "type": "expression"
         },
         "measure_name": "Sent"
@@ -5759,9 +5754,9 @@
    },
    "description": null,
    "folder": null,
-   "info": "Outbound: delivery.delivered, attributed to the tenant by the sender's domain.",
+   "info": "From Mail Usage: the recipients the mail servers accepted from the tenant's accounts and groups.",
    "name": "stalwart-sent-by-tenant",
-   "query": "stalwart-events-by-tenant",
+   "query": "stalwart-usage-by-tenant",
    "sort_order": 63,
    "title": "Sent by Tenant",
    "workbook": "stalwart"
@@ -6173,11 +6168,11 @@
      "filters": [
       {
        "column": {
-        "column_name": "event",
+        "column_name": "spam",
         "type": "column"
        },
-       "operator": "=",
-       "value": "message-ingest.spam"
+       "operator": ">",
+       "value": 0
       },
       {
        "column": {
@@ -6213,7 +6208,7 @@
        "measure": {
         "data_type": "Integer",
         "expression": {
-         "expression": "count()",
+         "expression": "sum(spam)",
          "type": "expression"
         },
         "measure_name": "Received Spam"
@@ -6225,9 +6220,9 @@
    },
    "description": null,
    "folder": null,
-   "info": "Inbound: message-ingest.spam, attributed to the tenant by the recipient's domain. The spam verdict is this server's own filter.",
+   "info": "From Mail Usage: the received messages the spam filter marked. The spam verdict is this server's own filter.",
    "name": "stalwart-spam-received-by-tenant",
-   "query": "stalwart-events-by-tenant",
+   "query": "stalwart-usage-by-tenant",
    "sort_order": 65,
    "title": "Spam Received by Tenant",
    "workbook": "stalwart"
@@ -6719,7 +6714,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if(event == 'delivery.delivered')",
+       "expression": "sum(sent)",
        "type": "expression"
       },
       "measure_name": "Sent"
@@ -6727,7 +6722,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if((event == 'delivery.failed') | (event == 'delivery.dsn-perm-fail'))",
+       "expression": "sum(failed)",
        "type": "expression"
       },
       "measure_name": "Send Failures"
@@ -6735,7 +6730,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if((event == 'message-ingest.ham') | (event == 'message-ingest.spam'))",
+       "expression": "sum(received)",
        "type": "expression"
       },
       "measure_name": "Received"
@@ -6743,7 +6738,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if(event == 'message-ingest.spam')",
+       "expression": "sum(spam)",
        "type": "expression"
       },
       "measure_name": "Received Spam"
@@ -6752,9 +6747,9 @@
    },
    "description": null,
    "folder": null,
-   "info": "Sent and Send Failures are outbound mail by the sender's domain; Received and Received Spam are inbound mail by the recipient's domain.",
+   "info": "From Mail Usage, by UTC day. Sent is the recipients the mail servers accepted from the tenant's accounts and groups, and Send Failures the recipients a message did not reach. Received and Received Spam are the messages stored in their mailboxes.",
    "name": "stalwart-tenant-overview",
-   "query": "stalwart-events-by-tenant",
+   "query": "stalwart-usage-by-tenant",
    "sort_order": 66,
    "title": "Tenant Overview",
    "workbook": "stalwart"
@@ -6786,7 +6781,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if(event == 'delivery.delivered')",
+       "expression": "sum(sent)",
        "type": "expression"
       },
       "id": "Sent",
@@ -6795,7 +6790,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if((event == 'message-ingest.ham') | (event == 'message-ingest.spam'))",
+       "expression": "sum(received)",
        "type": "expression"
       },
       "id": "Received",
@@ -6804,7 +6799,7 @@
      {
       "data_type": "Integer",
       "expression": {
-       "expression": "count_if(event == 'message-ingest.spam')",
+       "expression": "sum(spam)",
        "type": "expression"
       },
       "id": "Received Spam",
@@ -6818,7 +6813,7 @@
    "folder": null,
    "info": null,
    "name": "stalwart-tenant-readings",
-   "query": "stalwart-events-by-tenant",
+   "query": "stalwart-usage-by-tenant",
    "sort_order": 62,
    "title": "Tenant Readings",
    "workbook": "stalwart"
@@ -9913,7 +9908,7 @@
    "items": [
     {
      "default_operator": "within",
-     "default_value": "Last 1 Day (include current)",
+     "default_value": "Last 7 Day (include current)",
      "filter_name": "Date Range",
      "filter_type": "Date",
      "icon": "calendar",
@@ -9925,32 +9920,32 @@
       "y": 0
      },
      "links": {
-      "stalwart-send-failures-by-tenant": "`stalwart-events-by-tenant`.`timestamp`",
-      "stalwart-sent-by-tenant": "`stalwart-events-by-tenant`.`timestamp`",
-      "stalwart-spam-received-by-tenant": "`stalwart-events-by-tenant`.`timestamp`",
-      "stalwart-tenant-overview": "`stalwart-events-by-tenant`.`timestamp`",
-      "stalwart-tenant-readings": "`stalwart-events-by-tenant`.`timestamp`"
+      "stalwart-send-failures-by-tenant": "`stalwart-usage-by-tenant`.`date`",
+      "stalwart-sent-by-tenant": "`stalwart-usage-by-tenant`.`date`",
+      "stalwart-spam-received-by-tenant": "`stalwart-usage-by-tenant`.`date`",
+      "stalwart-tenant-overview": "`stalwart-usage-by-tenant`.`date`",
+      "stalwart-tenant-readings": "`stalwart-usage-by-tenant`.`date`"
      },
      "type": "filter"
     },
     {
      "default_operator": "in",
-     "filter_name": "Host",
+     "filter_name": "Cluster",
      "filter_type": "String",
-     "icon": "server",
+     "icon": "filter",
      "layout": {
       "h": 2,
-      "i": "filter-host",
+      "i": "filter-cluster",
       "w": 4,
       "x": 4,
       "y": 0
      },
      "links": {
-      "stalwart-send-failures-by-tenant": "`stalwart-events-by-tenant`.`host`",
-      "stalwart-sent-by-tenant": "`stalwart-events-by-tenant`.`host`",
-      "stalwart-spam-received-by-tenant": "`stalwart-events-by-tenant`.`host`",
-      "stalwart-tenant-overview": "`stalwart-events-by-tenant`.`host`",
-      "stalwart-tenant-readings": "`stalwart-events-by-tenant`.`host`"
+      "stalwart-send-failures-by-tenant": "`stalwart-usage-by-tenant`.`cluster`",
+      "stalwart-sent-by-tenant": "`stalwart-usage-by-tenant`.`cluster`",
+      "stalwart-spam-received-by-tenant": "`stalwart-usage-by-tenant`.`cluster`",
+      "stalwart-tenant-overview": "`stalwart-usage-by-tenant`.`cluster`",
+      "stalwart-tenant-readings": "`stalwart-usage-by-tenant`.`cluster`"
      },
      "type": "filter"
     },
@@ -9967,11 +9962,11 @@
       "y": 0
      },
      "links": {
-      "stalwart-send-failures-by-tenant": "`stalwart-events-by-tenant`.`tenant_label`",
-      "stalwart-sent-by-tenant": "`stalwart-events-by-tenant`.`tenant_label`",
-      "stalwart-spam-received-by-tenant": "`stalwart-events-by-tenant`.`tenant_label`",
-      "stalwart-tenant-overview": "`stalwart-events-by-tenant`.`tenant_label`",
-      "stalwart-tenant-readings": "`stalwart-events-by-tenant`.`tenant_label`"
+      "stalwart-send-failures-by-tenant": "`stalwart-usage-by-tenant`.`tenant_label`",
+      "stalwart-sent-by-tenant": "`stalwart-usage-by-tenant`.`tenant_label`",
+      "stalwart-spam-received-by-tenant": "`stalwart-usage-by-tenant`.`tenant_label`",
+      "stalwart-tenant-overview": "`stalwart-usage-by-tenant`.`tenant_label`",
+      "stalwart-tenant-readings": "`stalwart-usage-by-tenant`.`tenant_label`"
      },
      "type": "filter"
     },
@@ -10271,7 +10266,7 @@
  "folders": [],
  "idx": 0,
  "is_standard": 1,
- "modified": "2026-12-01 16:00:00.000000",
+ "modified": "2026-12-04 05:03:28.000000",
  "modified_by": "Administrator",
  "module": "Mail Telemetry",
  "name": "stalwart",
@@ -10731,46 +10726,42 @@
    "use_live_connection": 1,
    "workbook": "stalwart"
   },
-  "stalwart-events-by-tenant": {
+  "stalwart-usage-by-tenant": {
    "folder": null,
    "is_builder_query": 1,
    "is_native_query": 0,
    "is_script_query": 0,
-   "name": "stalwart-events-by-tenant",
+   "name": "stalwart-usage-by-tenant",
    "operations": [
     {
      "table": {
-      "query_name": "stalwart-events",
-      "type": "query",
-      "workbook": "stalwart"
+      "data_source": "Site DB",
+      "table_name": "tabMail Usage",
+      "type": "table"
      },
      "type": "source"
     },
     {
      "join_condition": {
       "left_column": {
-       "column_name": "tenant_domain",
-       "type": "column"
-      },
-      "right_column": {
-       "column_name": "domain",
-       "type": "column"
-      }
-     },
-     "join_type": "inner",
-     "select_columns": [
-      {
        "column_name": "tenant",
        "type": "column"
       },
+      "right_column": {
+       "column_name": "name",
+       "type": "column"
+      }
+     },
+     "join_type": "left",
+     "select_columns": [
       {
-       "column_name": "tenant_title",
+       "column_name": "title",
        "type": "column"
       }
      ],
      "table": {
-      "data_source": "mailroom_telemetry",
-      "table_name": "mail_domains",
+      "data_source": "Site DB",
+      "table_name": "tabMail Tenant",
       "type": "table"
      },
      "type": "join"
@@ -10778,15 +10769,28 @@
     {
      "data_type": "String",
      "expression": {
-      "expression": "concat(tenant_title, ' (', substring(tenant, 24, 12), ')')",
+      "expression": "concat(title, ' (', substring(tenant, 24, 12), ')')",
       "type": "expression"
      },
      "new_name": "tenant_label",
      "type": "mutate"
+    },
+    {
+     "column_names": [
+      "tenant",
+      "tenant_label",
+      "cluster",
+      "date",
+      "sent",
+      "failed",
+      "received",
+      "spam"
+     ],
+     "type": "select"
     }
    ],
    "sort_order": 2,
-   "title": "Events by Tenant",
+   "title": "Mail Usage by Tenant",
    "use_live_connection": 1,
    "workbook": "stalwart"
   },
