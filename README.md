@@ -287,8 +287,7 @@ roles, points DNS at Unbound and pins the release the server supports; and Stalw
 all its DNS servers by measured speed rather than in order, so nodes resolve through a local
 Unbound only (a public fallback would answer too, and blocklists refuse public resolvers).
 
-Still unverified on a live server: the egress gateway (relay listeners, connection strategy),
-multi-node registry leases with a Redis coordinator, and node upgrades.
+Egress gateways and IP pools (relay listeners, connection strategy), multi-node registry leases with a Redis coordinator, and node upgrades have been tested on a live production cluster.
 
 ## License
 
