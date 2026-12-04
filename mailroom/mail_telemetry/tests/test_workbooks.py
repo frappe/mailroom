@@ -108,27 +108,24 @@ class TestShippedWorkbooks(unittest.TestCase):
             self.assertNotIn("data", mutate["expression"]["expression"])
         self.assertLessEqual({column.name for column in EVENT_DATA_COLUMNS}, set(selected["column_names"]))
 
-    def test_the_sending_usage_query_reads_fields_the_doctypes_have(self) -> None:
-        """The query names Mail Usage columns; a renamed field fails here,
+    def test_the_usage_queries_read_fields_the_doctypes_have(self) -> None:
+        """The queries name Mail Usage columns; a renamed field fails here,
         not on an operator's dashboard."""
 
         def fields(doctype: str) -> set[str]:
             path = MAIL_DOCTYPES / doctype / f"{doctype}.json"
             return {field["fieldname"] for field in json.loads(path.read_text())["fields"]} | FRAME_COLUMNS
 
-        operations = shipped_workbook("stalwart")["queries"]["stalwart-sending-usage"]["operations"]
-        source = operations[0]
-        self.assertEqual(source["table"]["table_name"], "tabMail Usage")
-        usage_fields = {
-            "account",
-            "tenant",
-            "cluster",
-            "date",
-            "sent",
-            "send_limit",
-            "reported_at",
-        }
-        self.assertLessEqual(usage_fields, fields("mail_usage"))
+        queries = shipped_workbook("stalwart")["queries"]
+        computed = {"tenant_label", "limit_used", "is_current"}
+        for name in ("stalwart-sending-usage", "stalwart-usage-by-tenant"):
+            operations = queries[name]["operations"]
+            selected = next(op for op in operations if op["type"] == "select")["column_names"]
+            with self.subTest(query=name):
+                self.assertEqual(operations[0]["table"]["table_name"], "tabMail Usage")
+                self.assertLessEqual(set(selected) - computed, fields("mail_usage"))
+
+        operations = queries["stalwart-sending-usage"]["operations"]
         # A day on which an account or group only received mail stays out of the sending charts.
         kept = operations[1]["filters"][0]
         self.assertEqual((kept["column"]["column_name"], kept["operator"], kept["value"]), ("sent", ">", 0))
