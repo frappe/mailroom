@@ -13,6 +13,7 @@ from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
 from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
+from mailroom.mail_service.stalwart.errors import StalwartError
 from mailroom.mail_service.tenancy import account_credentials, quotas, sync
 from mailroom.mail_service.tenancy.account_credentials import API_KEYS, APP_PASSWORDS
 from mailroom.mail_service.tenancy.addresses import (
@@ -240,11 +241,7 @@ class MailAccount(QuotaHolder, Document):
 
         role = client.roles.find_by_description(DISABLED_ROLE_DESCRIPTION)
         if not role:
-            frappe.throw(
-                _("The mail server is missing the {0} role. Contact the Mailroom operators.").format(
-                    DISABLED_ROLE_DESCRIPTION
-                )
-            )
+            raise StalwartError(f"The cluster has no {DISABLED_ROLE_DESCRIPTION} role.", "Role")
         client.accounts.set_roles(self.stalwart_id, [role["id"]])
 
     # --- actions -------------------------------------------------------------------------
