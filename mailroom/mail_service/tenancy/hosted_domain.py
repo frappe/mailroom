@@ -104,5 +104,6 @@ def assert_not_hosted(doc) -> None:
 
     if doc.hosted:
         frappe.throw(
-            _("{0} is managed by Mailroom and cannot be changed.").format(doc.name), HostedObjectError
+            _("The domain {0} is set up for you and cannot be changed or deleted.").format(doc.name),
+            HostedObjectError,
         )

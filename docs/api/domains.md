@@ -28,6 +28,7 @@ A domain is **active** when it is enabled and verified. Only then does the clust
   "allow_relaying": false,
   "publish_client_discovery_records": false,
   "is_verified": true,
+  "is_hosted": false,
   "last_verified_at": "2026-03-04T05:06:07+00:00",
   "created_at": "2026-02-01T09:00:00+00:00",
   "dns_record_groups": [ { "key": "authentication_records", "label": "Email Authentication", "description": "…", "is_mandatory": true } ],
@@ -43,6 +44,7 @@ A domain is **active** when it is enabled and verified. Only then does the clust
 | `sub_addressing` | Whether `user+tag@domain` delivers to `user@domain` |
 | `allow_relaying` | Whether the cluster forwards mail for addresses it does not hold to the domain's MX, for split delivery |
 | `publish_client_discovery_records` | Whether the SRV, autoconfig and MTA-STS records for mail client auto-setup are listed. Off by default, because the cluster has no certificate for customer hostnames. |
+| `is_hosted` | Whether a client set the domain up in the Tenant Mail Zone. The tenant can read such a domain, but `update_domain` and `delete_domain` answer 403 `HostedObjectError`. |
 
 ## `check_domain`
 

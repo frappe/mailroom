@@ -5,6 +5,7 @@ from frappe.tests import IntegrationTestCase
 
 from mailroom.api.mail import accounts, domains, groups, mailing_lists, meta
 from mailroom.api.tenant import (
+    ClusterFailedError,
     ClusterUnavailableError,
     TenantAddressError,
     TenantAuthError,
@@ -965,3 +966,12 @@ class TestDirectoryApi(TenantApiTestCase):
         self.assertEqual(ctx.exception.http_status_code, 422)
         self.assertIn("did not accept the change: Address carol already exists", str(ctx.exception))
         self.assertFalse(frappe.db.exists("Mail Account", "carol@acme.com"))
+
+    def test_a_cluster_without_the_disabled_role_is_a_failure_of_the_cluster(self) -> None:
+        domains.create_domain("acme.com")
+        self.verify("acme.com")
+        accounts.create_account("carol@acme.com", "secret-pw")
+        self.fake.objects["Role"].clear()
+        with self.assertRaises(ClusterFailedError) as ctx:
+            accounts.set_account_enabled("carol@acme.com", False)
+        self.assertEqual(ctx.exception.http_status_code, 502)
