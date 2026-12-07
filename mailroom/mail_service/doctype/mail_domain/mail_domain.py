@@ -385,6 +385,7 @@ def domain_payload(row) -> dict:
         "allow_relaying": bool(row.allow_relaying),
         "publish_client_discovery_records": bool(row.publish_client_discovery_records),
         "is_verified": bool(row.is_verified),
+        "is_hosted": bool(row.hosted),
         "last_verified_at": utc_iso(row.last_verified_at),
         "created_at": utc_iso(row.creation),
     }
@@ -400,6 +401,7 @@ DOMAIN_FIELDS = [
     "allow_relaying",
     "publish_client_discovery_records",
     "is_verified",
+    "hosted",
     "last_verified_at",
     "creation",
 ]

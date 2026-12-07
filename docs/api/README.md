@@ -77,6 +77,7 @@ An error answers `{"errors": [{"type": "<exception>", "message": "<text>"}]}` wi
 | 403 | `PermissionError` | No credentials at all, a verb that does not match the method, or a caller without the role |
 | 403 | `TenantSuspendedError` | The tenant is suspended or archived |
 | 403 | `TenantAddressError` | The request did not come from one of the tenant's allowed addresses |
+| 403 | `HostedObjectError` | The domain is a hosted one, which the tenant cannot change or delete |
 | 404 | `DoesNotExistError` | The object does not exist, or belongs to another tenant |
 | 409 | `DuplicateEntryError` | The address or domain is already taken |
 | 422 | `ValidationError` | Mailroom refused the change: a limit, a rule, an inactive domain |

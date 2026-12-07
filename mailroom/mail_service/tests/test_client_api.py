@@ -7,7 +7,9 @@ from frappe.utils.password import get_decrypted_password
 
 from mailroom.api import client as client_api
 from mailroom.api.client import domains, tenants
+from mailroom.api.mail import domains as tenant_domains
 from mailroom.api.tenant import InvalidInputError, authenticate
+from mailroom.mail_service.tenancy.hosted_domain import HostedObjectError
 from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, TENANT_ROLE, is_tenant_user
 from mailroom.mail_service.tests.fixtures import (
     TENANT_OWNER,
@@ -407,6 +409,27 @@ class TestHostedDomains(ClientFixtures, TenantApiTestCase):
         self.assertRaises(
             frappe.DoesNotExistError, domains.verify_hosted_domain, self.new_tenant, "own.example"
         )
+
+    def test_the_tenant_is_told_which_domain_is_hosted_and_cannot_change_or_delete_it(self) -> None:
+        domains.create_hosted_domain(self.new_tenant, "acme")
+        frappe.set_user("Administrator")
+        frappe.get_doc(
+            {"doctype": "Mail Domain", "domain_name": "own.example", "tenant": self.new_tenant}
+        ).insert()
+        self.act_as(frappe.get_doc("Mail Tenant", self.new_tenant))
+
+        listed = {row["domain"]: row["is_hosted"] for row in tenant_domains.list_domains()}
+        self.assertEqual(listed, {self.name: True, "own.example": False})
+        self.assertTrue(tenant_domains.get_domain(self.name)["is_hosted"])
+
+        for change in (
+            lambda: tenant_domains.update_domain(self.name, description="Ours"),
+            lambda: tenant_domains.delete_domain(self.name),
+        ):
+            with self.assertRaises(HostedObjectError) as refused:
+                change()
+            self.assertNotIn("Mailroom", str(refused.exception))
+        self.assertTrue(frappe.db.exists("Mail Domain", self.name))
 
 
 class TestClientHttp(ClientFixtures, HttpTestCase):
