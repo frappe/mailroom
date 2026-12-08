@@ -40,7 +40,9 @@ CI runs each test module on its own, in four jobs: Core (`mailroom/tests`), Mail
 
 The tests create records under `.frappe.test` and delete only those. So you can run them on the site that holds your real cluster and zones.
 
-`test_delivery` sends mail through a local Stalwart. It needs the `stalwart` binary of the default Stalwart version on your `PATH`: **Mailroom Settings > Stalwart Version**, or `DEFAULT_CONFIG` in `mailroom/utils/__init__.py` when that is blank. Without it, the test is skipped.
+`test_delivery` sends mail through a local Stalwart, and `test_external_stalwart` registers one as an external cluster. They need the `stalwart` binary of the default Stalwart version on your `PATH`: **Mailroom Settings > Stalwart Version**, or `DEFAULT_CONFIG` in `mailroom/utils/__init__.py` when that is blank. Without it, they are skipped.
+
+While tests run, Mailroom reaches a cluster only at a host name under `.test`, so a test can never touch a real one. `test_external_stalwart` gives its local Stalwart such a name and resolves it to `127.0.0.1` for the test.
 
 Lint with the Ruff version CI pins:
 
@@ -98,6 +100,17 @@ Then set up the cluster:
 10. Wait for the certificate. Then **Finish Bootstrap** runs, by hand or from the five-minute job, and the cluster turns **Active**.
 
 The [README](../README.md#setting-up-a-cluster-step-by-step) explains each step and how to add more nodes.
+
+### An external cluster instead
+
+Without a VPS you can still try the directory and the tenant API against a Stalwart you run yourself, as an [external cluster](../README.md#an-external-cluster). Mailroom does not install or configure such a server; it needs only the URL of its management API and an administrator's login.
+
+1. Run Stalwart where the bench reaches it, for example the release binary on a loopback port, and set it up with its own setup page.
+2. On the server, make an account with the **Admin** role and a password.
+3. Create a **Stalwart Cluster** with **Cluster Type** External, the **Base URL** (`http://127.0.0.1:8080`) and that account's address and password.
+4. Click **Verify Connection**. The cluster turns **Active**.
+
+There are no nodes, DNS records, telemetry or outbound scan to try on it.
 
 ## 5. A Cloudflare tunnel
 

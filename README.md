@@ -47,7 +47,7 @@ The tenant API has two parts: `mailroom.api.tenant` (authentication, `ping`, the
 | **DNS Zone** | A domain you own (for example `frappemail.com`) plus the login for the DNS provider that manages it. Mailroom publishes server records there. You can have several zones; each cluster picks one. |
 | **Mail Store** | Where a cluster keeps its data: a PostgreSQL or MySQL database, an S3 bucket for message bodies, Redis for shared memory, and optionally a search engine. A cluster can also give its outbound spam scanner a Redis store. |
 | **Mail Region** | A place with a cluster, for example `bom` (Mumbai). Its code names the cluster's hosts under the DNS zone, and a new tenant can be placed in it. |
-| **Stalwart Cluster** | One mail service per Mail Region, shared by the tenants placed there: its public hostname (`mail.bom.frappemail.com`), its stores, its admin credentials and an SSH key for its servers. |
+| **Stalwart Cluster** | One mail service per Mail Region, shared by the tenants placed there: its public hostname (`mail.bom.frappemail.com`), its stores, its admin credentials and an SSH key for its servers. A cluster of the type **External** is a Stalwart that someone else runs: it holds only the server's management URL and a login, see [An external cluster](#an-external-cluster). |
 | **Stalwart Node** | One server (VPS) that runs Stalwart for a cluster. Nodes share the same stores, so any node can serve any user. |
 | **Egress Gateway** and **Egress IP Pool** | Optional extra servers used only for sending. A pool is a set of IP addresses; a domain, a tenant or a whole cluster can be told to send through it. |
 | **DNS Record** | One record Mailroom keeps in a zone (a node's address, the cluster's round-robin entry, the SPF list, and so on). Records are created and removed together with the thing that needs them. |
@@ -135,6 +135,56 @@ OTLP starts only when Stalwart starts. These jobs restart Stalwart:
 3. **Install Mailroom Tokens** on a cluster where every server has its token pushes and restarts again. Run it when step 2 failed. Its error shows on the cluster's form.
 
 The servers restart in parallel jobs, not one at a time. **Rotate Mailroom Token** on a node or gateway form makes a new secret and restarts Stalwart on that server. A change of the metrics interval or of **Public URL** takes effect after Install Mailroom Tokens. A Sync Config alone does not restart Stalwart.
+
+### An external cluster
+
+A Stalwart that Mailroom did not install can serve tenants too, for example the server a customer
+already runs. Mailroom manages it only through its management API. It never reaches it over SSH,
+and has no node, store, DNS record, certificate or gateway for it.
+
+1. On the server, pick or make an account with the **Admin** role. It signs in with its full
+   address, for example `ops@example.com`. An API key of that account is optional.
+2. Create a **Stalwart Cluster** with **Cluster Type** External. The type cannot be changed later.
+   Enter the **Base URL** of the management API (`https://mail.example.com`, without a path), the
+   **Admin Username** and **Admin Password**, and the **API Key** when there is one. The
+   **Hostname** names the record and is what tenants are told as their mail host; left blank, it is
+   the host of the URL. A **Mail Region** is optional and fixed once saved: with one, the cluster
+   takes the tenants placed in that region; without one, it takes tenants only as the default
+   cluster.
+3. Click **Verify Connection**. Mailroom signs in with each credential, checks that the login may
+   manage the server, pushes its own settings and reloads them. Only then is the cluster
+   **Active**, and only an Active cluster takes tenants. A failure says what went wrong (the
+   server did not answer, it refused the credentials, the login is not an administrator, or it
+   refused the settings) and leaves the cluster Pending.
+
+Mailroom uses the Base URL for every call, also where the server's session names another URL as
+its own. Tenants get the same URL as `jmap_url`, so it must be one their users can reach. On an
+Active cluster a save that changes the URL or a credential signs in again first, and is refused
+when that fails. With an API key Mailroom works with the key; the admin login is still what app
+passwords and API keys of accounts are made with (a sign-in as `account%admin`), so a cluster
+that holds only a key refuses those with a message that says so.
+
+Of the server's settings Mailroom writes only these, each under a name of its own:
+
+- the role of a disabled account, `suite-disabled`;
+- one inbound throttle per [Mail Send Limit](docs/sending-limits.md) of the cluster
+  (`mailroom-send-limit-<n>`) and the submission rate (`mailroom-submission-rate`);
+- the accounts' limit keys, in the lookup namespace `mailroom-send-limit`;
+- the directory of its tenants: their domains, accounts, groups and mailing lists.
+
+Listeners, certificates, stores, DNS settings, routes, the spam filter, hooks and every other
+throttle or role stay as the server's operator made them. **Sync Config** deletes only a
+`mailroom-send-limit-` throttle whose limit is gone. **Preview Plan** shows the whole plan.
+
+| On an external cluster | |
+| --- | --- |
+| Domains, accounts, aliases, groups, mailing lists, quotas, app passwords | As on any cluster, through the desk and the [tenant API](docs/api/README.md). |
+| A domain's DNS records | Shown as the server gives them. The SPF record is the server's own, not an `include:` of a Mailroom zone, and is verified as it is written. Mailroom publishes nothing for the cluster. A hosted domain is still published in the Tenant Mail Zone, pointing at the server. |
+| Sending limits | Enforced by Stalwart. Nothing is counted: the usage WebHook needs a token on the server, so Mail Usage stays empty, and `get_send_usage` and `get_mail_activity` answer no months and no days. |
+| DMARC and TLS reports, **Check Drift**, **Reconcile Directory**, **Adopt Directory** | As on any cluster; they only read through the API. Reconcile also lists what the operator keeps on the server outside Mailroom. |
+| Bounces | Stalwart writes and sends the bounce notices itself, from the server's own settings, so a sender still gets them. Mailroom is told of no delivery: it has no telemetry events and no count of failed recipients from the server. |
+| Nodes, gateways, IP pools, upgrades, **Rotate API Key**, **Replace DKIM Keys** of the cluster, Mailroom tokens, telemetry, the [outbound spam scan](docs/outbound-spam-scan.md) and **Skip Outbound Spam Scan** | Refused, and absent from the form: they need a server Mailroom runs. Enter a new API key by hand. |
+| Split delivery (`allow_relaying` on a domain) | Refused: it needs a route, and the routes are the operator's. A domain adopted with relaying on keeps it. |
 
 ### Adopting a server that already has a directory
 
@@ -268,8 +318,10 @@ holds real clusters.
 
 The fake keeps the routes it is sent but cannot follow them, so `test_delivery` starts a Stalwart
 of its own to see where they take a message: from a temporary directory, on loopback ports, with
-a local sink as its only way out. It needs a `stalwart` on `PATH` of the version new clusters
-install and is skipped without one; CI installs it.
+a local sink as its only way out. `test_external_stalwart` registers such a Stalwart as an
+[external cluster](#an-external-cluster) and takes a tenant from a domain to an account that signs
+in and gets its mail. Both need a `stalwart` on `PATH` of the version new clusters install and are
+skipped without one; CI installs it.
 
 CI (`.github/workflows/ci.yml`) runs one job per module folder (Core, Mail, Telemetry, Move) plus
 Ruff, so a future product adds a matrix entry rather than a workflow.

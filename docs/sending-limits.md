@@ -16,6 +16,8 @@ A **Mail Send Limit** is one daily limit the accounts of one cluster may have, s
 | Mail Tenant **Default Send Limit** | Required once the tenant has a cluster: one of the cluster's limits, which an admin may change. Left blank, it takes the cluster's default; changing the cluster clears it. It is only the default for new accounts. The tenant object answers its value as `default_daily_send_limit` and lists the cluster's limits as `send_limits` |
 | Stalwart Cluster **Submission Rate (Messages per Minute)** | At least 1, 90 by default. The messages each signed-in sender may submit per minute, whatever its limit. A saved change pushes the cluster |
 
+An [external cluster](../README.md#an-external-cluster) has the limits and the throttles, and no WebHook: its server has no Mailroom token to send with. Stalwart enforces the limits there, and Mail Usage counts nothing. A sync of it deletes only the throttles named `mailroom-send-limit-`, so the ones its operator made stay.
+
 A new cluster starts with 50 (the default), 250, 500, 1,000, 2,500, 5,000, 10,000, 25,000, 50,000 and 1,00,000. An admin adds a limit for anything else. The cluster form lists its limits, accounts, groups and lists under Connections. An admin sets an account's limit on its form; a tenant sets it through the API only while **Tenant May Set Send Limits** is on, by its value, which must be one of `send_limits`. There is no monthly limit. Mail Usage still keeps monthly totals.
 
 ## Stalwart config

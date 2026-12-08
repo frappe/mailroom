@@ -2,6 +2,8 @@
 
 Mailroom scans each message that a signed-in Mail Account sends, before Stalwart queues it. A message that scores as spam is refused while the client is still connected. The scan is on for every Mail Account. A System Manager can turn it off for one trusted account with **Skip Outbound Spam Scan**. Inbound mail is not affected: Stalwart's built-in spam filter scans it, as before.
 
+An [external cluster](../README.md#an-external-cluster) has no scan: Rspamd runs on the nodes Mailroom installs, and it has none. Its plan holds no milter, and **Skip Outbound Spam Scan** is refused for its accounts.
+
 Stalwart's built-in filter never scores a signed-in sender, whatever `MtaStageData.enableSpamFilter` says (`spam_classify` in `crates/smtp/src/inbound/spam.rs`). So each node runs Rspamd as a milter on `127.0.0.1:11332`.
 
 The code is in `mailroom/mail_service/cluster/outbound_scan.py` (the milter and the trusted accounts), `mailroom/mail_service/cluster/rspamd.py` (the node files and the install state of each node) and `mailroom/mail_telemetry/outbound_scans.py` (the scan records). The scan recorder and its shipper are in `mailroom/provisioning/rspamd/`. The playbook is `mailroom/provisioning/playbooks/install-rspamd.yml`.
