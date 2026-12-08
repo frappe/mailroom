@@ -10,7 +10,8 @@ from mailroom.mail_service.tenancy.placement import pick_cluster
 
 COUNT_LIMITS = ("max_domains", "max_accounts", "max_groups", "max_mailing_lists")
 WHOLE_LIMITS = (*COUNT_LIMITS, "max_daily_send_limit")
-LIMITS = (*COUNT_LIMITS, "max_disk_gb", "default_disk_quota_gb", "max_daily_send_limit")
+# Not the Total Disk Quota: only the steps and an operator set it.
+LIMITS = (*COUNT_LIMITS, "default_disk_quota_gb", "max_daily_send_limit")
 LIMIT_CAP = 2**31 - 1  # what an Int column holds
 ALLOWED_IPS_CAP = 100
 

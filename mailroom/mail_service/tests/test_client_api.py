@@ -61,14 +61,15 @@ class ClientFixtures:
 
 class TestClientTenants(ClientFixtures, TenantApiTestCase):
     def test_a_created_tenant_can_use_its_secret(self) -> None:
-        created = self.create(limits={"max_accounts": 25, "max_disk_gb": 1.5}, allowed_ips=["203.0.113.9"])
+        limits = {"max_accounts": 25, "default_disk_quota_gb": 1.5}
+        created = self.create(limits=limits, allowed_ips=["203.0.113.9"])
         self.assertEqual(frappe.local.response["http_status_code"], 201)
         self.assertEqual(
             (created["reference"], created["title"], created["contact_email"], created["cluster"]),
             ("suite-1", "new.frappe.test", "ann@acme.example", self.cluster.name),
         )
         self.assertEqual(created["jmap_url"], self.cluster.base_url)
-        self.assertEqual((created["limits"]["max_accounts"], created["limits"]["max_disk_gb"]), (25, 1.5))
+        self.assertLessEqual(limits.items(), created["limits"].items())
         self.assertEqual(created["limits"]["max_domains"], 0)  # one not named, and no step sets it
         self.assertEqual(created["allowed_ips"], ["203.0.113.9/32"])
         self.assertNotIn("secret", tenants.get_tenant(created["tenant"]))
@@ -147,8 +148,10 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
             {"max_accounts": 2.5},
             {"max_accounts": -1},
             {"max_accounts": 2**31},
-            {"max_disk_gb": float("nan")},
-            {"max_disk_gb": float("inf")},
+            {"default_disk_quota_gb": float("nan")},
+            {"default_disk_quota_gb": float("inf")},
+            {"max_disk_gb": 100},  # only the steps and an operator set the Total Disk Quota
+            {"max_disk_gb": 0},
             {"user": "Administrator"},
             {"stalwart_cluster": "x"},
         ):
@@ -166,7 +169,7 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         self.assertEqual((updated["limits"]["max_accounts"], updated["limits"]["max_groups"]), (25, 0))
         self.assertEqual(updated["allowed_ips"], ["203.0.113.9/32"])
         self.assertEqual(tenants.update_tenant(tenant, allowed_ips=[])["allowed_ips"], [])
-        quota = {"max_disk_gb": 100, "default_disk_quota_gb": 2.5}
+        quota = {"default_disk_quota_gb": 2.5}
         self.assertLessEqual(quota.items(), tenants.update_tenant(tenant, limits=quota)["limits"].items())
         for field in ("title", "contact_email"):
             self.assertRaises(InvalidInputError, tenants.update_tenant, tenant, **{field: " "})

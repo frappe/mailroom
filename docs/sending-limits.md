@@ -44,11 +44,11 @@ The **Mail Tenant Limit Step** documents hold the numbers, one for each tenant a
 | 300 | 50,000 | 500 | 10,000 | 2,500 | 2,500 | 12,500 |
 | 365 | 1,00,000 | 1,000 | 20,000 | 5,000 | 5,000 | 25,000 |
 
-The first step is for 0 days, so it is added first and deleted last. A limit of 0 in a step is not set by that step, so the step before it holds; a step that would lower a limit is refused. The default Total Disk Quota is 1 GB for each account and group the tenant may have. A tenant with one needs a [disk quota](api/accounts.md#quotas) on each account and group, so give a new tenant a Default Disk Quota, or name a quota with each of them. Without steps, a new tenant has no limits and the daily job does nothing.
+The first step is for 0 days, so it is added first and deleted last. A limit of 0 in a step is not set by that step, so the step before it holds; a step that would lower a limit is refused. The default Total Disk Quota is 1 GB for each account and group the tenant may have. Only the steps and an operator set it: a client cannot. A tenant with one needs a [disk quota](api/accounts.md#quotas) on each account and group, so give a new tenant a Default Disk Quota, or name a quota with each of them. Without steps, a new tenant has no limits and the daily job does nothing.
 
 | Event | Effect |
 | --- | --- |
-| A tenant is created | Each limit that its creator left at 0 takes that of the step for 0 days. A limit that the step does not set stays 0, which is unlimited. On the form, a new tenant cannot be given 0 where the step sets a limit: create it, then set 0. A client's [`create_tenant`](api/client.md#limits) keeps a limit that it names as 0 |
+| A tenant is created | Each limit that its creator left at 0 takes that of the step for 0 days. A limit that the step does not set stays 0, which is unlimited. On the form, a new tenant cannot be given 0 where the step sets a limit: create it, then set 0. A client's [`create_tenant`](api/client.md#limits) keeps a limit that it names as 0, but it cannot name the Total Disk Quota |
 | The daily job `limit_steps.raise_aged_tenants` | Each Active tenant that has **Raise Limits With Age** on moves up to the steps its age has reached. The job never lowers a limit, and it leaves a limit of 0 alone. A tenant that fails gets an Error Log, and the others go on. A Suspended tenant waits until it is Active again |
 | An operator changes a limit on the tenant | Any value. 0 lifts the limit for good: the job no longer touches it |
 | The tenant's client calls [`update_tenant`](api/client.md#limits) with `limits` | The same as the operator's change |
