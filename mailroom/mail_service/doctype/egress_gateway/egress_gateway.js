@@ -2,6 +2,11 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on('Egress Gateway', {
+	setup(frm) {
+		// An external cluster's servers are not Mailroom's, so it is not offered.
+		frm.set_query('cluster', () => ({ filters: { cluster_type: ['!=', 'External'] } }))
+	},
+
 	refresh(frm) {
 		if (frm.doc.__islocal) return
 		frm.add_custom_button(__('Verify SSH'), () => frm.events.call(frm, 'verify_ssh', __('Connecting...')), __('Actions'))

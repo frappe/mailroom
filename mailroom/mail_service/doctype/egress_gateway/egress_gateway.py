@@ -6,7 +6,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, now
 
-from mailroom.mail_service.cluster import dns, egress, naming, old_names, plan, server_token
+from mailroom.mail_service.cluster import dns, egress, external, naming, old_names, plan, server_token
 from mailroom.mail_service.doctype.stalwart_node.stalwart_node import validate_ip
 from mailroom.mail_service.stalwart import get_admin_client, get_client
 from mailroom.mail_telemetry.install import mark_token_installed, rotate_token
@@ -57,6 +57,7 @@ class EgressGateway(Document):
         self.name = self.hostname
 
     def before_insert(self) -> None:
+        external.assert_can_have(self.cluster, self.doctype)
         self.status = "Pending"
         self.admin_username = self.admin_username or "admin"
         if not self.admin_password:

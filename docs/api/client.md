@@ -37,7 +37,7 @@ Checks the key. `tenant_mail_zone` is the zone of hosted domains, or `null` when
 
 `GET client.list_mail_regions`
 
-Returns the regions that have an active cluster, as `[{"code": "bom", "title": "Mumbai"}]`.
+Returns the regions that have an active cluster, as `[{"code": "bom", "title": "Mumbai"}]`. A cluster without a region, which only an external cluster can be, is in none: it takes tenants only as the default cluster.
 
 ## `create_tenant`
 

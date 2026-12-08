@@ -9,7 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, now
 
 from mailroom.dns.resolver import verify_ptr_record
-from mailroom.mail_service.cluster import bootstrap, dns, naming, rspamd, server_token
+from mailroom.mail_service.cluster import bootstrap, dns, external, naming, rspamd, server_token
 from mailroom.provisioning.ansible import ping
 from mailroom.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
 from mailroom.utils import is_older_version, log_exception
@@ -61,6 +61,7 @@ class StalwartNode(Document):
         self.name = self.hostname
 
     def before_insert(self) -> None:
+        external.assert_can_have(self.cluster, self.doctype)
         server_token.fill_token(self)
 
     def onload(self) -> None:

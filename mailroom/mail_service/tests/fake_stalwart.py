@@ -86,10 +86,18 @@ class FakeError(Exception):
 
 
 class FakeStalwart:
+    """``public_url`` is where the server believes it is reached, which its session document
+    names; only ``base_url`` answers."""
+
     def __init__(
-        self, base_url: str = "https://mail.test", admin_user: str = "admin", admin_password: str = "secret"
+        self,
+        base_url: str = "https://mail.test",
+        admin_user: str = "admin",
+        admin_password: str = "secret",
+        public_url: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.public_url = (public_url or base_url).rstrip("/")
         self.admin_user = admin_user
         self.admin_password = admin_password
         self.objects: dict[str, dict[str, dict]] = defaultdict(dict)
@@ -200,15 +208,20 @@ class FakeStalwart:
         }
         return granted <= {"emailReceive"}
 
+    def _is_admin(self, account_id: str) -> bool:
+        """Any account gets a session; only an administrator manages the server."""
+
+        return (self.objects["Account"][account_id].get("roles") or {}).get("@type") == "Admin"
+
     def _session(self, account_id: str) -> dict:
         return {
             "capabilities": {CORE: {"maxObjectsInGet": 500, "maxObjectsInSet": 500}},
             "accounts": {account_id: {"name": self.objects["Account"][account_id]["name"]}},
             "primaryAccounts": {MANAGEMENT: account_id, MAIL: account_id},
-            "apiUrl": f"{self.base_url}/jmap",
-            "downloadUrl": f"{self.base_url}/jmap/download/{{accountId}}/{{blobId}}/{{name}}?accept={{type}}",
-            "uploadUrl": f"{self.base_url}/jmap/upload/{{accountId}}/",
-            "eventSourceUrl": f"{self.base_url}/jmap/eventsource",
+            "apiUrl": f"{self.public_url}/jmap",
+            "downloadUrl": f"{self.public_url}/jmap/download/{{accountId}}/{{blobId}}/{{name}}?accept={{type}}",
+            "uploadUrl": f"{self.public_url}/jmap/upload/{{accountId}}/",
+            "eventSourceUrl": f"{self.public_url}/jmap/eventsource",
             "state": self.session_state,
         }
 
@@ -224,6 +237,8 @@ class FakeStalwart:
                 if not match:
                     raise FakeError("unknownMethod", name)
                 type, action = match.groups()
+                if type not in ACCOUNT_SCOPED and not self._is_admin(account_id):
+                    raise FakeError("forbidden", "You are not authorized to perform this action")
                 args = self._resolve_result_refs(args, responses)
                 result = getattr(self, f"_{action}")(type, args, account_id, created_refs)
                 responses.append([name, result, call_id])

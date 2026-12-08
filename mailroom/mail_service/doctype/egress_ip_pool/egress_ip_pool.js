@@ -3,6 +3,8 @@
 
 frappe.ui.form.on('Egress IP Pool', {
 	setup(frm) {
+		// An external cluster's servers are not Mailroom's, so it is not offered.
+		frm.set_query('cluster', () => ({ filters: { cluster_type: ['!=', 'External'] } }))
 		frm.set_query('gateway', 'addresses', () => ({ filters: { cluster: frm.doc.cluster } }))
 	},
 

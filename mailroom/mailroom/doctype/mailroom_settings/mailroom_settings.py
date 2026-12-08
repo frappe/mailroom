@@ -100,7 +100,8 @@ class MailroomSettings(Document):
         from mailroom.mail_service.cluster import push, rspamd
 
         if (before.outbound_scan_mode == "Off") != (self.outbound_scan_mode == "Off"):
-            for name in frappe.get_all("Stalwart Cluster", {"status": "Active"}, pluck="name"):
+            deployed = {"status": "Active", "cluster_type": ("!=", "External")}  # the others have no scan
+            for name in frappe.get_all("Stalwart Cluster", deployed, pluck="name"):
                 push.resync_cluster_after_commit(name)
         before_score, score = (
             rspamd.get_reject_score(*(doc.get(field) for field in rspamd.SCAN_FIELDS))

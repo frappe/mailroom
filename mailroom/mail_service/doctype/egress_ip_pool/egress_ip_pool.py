@@ -9,7 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cint
 
 from mailroom.dns.resolver import verify_ptr_record
-from mailroom.mail_service.cluster import dns, egress, naming, push
+from mailroom.mail_service.cluster import dns, egress, external, naming, push
 from mailroom.mail_service.doctype.stalwart_node.stalwart_node import validate_ip
 
 POOL_NAME = re.compile(r"^[a-z0-9]{1,8}$")
@@ -38,6 +38,9 @@ class EgressIPPool(Document):
         relay_port: DF.Int
         title: DF.Data | None
     # end: auto-generated types
+
+    def before_insert(self) -> None:
+        external.assert_can_have(self.cluster, self.doctype)
 
     def autoname(self) -> None:
         self.pool_name = naming.next_pool_name(self.cluster)

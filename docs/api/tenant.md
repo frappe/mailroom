@@ -83,6 +83,8 @@ Answers the recipients the tenant's accounts and groups sent per UTC month, newe
 
 A month sums the days Mailroom keeps, so it reaches back only as far as the Mail Usage Retention, 90 days by default; an older month comes back partly or not at all. A deleted account's usage stays in its tenant's months. [`get_send_usage`](accounts.md#get_send_usage) on an account answers its days.
 
+A tenant on a mail server that Mailroom does not run gets no months here and no days from `get_mail_activity`: such a server does not report what it sent. Its send limits still hold.
+
 ## `get_mail_activity`
 
 `GET tenant.get_mail_activity`

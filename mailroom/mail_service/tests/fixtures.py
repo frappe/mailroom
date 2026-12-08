@@ -60,6 +60,24 @@ def make_cluster(name: str = "blr-1", hostname: str | None = None, multi_node: b
     return cluster
 
 
+EXTERNAL_HOSTNAME = f"mail.external.{ROOT_DOMAIN}"
+EXTERNAL_ADMIN = f"admin@external.{ROOT_DOMAIN}"  # a real administrator signs in with its address
+
+
+def make_external_cluster(hostname: str | None = EXTERNAL_HOSTNAME, **fields):
+    """A Stalwart that Mailroom did not deploy: a management URL and a login, and nothing else."""
+
+    fields.setdefault("base_url", f"https://{hostname}")
+    fields.setdefault("admin_username", EXTERNAL_ADMIN)
+    fields.setdefault("admin_password", "external-admin-secret")
+    remove_cluster(hostname or EXTERNAL_HOSTNAME)
+    cluster = frappe.get_doc(
+        {"doctype": "Stalwart Cluster", "cluster_type": "External", "hostname": hostname, **fields}
+    )
+    cluster.insert()
+    return cluster
+
+
 def remove_cluster(name: str) -> None:
     """Tests share one transaction per class, so a cluster left by an earlier test is torn down here."""
 

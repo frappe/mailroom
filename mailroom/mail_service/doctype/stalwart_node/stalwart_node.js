@@ -2,6 +2,11 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on('Stalwart Node', {
+	setup(frm) {
+		// An external cluster's servers are not Mailroom's, so it is not offered.
+		frm.set_query('cluster', () => ({ filters: { cluster_type: ['!=', 'External'] } }))
+	},
+
 	refresh(frm) {
 		if (frm.doc.__islocal) return
 

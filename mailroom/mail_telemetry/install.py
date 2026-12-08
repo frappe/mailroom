@@ -18,6 +18,8 @@ ROLL_OUT_KEY = "mailroom:telemetry_roll_out"  # the settings change the last rol
 ROLL_OUT_TIMEOUT = 600  # seconds a roll-out may hold, or wait for, the roll-out lock
 NODE_BUILDER = "mailroom.mail_service.cluster.bootstrap.build_node_variables"
 GATEWAY_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_variables"
+# An external cluster has no server of Mailroom's to push telemetry, and its plan holds none of it.
+DEPLOYED = {"cluster_type": ("!=", "External")}
 
 
 def is_telemetry_enabled() -> bool:
@@ -151,7 +153,7 @@ def switch_off_push() -> None:
     """With telemetry off each active cluster's and gateway's config is pushed again: its plan
     then holds the WebHooks and OTLP switched off."""
 
-    for name in frappe.get_all("Stalwart Cluster", {"status": "Active"}, pluck="name"):
+    for name in frappe.get_all("Stalwart Cluster", {"status": "Active", **DEPLOYED}, pluck="name"):
         push.resync_cluster_after_commit(name)
     for name in active_gateways():
         try:
@@ -196,7 +198,7 @@ def start_telemetry_jobs() -> list[str]:
     owners = [
         *(
             frappe.get_doc("Stalwart Cluster", name)
-            for name in frappe.get_all("Stalwart Cluster", pluck="name")
+            for name in frappe.get_all("Stalwart Cluster", DEPLOYED, pluck="name")
         ),
         *(frappe.get_doc("Egress Gateway", name) for name in active_gateways()),
     ]

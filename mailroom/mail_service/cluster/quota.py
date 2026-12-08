@@ -124,7 +124,9 @@ def usage_webhook_operation(owner: Document, server_doctype: str) -> dict:
 def sync_send_limits(cluster: Document) -> None:
     """Leaves only the plan's throttles, one per limit and the submission rate: Stalwart's own
     defaults, the old backstop and those of deleted limits go. Stalwart adds its defaults again only
-    on a start that finds no throttle. Then makes the keys match the accounts. Runs after the plan is applied and before the reload."""
+    on a start that finds no throttle. Then makes the keys match the accounts. Runs after the plan is applied and before the reload.
+
+    On an external cluster only the throttles of deleted limits go: the others are its operator's."""
 
     client = cluster.get_client()
     wanted = {limit_description(limit) for limit in get_cluster_limits(cluster.name)} | {
@@ -134,6 +136,7 @@ def sync_send_limits(cluster: Document) -> None:
         item["id"]
         for item in client.objects("MtaInboundThrottle").get_all()
         if item.get("description") not in wanted
+        and (not cluster.is_external or (item.get("description") or "").startswith(LIMIT_PREFIX))
     ]
     if stale:
         client.objects("MtaInboundThrottle").delete(stale)

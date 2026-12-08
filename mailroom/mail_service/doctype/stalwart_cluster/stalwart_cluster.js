@@ -6,6 +6,11 @@ frappe.ui.form.on('Stalwart Cluster', {
 		frm.trigger('set_store_queries')
 		frm.trigger('add_actions')
 		frm.trigger('add_indicators')
+		frm.trigger('toggle_deployment_links')
+	},
+
+	is_external(frm) {
+		return frm.doc.cluster_type === 'External'
 	},
 
 	set_store_queries(frm) {
@@ -26,6 +31,20 @@ frappe.ui.form.on('Stalwart Cluster', {
 		if (frm.doc.__islocal) return
 
 		frm.add_custom_button(__('Preview Plan'), () => frm.trigger('preview_plan'), __('Configuration'))
+
+		if (frm.events.is_external(frm)) {
+			// Mailroom operates none of its servers: what installs, upgrades or bootstraps is left out.
+			frm.add_custom_button(__('Verify Connection'), () => frm.trigger('connect'), __('Access'))
+			if (frm.doc.status === 'Active') {
+				frm.add_custom_button(__('Sync Config'), () => frm.trigger('sync_config'), __('Configuration'))
+				frm.add_custom_button(__('Check Drift'), () => frm.trigger('check_drift'), __('Configuration'))
+				frm.add_custom_button(__('Reconcile Directory'), () => frm.trigger('reconcile_directory'), __('Configuration'))
+			}
+			if (frappe.session.user === 'Administrator') {
+				frm.add_custom_button(__('Show Admin Password'), () => frm.trigger('show_admin_password'), __('Access'))
+			}
+			return
+		}
 
 		if (frm.doc.status === 'Active') {
 			frm.add_custom_button(__('Sync Config'), () => frm.trigger('sync_config'), __('Configuration'))
@@ -51,6 +70,16 @@ frappe.ui.form.on('Stalwart Cluster', {
 
 	add_indicators(frm) {
 		if (frm.doc.__islocal) return
+		const is_external = frm.events.is_external(frm)
+		if (is_external) {
+			frm.dashboard.add_comment(
+				frm.doc.status === 'Active'
+					? __('An external cluster: Mailroom manages its domains, accounts and sending limits through the management API, and leaves its servers and every other setting to their operator.')
+					: __('An external cluster: click Verify Connection. It becomes Active, and takes tenants, once Mailroom has signed in to the server with the saved URL and credentials.'),
+				'blue',
+				true,
+			)
+		}
 		if (frm.doc.single_node) {
 			frm.dashboard.add_comment(
 				__('A store is embedded (RocksDB or local files), so this cluster can only ever have one node. Use PostgreSQL or MySQL, S3 and Redis stores for a cluster that can grow.'),
@@ -58,14 +87,14 @@ frappe.ui.form.on('Stalwart Cluster', {
 				true,
 			)
 		}
-		if (frm.doc.status === 'Pending') {
+		if (frm.doc.status === 'Pending' && !is_external) {
 			frm.dashboard.add_comment(
 				__('Add the cluster SSH public key to the first node VPS, create a Stalwart Node and provision it.'),
 				'blue',
 				true,
 			)
 		}
-		if (frm.doc.status === 'Active') {
+		if (frm.doc.status === 'Active' && !is_external) {
 			frappe.xcall('mailroom.mail_telemetry.status.get_cluster_summary', { cluster: frm.doc.name }).then((summary) => {
 				for (const item of summary.indicators) frm.dashboard.add_indicator(frappe.utils.escape_html(item.text), item.color)
 			})
@@ -114,6 +143,23 @@ frappe.ui.form.on('Stalwart Cluster', {
 		}
 	},
 
+	toggle_deployment_links(frm) {
+		// Nodes, gateways, pools and DNS records belong to servers Mailroom operates, so an external
+		// cluster's Connections leave them out. The form keeps its links from one cluster to the
+		// next, so a deployed cluster gets them back.
+		if (frm.doc.__islocal) return
+		const is_external = frm.events.is_external(frm)
+		const links = frm.dashboard.links_area.body
+		for (const doctype of ['Stalwart Node', 'Egress Gateway', 'Egress IP Pool', 'DNS Record']) {
+			links.find(`.document-link[data-doctype="${doctype}"]`).toggleClass('hidden', is_external)
+		}
+		// A group left without a link loses its title too.
+		links.find('.form-link-title').each((i, title) => {
+			const group = $(title).parent()
+			group.toggleClass('hidden', !group.find('.document-link:not(.hidden)').length)
+		})
+	},
+
 	call(frm, method, args, freeze_message, done) {
 		frappe.call({
 			doc: frm.doc,
@@ -133,6 +179,12 @@ frappe.ui.form.on('Stalwart Cluster', {
 	preview_plan(frm) {
 		frm.events.call(frm, 'preview_plan', {}, __('Rendering plan...'), (plan) => {
 			frappe.msgprint({ title: __('Cluster Plan'), message: `<pre>${frappe.utils.escape_html(plan)}</pre>`, wide: true })
+		})
+	},
+
+	connect(frm) {
+		frm.events.call(frm, 'connect', {}, __('Signing in to the server...'), () => {
+			frappe.show_alert({ message: __('Connected: the cluster is active'), indicator: 'green' })
 		})
 	},
 

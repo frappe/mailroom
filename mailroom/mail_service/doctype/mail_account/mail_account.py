@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from mailroom.mail_service.cluster import outbound_scan, quota
+from mailroom.mail_service.cluster import external, outbound_scan, quota
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
 from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
@@ -97,6 +97,7 @@ class MailAccount(QuotaHolder, Document):
         assert_address_available(self.email, exclude=None if self.is_new() else (self.doctype, self.name))
         sync.validate_aliases(self)
         self.validate_groups()
+        self.validate_scan_exemption()
         if not self.flags.adopting:
             account_credentials.validate(self)
         self.take_password()
@@ -108,6 +109,20 @@ class MailAccount(QuotaHolder, Document):
             validate_password(self.new_password)
             self.flags.password = self.new_password
         self.new_password = None
+
+    def validate_scan_exemption(self) -> None:
+        """The outbound scan runs on the nodes Mailroom installs, so an external cluster has none
+        to skip."""
+
+        turned_on = self.skip_outbound_scan and (
+            self.is_new() or self.has_value_changed("skip_outbound_scan")
+        )
+        if turned_on and external.is_external(self.cluster):
+            frappe.throw(
+                _(
+                    "{0} is on an external cluster, which has no outbound spam scan of Mailroom's to skip."
+                ).format(self.email)
+            )
 
     def validate_send_limit(self, tenant: Document) -> None:
         """Every account has one of its cluster's Mail Send Limits, since Stalwart has a throttle

@@ -7,6 +7,9 @@ DNS provider, DNS resolver, default domain, system settings, the administrator's
 spam rules source, licences, sending limits, outbound scan) and is re-applied on every sync. Its
 cluster roles, DNS resolver and SpamSettings are also the defaults plan, applied before the first
 normal start.
+
+An external cluster is a server Mailroom did not deploy. Its plan holds only what the accounts of
+its tenants need (``external_plan``); every other setting of the server stays as its operator made it.
 """
 
 import hashlib
@@ -173,6 +176,9 @@ def bootstrap_plan(cluster: Document) -> list[dict]:
 
 
 def cluster_plan(cluster: Document) -> list[dict]:
+    if cluster.is_external:
+        return external_plan(cluster)
+
     plan: list[dict] = [
         {"@type": "update", "object": "Coordinator", "value": {"@type": cluster.coordinator or "Disabled"}},
         *defaults_plan(),
@@ -219,26 +225,45 @@ def cluster_plan(cluster: Document) -> list[dict]:
         }
     )
     plan.append(admin_aliases_operation(cluster))
-    plan.append(
-        {
-            "@type": "upsert",
-            "object": "Role",
-            "matchOn": ["description"],
-            "value": {
-                "disabled": {
-                    "description": DISABLED_ROLE_DESCRIPTION,
-                    "roleIds": {},
-                    "enabledPermissions": {"emailReceive": True},
-                    "disabledPermissions": {},
-                }
-            },
-        }
-    )
+    plan.append(disabled_role_operation())
 
     plan.extend(egress_operations(cluster))
     plan.extend(quota_operations(cluster))
     plan.extend(outbound_scan_operations(cluster))
     return plan
+
+
+def external_plan(cluster: Document) -> list[dict]:
+    """All Mailroom writes to the settings of a server it did not deploy: the role a disabled
+    account gets, and the throttles of the sending limits. Both are matched on a description of
+    Mailroom's own, so nothing the server's operator made is changed.
+
+    The usage WebHook stays out: it sends a token that only a server Mailroom installed has, and a
+    reload that names a missing variable fails. So Stalwart enforces the limits, and Mailroom
+    counts nothing.
+    """
+
+    from mailroom.mail_service.cluster.quota import throttle_operation  # it builds on this module
+
+    return [disabled_role_operation(), throttle_operation(cluster)]
+
+
+def disabled_role_operation() -> dict:
+    """The role a disabled account is given: it keeps receiving mail and loses everything else."""
+
+    return {
+        "@type": "upsert",
+        "object": "Role",
+        "matchOn": ["description"],
+        "value": {
+            "disabled": {
+                "description": DISABLED_ROLE_DESCRIPTION,
+                "roleIds": {},
+                "enabledPermissions": {"emailReceive": True},
+                "disabledPermissions": {},
+            }
+        },
+    }
 
 
 def acme_provider(cluster: Document) -> dict:

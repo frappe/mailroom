@@ -64,7 +64,9 @@ def ping() -> dict:
 def list_mail_regions() -> list[dict]:
     """The regions a new tenant can be placed in: those with a cluster that takes tenants."""
 
-    serving = frappe.get_all("Stalwart Cluster", {"status": "Active", "enabled": 1}, pluck="region")
+    # An external cluster may have no region: it then takes tenants only as the default cluster.
+    active = {"status": "Active", "enabled": 1, "region": ("is", "set")}
+    serving = frappe.get_all("Stalwart Cluster", active, pluck="region")
     return frappe.get_all(
         "Mail Region", {"name": ["in", serving or [""]]}, ["code", "title"], order_by="code asc"
     )
