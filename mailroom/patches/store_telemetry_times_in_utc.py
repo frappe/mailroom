@@ -3,7 +3,7 @@ import pyarrow
 from frappe import _
 
 from mailroom.mail_telemetry import TABLES
-from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.mail_telemetry.warehouse import Warehouse, is_insights_installed
 
 UTC_ZONES = ("UTC", "Etc/UTC")
 
@@ -18,7 +18,7 @@ def execute() -> None:
     """
 
     zone = frappe.utils.get_system_timezone()
-    if zone in UTC_ZONES or "insights" not in frappe.get_installed_apps():
+    if zone in UTC_ZONES or not is_insights_installed():
         return
     warehouse = Warehouse()
     if not frappe.db.exists("Insights Data Source v3", warehouse.data_source):

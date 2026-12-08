@@ -1,6 +1,8 @@
 """Insights' DuckDB: the loader copies staged batches in, and the retention prunes old rows.
 
 Mailroom owns one local DuckDB data source in Insights, with one table per kind of telemetry.
+Only a deployed cluster's servers push telemetry, so a site without one can do without Insights:
+the scheduled jobs then do nothing.
 Writes go through Insights' write connection, which holds its file lock, so dashboards reading the
 file and this loader never collide: files are checked before the lock is taken, and the lock is
 held only for the insert.
@@ -11,7 +13,6 @@ from pathlib import Path
 
 import frappe
 import pyarrow.parquet as parquet
-from frappe import _
 from frappe.utils import cint, flt
 
 from mailroom.mail_service.cluster.rspamd import SCAN_FIELDS
@@ -29,6 +30,7 @@ from mailroom.mail_telemetry import (
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.utils import get_config, log_exception, utc_now
 
+INSIGHTS = "insights"
 DATA_SOURCE = "mailroom_telemetry"  # the Insights data source and its file under private files
 BATCH_FILES = 200  # files loaded under one lock: with 5000 rows each, seconds of hold at most
 DEFAULT_RETENTION_DAYS = 90
@@ -44,16 +46,22 @@ SERIES_WINDOW = "WINDOW series AS (PARTITION BY host_ip, name, labels ORDER BY t
 PREVIOUS_PUSH = "lag(timestamp) OVER (PARTITION BY host_ip ORDER BY timestamp) AS previous_push"
 
 
+def is_insights_installed() -> bool:
+    return INSIGHTS in frappe.get_installed_apps()
+
+
 def load_staged_batches() -> None:
     """Scheduled every five minutes."""
 
-    Warehouse().load_pending()
+    if is_insights_installed():
+        Warehouse().load_pending()
 
 
 def prune_expired_rows() -> None:
     """Scheduled daily."""
 
-    Warehouse().prune_expired()
+    if is_insights_installed():
+        Warehouse().prune_expired()
 
 
 # A refusal over a throttle names no account, but its session does: the login, else the sender of a
@@ -101,8 +109,6 @@ class Warehouse:
         it and goes on, and the next load creates them.
         """
 
-        if "insights" not in frappe.get_installed_apps():
-            frappe.throw(_("Install the insights app before migrating Mailroom: it holds the telemetry."))
         if not frappe.db.exists("Insights Data Source v3", self.data_source):
             frappe.get_doc(
                 {
