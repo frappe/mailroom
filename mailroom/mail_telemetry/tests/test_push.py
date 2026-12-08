@@ -11,7 +11,7 @@ from unittest.mock import patch
 import frappe
 import pyarrow.parquet as parquet
 from frappe.tests import IntegrationTestCase
-from frappe.utils import get_test_client
+from frappe.utils import get_test_client, get_user_by_email
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
 from opentelemetry.proto.metrics.v1.metrics_pb2 import (
@@ -149,7 +149,7 @@ class PushTestCase(TelemetryApiTestCase):
 
 class TestServerToken(PushTestCase):
     def test_each_server_signs_in_with_its_own_token(self) -> None:
-        self.assertEqual(frappe.session.user, TELEMETRY_USER)
+        self.assertEqual(frappe.session.user, get_user_by_email(TELEMETRY_USER))
         server = frappe.local.stalwart_server
         self.assertEqual(
             (server.doctype, server.name, server.ipv4_address), ("Stalwart Node", self.node.name, NODE_IPS[0])
@@ -162,6 +162,12 @@ class TestServerToken(PushTestCase):
         ).insert()
         self.request(server_token.get_token(gateway), OTLP)
         self.assertEqual(frappe.local.stalwart_server.doctype, "Egress Gateway")
+
+    def test_a_server_signs_in_when_the_user_s_id_is_not_its_email(self) -> None:
+        frappe.db.set_value("User", frappe.session.user, "name", "telemetry-user-id")
+        self.request(self.token, f"{WEBHOOK}?stream=events")
+        self.assertEqual(frappe.session.user, "telemetry-user-id")
+        self.assertEqual(webhook(events=[]), {"accepted": 0, "skipped": 0})
 
     def test_a_wrong_or_misplaced_token_is_refused(self) -> None:
         key, secret = self.node.mailroom_key, self.node.get_password("mailroom_secret")

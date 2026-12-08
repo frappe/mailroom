@@ -16,7 +16,7 @@ from functools import wraps
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, get_user_by_email
 from google.protobuf.message import DecodeError
 from werkzeug.wrappers import Response
 
@@ -68,7 +68,7 @@ def authenticate() -> None:
         raise frappe.AuthenticationError(_("Telemetry authentication failed."))
 
     form_dict = frappe.local.form_dict
-    frappe.set_user(TELEMETRY_USER)
+    frappe.set_user(get_user_by_email(TELEMETRY_USER))
     frappe.local.form_dict = form_dict  # set_user clears the request body Frappe already parsed
     frappe.local.stalwart_server = server
 
@@ -83,15 +83,24 @@ def get_caller(token: str, is_hook: bool) -> frappe._dict | None:
     return server if is_hook or cint(get_config("enable_telemetry")) else None
 
 
+def get_stalwart_server() -> frappe._dict:
+    """The server that signed in with its token. The telemetry user is found by its email: a newer
+    Frappe does not make that its ID."""
+
+    server = getattr(frappe.local, "stalwart_server", None)
+    user = get_user_by_email(TELEMETRY_USER)
+    if not server or not user or frappe.session.user != user:
+        frappe.throw(_("Only a Stalwart server may call this method."), frappe.PermissionError)
+    return server
+
+
 def hook_api(fn: Callable) -> Callable:
     """Only Stalwart, signed in with a server's Mailroom token, may call the method. It is not
     throttled: a refused batch would be counted late."""
 
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        server = getattr(frappe.local, "stalwart_server", None)
-        if frappe.session.user != TELEMETRY_USER or not server:
-            frappe.throw(_("Only a Stalwart server may call this method."), frappe.PermissionError)
+        get_stalwart_server()
         assert_arguments(fn, args, kwargs)
         return fn(*args, **kwargs)
 
@@ -105,9 +114,7 @@ def push_api(fn: Callable) -> Callable:
 
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        server = getattr(frappe.local, "stalwart_server", None)
-        if frappe.session.user != TELEMETRY_USER or not server:
-            frappe.throw(_("Only a Stalwart server may call this method."), frappe.PermissionError)
+        server = get_stalwart_server()
         limit = get_limit("server_requests_per_minute", DEFAULT_REQUESTS_PER_MINUTE)
         throttle(f"server:{server.ipv4_address}", limit)
         assert_arguments(fn, args, kwargs)

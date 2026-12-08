@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.model.document import Document
-from frappe.utils import get_test_client
+from frappe.utils import get_test_client, get_user_by_email
 
 from mailroom.api import send_usage as send_usage_api
 from mailroom.api import tenant as tenant_api
@@ -329,7 +329,7 @@ class TestUsageHook(SendingLimitsTestCase):
             signed_in = frappe.local.stalwart_server
             self.assertEqual(
                 (frappe.session.user, signed_in.name, signed_in.cluster),
-                (TELEMETRY_USER, server.name, self.cluster.name),
+                (get_user_by_email(TELEMETRY_USER), server.name, self.cluster.name),
             )
         frappe.set_user("Administrator")
         frappe.local.stalwart_server = None
