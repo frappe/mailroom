@@ -184,6 +184,7 @@ throttle or role stay as the server's operator made them. **Sync Config** delete
 | DMARC and TLS reports, **Check Drift**, **Reconcile Directory**, **Adopt Directory** | As on any cluster; they only read through the API. Reconcile also lists what the operator keeps on the server outside Mailroom. |
 | Bounces | Stalwart writes and sends the bounce notices itself, from the server's own settings, so a sender still gets them. Mailroom is told of no delivery: it has no telemetry events and no count of failed recipients from the server. |
 | Nodes, gateways, IP pools, upgrades, **Rotate API Key**, **Replace DKIM Keys** of the cluster, Mailroom tokens, telemetry, the [outbound spam scan](docs/outbound-spam-scan.md) and **Skip Outbound Spam Scan** | Refused, and absent from the form: they need a server Mailroom runs. Enter a new API key by hand. |
+| Server status on the form, and Server Alerts | None. Both come from what a server reports with its Mailroom token, and no server of an external cluster has one. So the cluster form shows no metrics, events or scan indicators, and nothing of the cluster can be found silent or noisy. |
 | Split delivery (`allow_relaying` on a domain) | Refused: it needs a route, and the routes are the operator's. A domain adopted with relaying on keeps it. |
 
 ### Adopting a server that already has a directory

@@ -144,8 +144,11 @@ def records_indicator(seen: datetime) -> dict:
 
 def cluster_summary(cluster: Document) -> dict:
     """One indicator per kind of telemetry over the servers that report; each takes the worst state
-    of its servers and names the servers in a state that needs a look."""
+    of its servers and names the servers in a state that needs a look. None for an external
+    cluster: its servers are not Mailroom's and report nothing here."""
 
+    if cluster.is_external:
+        return {"indicators": [], "statuses": []}
     statuses = [server_status(server) for server in get_reporting_servers(cluster)]
     by_stream = {}
     for status in statuses:

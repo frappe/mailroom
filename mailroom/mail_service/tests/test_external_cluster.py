@@ -14,6 +14,7 @@ from mailroom.api import client as client_api
 from mailroom.api.mail import accounts, domains, groups, mailing_lists
 from mailroom.mail_service.cluster import external, quota
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION, cluster_plan
+from mailroom.mail_service.cluster.telemetry import get_reporting_servers
 from mailroom.mail_service.stalwart import forget_sessions, get_client
 from mailroom.mail_service.tenancy import hosted_domain
 from mailroom.mail_service.tenancy.placement import pick_cluster
@@ -37,6 +38,7 @@ from mailroom.mail_service.tests.fixtures import (
 )
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 from mailroom.mail_telemetry import install as telemetry_install
+from mailroom.mail_telemetry import status as telemetry_status
 from mailroom.tests.fixtures import make_zone
 from mailroom.utils import clear_config_cache
 
@@ -392,6 +394,16 @@ class TestDeploymentOnly(ExternalClusterTestCase):
 
         self.cluster.run_method("onload")
         self.assertFalse(self.cluster.get("__onload"))  # no nodes whose scanner could be outdated
+
+    def test_it_shows_no_server_status_and_gives_the_alerts_nothing_to_watch(self) -> None:
+        # The form's indicators and the Server Alerts both come from what a server reports with its
+        # Mailroom token. No server of an external cluster has one, so there is nothing to show or
+        # to find silent.
+        configure_settings(enable_telemetry=1, outbound_scan_mode="Enforce")
+        self.connect()
+        self.assertEqual(telemetry_status.cluster_summary(self.cluster), {"indicators": [], "statuses": []})
+        self.assertEqual(telemetry_status.get_cluster_summary(self.cluster.name)["indicators"], [])
+        self.assertEqual(get_reporting_servers(self.cluster), [])
 
 
 class TestTenantsOfAnExternalCluster(ExternalClusterTestCase):
