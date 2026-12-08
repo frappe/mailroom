@@ -80,5 +80,8 @@ scheduler_events = {
 # may block deleting what it points at, nor go with it.
 ignore_links_on_delete = ["Server Job", "Mail Usage"]
 
+# Frappe v17 gives a new user a random ID. The tests still create users by email and use it as the ID.
+email_as_user_id_in_tests = True
+
 export_python_type_annotations = True
 require_type_annotated_api_methods = True
