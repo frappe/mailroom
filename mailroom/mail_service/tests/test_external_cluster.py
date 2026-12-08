@@ -424,7 +424,7 @@ class TestTenantsOfAnExternalCluster(ExternalClusterTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.connect()
-        self.tenant = make_tenant(self.cluster, allow_custom_send_limits=1)
+        self.tenant = make_tenant(self.cluster)
         self.act_as(self.tenant)
 
     def test_a_tenant_is_told_where_its_mail_is(self) -> None:

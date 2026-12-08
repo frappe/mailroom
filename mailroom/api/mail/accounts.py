@@ -11,10 +11,10 @@ from mailroom.api.tenant import (
     as_list,
     current_tenant,
     get_send_limit,
-    mail_api,
     owned,
     owned_page,
     page_size,
+    tenant_api,
     visible,
 )
 from mailroom.mail_service.doctype.mail_account.mail_account import (
@@ -32,7 +32,7 @@ ACCOUNT_PAGE_CAP = 200
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def list_accounts(
     domain: str | None = None, search: str | None = None, start: int = 0, limit: int = 50
 ) -> dict:
@@ -44,7 +44,7 @@ def list_accounts(
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def get_account(email: str) -> dict:
     return owned("Mail Account", email).to_api(with_usage=True)
 
@@ -53,7 +53,7 @@ HISTORY_DAYS_CAP = 400
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def get_send_usage(email: str, days: int = 30) -> dict:
     """The account's sent recipients per UTC day for the last ``days`` (at most 400), each with
     the daily limit it had then, and per month, newest first; only as far back as the Sending
@@ -66,7 +66,7 @@ QUOTA_LOOKUP_LIMIT = 500
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def get_quotas(emails: list[str] | str) -> dict:
     """``{email: {disk_quota_gb, used_disk_bytes}}`` for the tenant's accounts among ``emails``;
     a ``disk_quota_gb`` of 0 means no limit.
@@ -91,7 +91,7 @@ def get_quotas(emails: list[str] | str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@mail_api
+@tenant_api
 def create_account(
     email: str,
     password: str,
@@ -156,7 +156,7 @@ def create_account(
 
 
 @frappe.whitelist(methods=["PATCH"])
-@mail_api
+@tenant_api
 def update_account(
     email: str,
     display_name: str | None = None,
@@ -192,7 +192,7 @@ def update_account(
 
 
 @frappe.whitelist(methods=["PUT"])
-@mail_api
+@tenant_api
 def set_account_enabled(email: str, enabled: bool) -> dict:
     doc = owned("Mail Account", email)
     doc.set_enabled(sbool(enabled))
@@ -200,14 +200,14 @@ def set_account_enabled(email: str, enabled: bool) -> dict:
 
 
 @frappe.whitelist(methods=["PUT"])
-@mail_api
+@tenant_api
 def set_password(email: str, password: str) -> None:
     doc = owned("Mail Account", email)
     doc.set_password(password)
 
 
 @frappe.whitelist(methods=["POST"])
-@mail_api
+@tenant_api
 def rotate_app_password(email: str) -> dict:
     """Mints the tenant's own app password for the account and returns it once. The one that an
     earlier call minted is revoked."""
@@ -216,13 +216,13 @@ def rotate_app_password(email: str) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def list_app_passwords(email: str) -> dict:
     return list_credentials(APP_PASSWORDS, email)
 
 
 @frappe.whitelist(methods=["POST"])
-@mail_api
+@tenant_api
 def create_app_password(
     email: str,
     description: str = "Suite",
@@ -233,7 +233,7 @@ def create_app_password(
 
 
 @frappe.whitelist(methods=["PATCH"])
-@mail_api
+@tenant_api
 def update_app_password(
     email: str,
     id: str,
@@ -245,19 +245,19 @@ def update_app_password(
 
 
 @frappe.whitelist(methods=["DELETE"])
-@mail_api
+@tenant_api
 def delete_app_password(email: str, id: str) -> None:
     delete_credential(APP_PASSWORDS, email, id)
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def list_api_keys(email: str) -> dict:
     return list_credentials(API_KEYS, email)
 
 
 @frappe.whitelist(methods=["POST"])
-@mail_api
+@tenant_api
 def create_api_key(
     email: str,
     description: str,
@@ -268,7 +268,7 @@ def create_api_key(
 
 
 @frappe.whitelist(methods=["PATCH"])
-@mail_api
+@tenant_api
 def update_api_key(
     email: str,
     id: str,
@@ -280,7 +280,7 @@ def update_api_key(
 
 
 @frappe.whitelist(methods=["DELETE"])
-@mail_api
+@tenant_api
 def delete_api_key(email: str, id: str) -> None:
     delete_credential(API_KEYS, email, id)
 
@@ -336,7 +336,7 @@ def delete_credential(kind: Kind, email: str, id: str) -> None:
 
 
 @frappe.whitelist(methods=["PUT"])
-@mail_api
+@tenant_api
 def set_aliases(email: str, aliases: list | str | None = None) -> dict:
     doc = owned("Mail Account", email)
     doc.set("aliases", as_alias_rows(aliases))
@@ -345,25 +345,25 @@ def set_aliases(email: str, aliases: list | str | None = None) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@mail_api
+@tenant_api
 def add_alias(email: str, alias: str, description: str | None = None) -> dict:
     return aliases.add("Mail Account", email, alias, description).to_api()
 
 
 @frappe.whitelist(methods=["DELETE"])
-@mail_api
+@tenant_api
 def remove_alias(email: str, alias: str) -> dict:
     return aliases.remove("Mail Account", email, alias).to_api()
 
 
 @frappe.whitelist(methods=["PUT"])
-@mail_api
+@tenant_api
 def set_alias_enabled(email: str, alias: str, enabled: bool) -> dict:
     return aliases.set_enabled("Mail Account", email, alias, sbool(enabled)).to_api()
 
 
 @frappe.whitelist(methods=["PUT"])
-@mail_api
+@tenant_api
 def set_groups(email: str, groups: list[str] | str | None = None) -> dict:
     doc = owned("Mail Account", email)
     doc.set("groups", [{"group": owned("Mail Group", g).name} for g in as_list(groups, MEMBERSHIP_CAP)])
@@ -372,7 +372,7 @@ def set_groups(email: str, groups: list[str] | str | None = None) -> dict:
 
 
 @frappe.whitelist(methods=["DELETE"])
-@mail_api
+@tenant_api
 def delete_account(email: str) -> None:
     doc = owned("Mail Account", email)
     doc.delete(ignore_permissions=True)

@@ -94,7 +94,7 @@ class TestExternalStalwart(TenantApiTestCase):
         self.addCleanup(frappe.db.after_rollback.reset)
         clear_request_cache()
         self.server.sink.clear()
-        self.tenant = make_tenant(self.cluster, allow_custom_send_limits=1)
+        self.tenant = make_tenant(self.cluster)
         self.act_as(self.tenant)
 
     def test_connecting_wrote_only_the_role_and_the_throttles(self) -> None:

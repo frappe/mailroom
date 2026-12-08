@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "tenant_age_days",
+  "limits_section",
+  "max_daily_send_limit",
+  "max_domains",
+  "max_accounts",
+  "column_break_limits",
+  "max_groups",
+  "max_mailing_lists",
+  "max_disk_gb"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "description": "0 is a new tenant. Cannot be changed after save.",
+   "fieldname": "tenant_age_days",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Tenant Age (Days)",
+   "non_negative": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "What a tenant of this age gets. A limit of 0 is not set by this step.",
+   "fieldname": "limits_section",
+   "fieldtype": "Section Break",
+   "label": "Limits"
+  },
+  {
+   "default": "0",
+   "fieldname": "max_daily_send_limit",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Daily Send Limit",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "max_domains",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Domains",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "max_accounts",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Max Accounts",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_limits",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "max_groups",
+   "fieldtype": "Int",
+   "label": "Max Groups",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "max_mailing_lists",
+   "fieldtype": "Int",
+   "label": "Max Mailing Lists",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "max_disk_gb",
+   "fieldtype": "Float",
+   "label": "Total Disk Quota (GB)",
+   "non_negative": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-08 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Mailroom",
+ "name": "Mail Tenant Limit Step",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "tenant_age_days",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

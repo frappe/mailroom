@@ -22,7 +22,7 @@ after_request = ["mailroom.api.tenant.trim_errors"]
 auth_hooks = ["mailroom.api.tenant.authenticate", "mailroom.api.telemetry.authenticate"]
 
 # ============================================================================
-# Permissions: tenant owners reach only the rows of the tenants they own
+# Permissions: a tenant's requests reach only the rows of that tenant
 # ============================================================================
 PERMISSIONS = "mailroom.mail_service.tenancy.permissions"
 TENANT_OWNED_DOCTYPES = (
@@ -42,7 +42,7 @@ has_permission = {
     "Mail Tenant": f"{PERMISSIONS}.has_tenant_permission",
     **{doctype: f"{PERMISSIONS}.has_tenant_document_permission" for doctype in TENANT_OWNED_DOCTYPES},
 }
-doc_events = {"User": {"validate": f"{PERMISSIONS}.keep_owner_role"}}
+doc_events = {"User": {"validate": f"{PERMISSIONS}.keep_tenant_role"}}
 
 # ============================================================================
 # Scheduled tasks
@@ -72,6 +72,7 @@ scheduler_events = {
         "mailroom.mail_service.doctype.tls_report.tls_report.prune_expired_reports",
         "mailroom.mail_telemetry.warehouse.prune_expired_rows",
         "mailroom.mail_service.doctype.mail_usage.mail_usage.prune_usage_job",
+        "mailroom.mail_service.tenancy.limit_steps.raise_aged_tenants",
     ],
 }
 

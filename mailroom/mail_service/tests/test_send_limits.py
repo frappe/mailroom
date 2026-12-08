@@ -14,7 +14,6 @@ from mailroom.api import send_usage as send_usage_api
 from mailroom.api import tenant as tenant_api
 from mailroom.api.mail import accounts, domains, groups
 from mailroom.api.telemetry import authenticate
-from mailroom.api.tenant import SendLimitsNotAllowedError
 from mailroom.mail_service import mail_usage as usage_events
 from mailroom.mail_service.cluster import egress, plan, push, quota, server_token
 from mailroom.mail_service.doctype.mail_usage import mail_usage
@@ -96,8 +95,6 @@ class SendingLimitsTestCase(TenantApiTestCase):
         super().setUp()
         domains.create_domain("acme.com")
         self.verify("acme.com")
-        self.tenant.db_set("allow_custom_send_limits", 1)
-        self.act_as(self.tenant)
         for name in ("alice", "bob", "carol"):
             accounts.create_account(f"{name}@acme.com", "secret-pw", daily_send_limit=500)
         # One moment for the test and the code, so a run across midnight UTC sees one day.
@@ -665,19 +662,8 @@ class TestTenantSendLimits(SendingLimitsTestCase):
         )
         self.assertFalse(frappe.db.exists("Mail Account", "gus@acme.com"))
 
-    def test_a_tenant_passes_a_limit_only_once_an_operator_allowed_it(self) -> None:
-        self.tenant.db_set("allow_custom_send_limits", 0)
-        self.act_as(self.tenant)
-        for call in (
-            lambda: accounts.create_account("dave@acme.com", "secret-pw", daily_send_limit=250),
-            lambda: accounts.update_account("bob@acme.com", daily_send_limit=250),
-            lambda: tenant_api.update_tenant_profile(default_daily_send_limit=250),
-        ):
-            self.assertRaisesRegex(SendLimitsNotAllowedError, "may not set send limits", call)
-        self.assertFalse(frappe.db.exists("Mail Account", "dave@acme.com"))
+    def test_a_tenant_sets_the_limit_of_its_accounts(self) -> None:
         self.assertEqual(accounts.update_account("bob@acme.com", display_name="Bob")["daily_send_limit"], 500)
-        self.tenant.db_set("allow_custom_send_limits", 1)
-        self.act_as(self.tenant)
         self.assertEqual(
             accounts.update_account("bob@acme.com", daily_send_limit=1000)["daily_send_limit"], 1000
         )

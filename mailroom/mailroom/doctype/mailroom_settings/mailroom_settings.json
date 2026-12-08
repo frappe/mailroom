@@ -10,6 +10,7 @@
   "default_dns_ttl",
   "column_break_general",
   "skip_domain_verification",
+  "tenant_user",
   "mail_service_tenant",
   "tenant_mail_zone",
   "retention_section",
@@ -92,11 +93,26 @@
    "label": "Skip Domain Verification"
   },
   {
+   "description": "Requests with a tenant secret run as this user. It needs the Mail Tenant role.",
+   "fieldname": "tenant_user",
+   "fieldtype": "Link",
+   "label": "Tenant User",
+   "options": "User",
+   "reqd": 1
+  },
+  {
    "description": "The operator's own tenant. It alone may add the apex of a DNS Zone, such as the domain in the mail servers' PTR records, as a mail domain. Subdomains of a zone stay reserved for everyone.",
    "fieldname": "mail_service_tenant",
    "fieldtype": "Link",
    "label": "Mail Service Tenant",
    "options": "Mail Tenant"
+  },
+  {
+   "description": "Each tenant gets its label under this zone as its mail domain, e.g. acme.example.com. Needs a DNS provider. Must not be a Stalwart cluster zone.",
+   "fieldname": "tenant_mail_zone",
+   "fieldtype": "Link",
+   "label": "Tenant Mail Zone",
+   "options": "DNS Zone"
   },
   {
    "collapsible": 1,
@@ -131,13 +147,6 @@
    "fieldtype": "Int",
    "label": "Mail Usage Retention (Days)",
    "reqd": 1
-  },
-  {
-   "description": "Each tenant gets its label under this zone as its mail domain, e.g. acme.example.com. Needs a DNS provider. Must not be a Stalwart cluster zone.",
-   "fieldname": "tenant_mail_zone",
-   "fieldtype": "Link",
-   "label": "Tenant Mail Zone",
-   "options": "DNS Zone"
   },
   {
    "fieldname": "stalwart_tab",
@@ -289,30 +298,6 @@
    "label": "Telemetry"
   },
   {
-   "default": "300",
-   "description": "Limit for each server, over all its telemetry requests: events, metrics and scan records.",
-   "fieldname": "server_requests_per_minute",
-   "fieldtype": "Int",
-   "label": "Server Requests per Minute",
-   "reqd": 1
-  },
-  {
-   "default": "60",
-   "description": "How often Stalwart pushes its metrics. A change applies when Stalwart restarts on each server.",
-   "fieldname": "metrics_push_interval_seconds",
-   "fieldtype": "Int",
-   "label": "Metrics Push Interval (Seconds)",
-   "reqd": 1
-  },
-  {
-   "default": "10",
-   "description": "Stalwart drops events it could not deliver for this long. The default covers a Mailroom deploy. A longer time can build a backlog too large to send in one request.",
-   "fieldname": "webhook_discard_after_minutes",
-   "fieldtype": "Int",
-   "label": "Webhook Discard After (Minutes)",
-   "reqd": 1
-  },
-  {
    "description": "Stalwart pushes events and metrics, and each node sends its scan records. A loader copies them into Insights every five minutes.",
    "fieldname": "telemetry_section",
    "fieldtype": "Section Break",
@@ -335,6 +320,30 @@
    "fieldname": "telemetry_retention_days",
    "fieldtype": "Int",
    "label": "Telemetry Retention (Days)",
+   "reqd": 1
+  },
+  {
+   "default": "60",
+   "description": "How often Stalwart pushes its metrics. A change applies when Stalwart restarts on each server.",
+   "fieldname": "metrics_push_interval_seconds",
+   "fieldtype": "Int",
+   "label": "Metrics Push Interval (Seconds)",
+   "reqd": 1
+  },
+  {
+   "default": "10",
+   "description": "Stalwart drops events it could not deliver for this long. The default covers a Mailroom deploy. A longer time can build a backlog too large to send in one request.",
+   "fieldname": "webhook_discard_after_minutes",
+   "fieldtype": "Int",
+   "label": "Webhook Discard After (Minutes)",
+   "reqd": 1
+  },
+  {
+   "default": "300",
+   "description": "Limit for each server, over all its telemetry requests: events, metrics and scan records.",
+   "fieldname": "server_requests_per_minute",
+   "fieldtype": "Int",
+   "label": "Server Requests per Minute",
    "reqd": 1
   },
   {
@@ -375,7 +384,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-08 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

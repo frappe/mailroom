@@ -1,6 +1,6 @@
 import frappe
 
-from mailroom.api.tenant import current_tenant, mail_api
+from mailroom.api.tenant import current_tenant, tenant_api
 from mailroom.mail_service.stalwart import get_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA
 
@@ -8,7 +8,7 @@ SCHEMA_CACHE_TTL = 3600
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def get_account_options() -> dict:
     """Locales and time zones the cluster accepts for accounts (from Stalwart's schema)."""
 

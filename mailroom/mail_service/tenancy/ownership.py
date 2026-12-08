@@ -17,6 +17,7 @@ from frappe import _
 from frappe.utils import cint
 
 from mailroom.dns.resolver import verify_dns_record
+from mailroom.mail_service.tenancy.permissions import get_tenant_user
 from mailroom.utils import get_config
 
 VALUE_PREFIX = "frappe-mail-verification="
@@ -34,11 +35,11 @@ class OwnershipLookupError(frappe.ValidationError):
     http_status_code = 503
 
 
-def required(tenant) -> bool:
-    """Whether the request has to prove control of the domain: the tenant acting for itself, on a
+def required() -> bool:
+    """Whether the request has to prove control of the domain: a tenant acting for itself, on a
     cloud that checks."""
 
-    return frappe.session.user == tenant.user and not skipped()
+    return frappe.session.user == get_tenant_user() and not skipped()
 
 
 def skipped() -> bool:

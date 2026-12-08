@@ -11,21 +11,20 @@ from mailroom.mail_service.stalwart.credentials import AppPasswordService
 from mailroom.mail_service.stalwart.errors import StalwartRejectedError, StalwartUnavailableError
 from mailroom.mail_service.tenancy import sync
 from mailroom.mail_service.tenancy.addresses import get_tenant_domain
+from mailroom.mail_service.tenancy.permissions import get_tenant_user
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tests.fake_stalwart import FakeError, FakeStalwart
 from mailroom.mail_service.tests.fixtures import (
-    TENANT_OWNER,
     activate_cluster,
     clear_request_cache,
     configure_settings,
     make_cluster,
-    make_owner,
     make_tenant,
     make_zone,
     no_cluster_to_place_on,
     resolved_domain_records,
+    tenant_request,
 )
-from mailroom.mailroom.doctype.mail_tenant.mail_tenant import MailNotConfiguredError, owner_query
 from mailroom.tests.fixtures import ROOT_DOMAIN
 from mailroom.utils import clear_config_cache, user_context
 
@@ -88,45 +87,45 @@ class TenancyTestCase(IntegrationTestCase):
 
 
 class TestMailTenant(TenancyTestCase):
-    def test_site_gets_credentials_and_an_owner(self) -> None:
+    def test_site_gets_credentials(self) -> None:
         self.assertEqual(UUID(self.tenant.name).version, 7)
         self.assertEqual(len(self.tenant.new_secret), 40)
         self.assertEqual(self.tenant.get_password("secret"), self.tenant.new_secret)
-        self.assertEqual(self.tenant.user, TENANT_OWNER)
-        self.assertEqual(self.tenant.contact_email, TENANT_OWNER)  # the owner's email until set
+        self.assertIsNone(self.tenant.contact_email)
         self.assertEqual(self.tenant.status, "Active")
         self.assertEqual(self.tenant.to_api()["jmap_url"], self.cluster.base_url)
 
-        # One user may own several tenants; a tenant without an owner is refused.
-        other = make_tenant(self.cluster, "other.frappe.test")
-        self.assertEqual(other.user, TENANT_OWNER)
-        orphan = frappe.get_doc({"doctype": "Mail Tenant", "title": "orphan.frappe.test"})
-        self.assertRaises(frappe.MandatoryError, orphan.insert)
+    def test_the_tenant_user_has_the_tenant_role_and_keeps_it(self) -> None:
+        plain = frappe.get_doc(
+            {"doctype": "User", "email": "plain@frappe.test", "first_name": "Plain", "send_welcome_email": 0}
+        ).insert()
+        for user, reason in ((plain.name, "needs the Mail Tenant role"), ("Administrator", "is an operator")):
+            settings = frappe.get_single("Mailroom Settings")
+            settings.tenant_user = user
+            self.assertRaisesRegex(frappe.ValidationError, reason, settings.save)
+        settings = frappe.get_single("Mailroom Settings")
+        settings.tenant_user = None
+        self.assertRaises(frappe.MandatoryError, settings.save)
 
-    def test_owners_need_and_keep_the_tenant_role(self) -> None:
-        plain = make_owner("plain@frappe.test", with_role=False)
-        tenant = frappe.get_doc({"doctype": "Mail Tenant", "title": "other.frappe.test", "user": plain})
-        self.assertRaisesRegex(frappe.ValidationError, "Mail Tenant role", tenant.insert)
+        user = frappe.get_doc("User", get_tenant_user())
+        user.set("roles", [])
+        self.assertRaisesRegex(frappe.ValidationError, "must keep", user.save)
 
-        owner = frappe.get_doc("User", TENANT_OWNER)
-        owner.set("roles", [])
-        self.assertRaisesRegex(frappe.ValidationError, "must keep", owner.save)
-
-        # The form offers only users who may own a tenant, and only to operators.
-        offered = [row[0] for row in owner_query("User", "frappe.test", "name", 0, 20, None)]
-        self.assertIn(TENANT_OWNER, offered)
-        self.assertNotIn(plain, offered)
-        with user_context(TENANT_OWNER):
-            self.assertRaises(frappe.PermissionError, owner_query, "User", "", "name", 0, 20, None)
-
-    def test_owners_reach_only_their_own_tenants_documents(self) -> None:
+    def test_a_tenant_s_requests_reach_only_its_own_documents(self) -> None:
         mine = self.make_domain()
-        other = make_tenant(self.cluster, "other.frappe.test", user=make_owner("other@frappe.test"))
+        other = make_tenant(self.cluster, "other.frappe.test")
         theirs = frappe.get_doc(
             {"doctype": "Mail Domain", "domain_name": "other.com", "tenant": other.name, "is_verified": 1}
         ).insert()
 
-        with user_context(TENANT_OWNER):
+        # Outside a tenant's request, the Tenant User reaches nothing.
+        with user_context(get_tenant_user()):
+            self.assertEqual(frappe.get_list("Mail Domain", pluck="name"), [])
+            self.assertEqual(frappe.get_list("Mail Tenant", pluck="name"), [])
+            self.assertFalse(frappe.has_permission("Mail Domain", "read", mine))
+            self.assertFalse(frappe.has_permission("Mail Tenant", "read", self.tenant))
+
+        with tenant_request(self.tenant):
             self.assertEqual(frappe.get_list("Mail Domain", pluck="name"), [mine.name])
             self.assertTrue(frappe.has_permission("Mail Domain", "write", mine))
             self.assertFalse(frappe.has_permission("Mail Domain", "read", theirs))
@@ -136,7 +135,7 @@ class TestMailTenant(TenancyTestCase):
             tenant = frappe.get_doc("Mail Tenant", self.tenant.name)
             tenant.title, tenant.max_domains = "renamed.frappe.test", 99  # the suffix keeps tearDown's eye
             tenant.save()
-            self.assertEqual((tenant.title, tenant.max_domains), ("renamed.frappe.test", 10))
+            self.assertEqual((tenant.title, tenant.max_domains), ("renamed.frappe.test", 0))
 
     def test_only_operators_add_a_domain_in_the_tenant_mail_zone(self) -> None:
         zone = make_zone("tenants.test", is_default=0)
@@ -150,7 +149,7 @@ class TestMailTenant(TenancyTestCase):
             "tenant": self.tenant.name,
             "hosted": 1,
         }
-        with user_context(TENANT_OWNER):
+        with tenant_request(self.tenant):
             self.assertRaisesRegex(
                 frappe.PermissionError, "Only operators and clients", frappe.get_doc(domain).insert
             )
@@ -170,40 +169,28 @@ class TestMailTenant(TenancyTestCase):
                 "doctype": "Mail Tenant",
                 "title": "other.frappe.test",
                 "stalwart_cluster": self.cluster.name,
-                "user": TENANT_OWNER,
             }
         )
         self.assertRaisesRegex(frappe.ValidationError, "not active", tenant.insert)
 
-    def test_mail_waits_for_a_cluster(self) -> None:
-        tenant = frappe.get_doc(
-            {
-                "doctype": "Mail Tenant",
-                "title": "other.frappe.test",
-                "user": TENANT_OWNER,
-            }
-        )
+    def test_a_tenant_always_has_a_cluster(self) -> None:
+        tenant = frappe.get_doc({"doctype": "Mail Tenant", "title": "other.frappe.test"})
         with no_cluster_to_place_on():
-            tenant.insert()
-        profile = tenant.to_api()
-        self.assertEqual(
-            (profile["cluster"], profile["jmap_url"], profile["mail_hostname"]), (None, None, None)
-        )
-        self.assertEqual(profile["usage"]["used_disk_bytes"], 0)
-        domain = {
-            "doctype": "Mail Domain",
-            "domain_name": "other.com",
-            "tenant": tenant.name,
-            "is_verified": 1,
-        }
-        self.assertRaisesRegex(MailNotConfiguredError, "not set up for Mail", frappe.get_doc(domain).insert)
+            self.assertRaises(frappe.MandatoryError, tenant.insert)
 
-        # Set once nothing of the tenant exists, fixed as soon as something does.
-        tenant.stalwart_cluster = self.cluster.name
-        tenant.save()
-        frappe.get_doc(domain).insert()
-        tenant.reload()
+        # One that names none goes to the default cluster.
+        self.cluster.db_set("is_default", 1)
+        tenant.insert()
+        self.assertEqual(tenant.stalwart_cluster, self.cluster.name)
         tenant.stalwart_cluster = None
+        self.assertRaises(frappe.MandatoryError, tenant.save)
+
+        # Fixed as soon as something of the tenant exists.
+        tenant.reload()
+        frappe.get_doc(
+            {"doctype": "Mail Domain", "domain_name": "other.com", "tenant": tenant.name, "is_verified": 1}
+        ).insert()
+        tenant.stalwart_cluster = activate_cluster(make_cluster("del-1", "mail.del.example.test")).name
         self.assertRaisesRegex(frappe.ValidationError, "cannot be changed", tenant.save)
 
     def test_rotate_suspend_archive(self) -> None:

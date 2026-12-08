@@ -84,16 +84,20 @@ def get_default_limit(cluster: str) -> str | None:
     return frappe.db.get_value("Mail Send Limit", {"cluster": cluster, "is_default": 1})
 
 
-def get_daily_limits(cluster: str) -> list[int]:
-    return sorted(frappe.get_all("Mail Send Limit", {"cluster": cluster}, pluck="daily_limit"))
+def get_daily_limits(cluster: str, ceiling: int = 0) -> list[int]:
+    """The cluster's daily limits, up to ``ceiling`` when there is one."""
+
+    filters = {"cluster": cluster, **({"daily_limit": ("<=", ceiling)} if ceiling else {})}
+    return sorted(frappe.get_all("Mail Send Limit", filters, pluck="daily_limit"))
 
 
-def find_send_limit(cluster: str, daily_limit: int, label: str) -> str:
-    """The cluster's limit of ``daily_limit`` recipients a day; anything else is refused."""
+def find_send_limit(cluster: str, daily_limit: int, label: str, ceiling: int = 0) -> str:
+    """The cluster's limit of ``daily_limit`` recipients a day; anything else, and one above the
+    ``ceiling``, is refused."""
 
     name = frappe.db.get_value("Mail Send Limit", {"cluster": cluster, "daily_limit": cint(daily_limit)})
-    if not name:
-        values = ", ".join(map(str, get_daily_limits(cluster)))
+    if not name or (ceiling and cint(daily_limit) > ceiling):
+        values = ", ".join(map(str, get_daily_limits(cluster, ceiling)))
         frappe.throw(
             _("{0} must be one of {1}, not {2}.").format(label, values, daily_limit), frappe.ValidationError
         )

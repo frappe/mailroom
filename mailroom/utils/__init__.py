@@ -40,6 +40,7 @@ CONFIG_KEYS = (
     "webhook_discard_after_minutes",
     "tenant_mail_zone",
     "mail_service_tenant",
+    "tenant_user",
 )
 
 # The maintainer keeps these current; a value set in Mailroom Settings takes their place.
