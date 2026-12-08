@@ -99,6 +99,7 @@ class MailDomain(Document):
             and frappe.db.get_value("Egress IP Pool", self.egress_pool, "cluster") != self.cluster
         ):
             frappe.throw(_("Egress pool {0} belongs to another cluster.").format(self.egress_pool))
+        self.validate_relaying()
         if not self.is_new() and self.has_value_changed("enabled") and not self.enabled:
             # Proof of control lapses with the domain: enabling it again needs a fresh verification.
             self.is_verified = 0
@@ -112,6 +113,19 @@ class MailDomain(Document):
         if not self.is_new() and self.has_value_changed("publish_client_discovery_records"):
             # The zone already holds the certificate-bound records; only which tables list them changes.
             self.rebuild_dns_records(self.dns_zone_file or "")
+
+    def validate_relaying(self) -> None:
+        """Relaying needs a route that lets the addresses a domain does not hold leave by its MX,
+        and the routes of an external cluster are its operator's. An adopted domain keeps what the
+        server has."""
+
+        turned_on = self.allow_relaying and (self.is_new() or self.has_value_changed("allow_relaying"))
+        if turned_on and not self.flags.adopting and self.get_cluster().is_external:
+            frappe.throw(
+                _(
+                    "{0} is on an external cluster, where Mailroom does not manage the mail routes, so it cannot relay."
+                ).format(self.domain_name)
+            )
 
     def assert_can_be_added(self, tenant: Document) -> None:
         if self.hosted:
@@ -294,10 +308,12 @@ class MailDomain(Document):
         return {"inconclusive": inconclusive, "is_verified": bool(self.is_verified), **self.records_payload()}
 
     def verify_dns_row(self, row: Document) -> bool | None:
-        """SPF passes on any record that includes the cluster's, so the owner can merge other senders."""
+        """SPF passes on any record that includes the cluster's, so the owner can merge other
+        senders. An external cluster has no include, so its SPF row is matched like the others."""
 
-        if row.category == "SPF":
-            return verify_spf_record(row.fqdn, cluster_dns.spf_include(self.get_cluster()))
+        include = cluster_dns.spf_include(self.get_cluster())
+        if row.category == "SPF" and include:
+            return verify_spf_record(row.fqdn, include)
         return verify_dns_record(row.fqdn, row.record_type, self.expected_value(row))
 
     def compute_is_verified(self) -> bool:

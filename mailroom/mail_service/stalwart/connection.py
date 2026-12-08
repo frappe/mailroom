@@ -2,7 +2,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -22,6 +22,9 @@ class ConnectionInfo:
 
     Either ``token`` (an API key secret, sent as a Bearer token) or ``username``/``password``
     (HTTP Basic; also used for master-user logins of the form ``account%admin``).
+
+    ``pin_origin`` sends API calls to ``url`` whatever the session document names: a server
+    Mailroom did not deploy hands out its own public URL, which may not be where Mailroom reaches it.
     """
 
     url: str
@@ -30,6 +33,7 @@ class ConnectionInfo:
     token: str | None = field(default=None, repr=False)
     timeout: tuple[float, float] = (15.0, 60.0)
     verify_ssl: bool = True
+    pin_origin: bool = False
 
 
 class SessionStore:
@@ -92,7 +96,11 @@ class JMAPConnection:
 
     @property
     def api_url(self) -> str:
-        return self.session["apiUrl"]
+        api_url = self.session["apiUrl"]
+        if not self.info.pin_origin:
+            return api_url
+        path = urlsplit(api_url)
+        return urljoin(self.info.url, path.path + (f"?{path.query}" if path.query else ""))
 
     @property
     def primary_accounts(self) -> dict:

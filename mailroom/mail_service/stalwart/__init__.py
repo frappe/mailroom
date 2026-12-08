@@ -4,6 +4,9 @@
 password until a key is minted; the admin and account clients exist only for the two things a
 Bearer token cannot do: minting API keys and creating app passwords inside a member's account
 (master-user login ``account%admin``).
+
+An external cluster is reached only at its management URL: the API URL its session names is the
+server's own public URL, so only the path is taken from it.
 """
 
 import hashlib
@@ -34,15 +37,9 @@ def get_client(target: Document, timeout: tuple[float, float] = DEFAULT_TIMEOUT)
     token = target.get_password("api_key", raise_exception=False)
     password = target.get_password("admin_password", raise_exception=False)
     if token:
-        info = ConnectionInfo(get_base_url(target), token=token, timeout=timeout, verify_ssl=verify_tls())
+        info = connection_info(target, timeout, token=token)
     elif password:
-        info = ConnectionInfo(
-            get_base_url(target),
-            username=target.admin_username,
-            password=password,
-            timeout=timeout,
-            verify_ssl=verify_tls(),
-        )
+        info = connection_info(target, timeout, username=target.admin_username, password=password)
     else:
         frappe.throw(
             frappe._("{0} {1} has neither a Stalwart API key nor an admin password.").format(
@@ -56,11 +53,34 @@ def get_client(target: Document, timeout: tuple[float, float] = DEFAULT_TIMEOUT)
     return StalwartClient(JMAPConnection(info, session_store=store))
 
 
+def connection_info(target: Document, timeout: tuple[float, float], **credentials) -> ConnectionInfo:
+    return ConnectionInfo(
+        get_base_url(target),
+        timeout=timeout,
+        verify_ssl=verify_tls(),
+        pin_origin=target.get("cluster_type") == "External",
+        **credentials,
+    )
+
+
 def get_base_url(target: Document) -> str:
     """The target's management URL; while tests run, only a ``.test`` host's."""
 
     assert_test_host(urlparse(target.base_url).hostname)
     return target.base_url
+
+
+def get_admin_password(target: Document) -> str:
+    """The admin password, which only an external cluster registered with an API key alone lacks."""
+
+    password = target.get_password("admin_password", raise_exception=False)
+    if not password:
+        frappe.throw(
+            frappe._(
+                "{0} {1} has no admin password. Enter one: app passwords and API keys are made with the admin login."
+            ).format(target.doctype, target.name)
+        )
+    return password
 
 
 def has_credentials(target: Document) -> bool:
@@ -75,12 +95,8 @@ def has_credentials(target: Document) -> bool:
 def get_admin_client(target: Document, timeout: tuple[float, float] = DEFAULT_TIMEOUT) -> StalwartClient:
     """Authenticates with the admin account's password; sessions are never cached."""
 
-    info = ConnectionInfo(
-        get_base_url(target),
-        username=target.admin_username,
-        password=target.get_password("admin_password"),
-        timeout=timeout,
-        verify_ssl=verify_tls(),
+    info = connection_info(
+        target, timeout, username=target.admin_username, password=get_admin_password(target)
     )
     return StalwartClient(JMAPConnection(info))
 
@@ -94,12 +110,8 @@ def get_account_client(
     address is deleted and recreated, so a stale session would scope calls to a gone account.
     """
 
-    info = ConnectionInfo(
-        get_base_url(target),
-        username=f"{email}%{target.admin_username}",
-        password=target.get_password("admin_password"),
-        timeout=timeout,
-        verify_ssl=verify_tls(),
+    info = connection_info(
+        target, timeout, username=f"{email}%{target.admin_username}", password=get_admin_password(target)
     )
     return StalwartClient(JMAPConnection(info))
 

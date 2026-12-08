@@ -4,6 +4,7 @@
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 
 import frappe
 from frappe import _
@@ -15,6 +16,7 @@ from mailroom.mail_service.cluster import (
     bootstrap,
     dns,
     egress,
+    external,
     naming,
     old_names,
     outbound_scan,
@@ -41,6 +43,8 @@ from mailroom.utils import (
 PUSH_TIMEOUT = 300  # seconds a config push may hold its cluster's lock, and wait for it by default
 SYNC_CONFIG_WAIT = 20  # seconds Sync Config waits for the lock, well inside a web worker's timeout
 HOSTNAME = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
+# An external cluster is named by what its operator calls it, which may be one label (localhost).
+EXTERNAL_HOSTNAME = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*$")
 STORE_KINDS = {
     "data_store": "Data",
     "blob_store": "Blob",
@@ -67,13 +71,14 @@ class StalwartCluster(Document):
         base_url: DF.Data | None
         blob_store: DF.Link | None
         bootstrap_node: DF.Link | None
+        cluster_type: DF.Literal["Deployed", "External"]
         config_plan: DF.Code | None
         config_version: DF.Int
         coordinator: DF.Literal["Disabled", "Default"]
-        data_store: DF.Link
+        data_store: DF.Link | None
         default_domain: DF.Data | None
         default_egress_pool: DF.Link | None
-        dns_zone: DF.Link
+        dns_zone: DF.Link | None
         drift_report: DF.JSON | None
         enabled: DF.Check
         hostname: DF.Data
@@ -83,7 +88,7 @@ class StalwartCluster(Document):
         last_config_sync_at: DF.Datetime | None
         last_config_sync_error: DF.SmallText | None
         outbound_scan_store: DF.Link | None
-        region: DF.Link
+        region: DF.Link | None
         relay_password: DF.Password | None
         relay_username: DF.Data | None
         remove_existing_certificates: DF.Check
@@ -93,7 +98,7 @@ class StalwartCluster(Document):
         submission_rate: DF.Int
         ssh_private_key: DF.Password | None
         ssh_public_key: DF.Code | None
-        ssh_user: DF.Data
+        ssh_user: DF.Data | None
         stalwart_version: DF.Data | None
         title: DF.Data | None
         status: DF.Literal["Pending", "Bootstrapping", "Active", "Failed", "Disabled"]
@@ -101,29 +106,57 @@ class StalwartCluster(Document):
 
     # --- lifecycle ------------------------------------------------------------
 
+    @property
+    def is_external(self) -> bool:
+        """A server Mailroom did not deploy and only manages (``cluster.external``)."""
+
+        return self.cluster_type == external.EXTERNAL
+
     def before_insert(self) -> None:
         self.status = "Pending"
-        self.admin_username = self.admin_username or "admin"
-        if not self.admin_password:
-            self.admin_password = frappe.generate_hash(length=32)
-        self.relay_username = self.relay_username or "relay"
-        if not self.relay_password:
-            self.relay_password = frappe.generate_hash(length=32)
-        if not self.ssh_public_key:
-            self.ssh_private_key, self.ssh_public_key = generate_keypair(f"mailroom-{self.hostname}")
+        if not self.is_external:
+            # The credentials and the key of servers Mailroom installs. An external cluster's are
+            # its operator's, and it has no servers to reach over SSH.
+            self.admin_username = self.admin_username or "admin"
+            if not self.admin_password:
+                self.admin_password = frappe.generate_hash(length=32)
+            self.relay_username = self.relay_username or "relay"
+            if not self.relay_password:
+                self.relay_password = frappe.generate_hash(length=32)
+            if not self.ssh_public_key:
+                self.ssh_private_key, self.ssh_public_key = generate_keypair(f"mailroom-{self.hostname}")
         if not frappe.db.exists("Stalwart Cluster", {"is_default": 1}):
             self.is_default = 1  # the first cluster: there is always a default
 
     def validate(self) -> None:
-        validate_ssh_user_field(self)
+        if not self.is_new() and self.has_value_changed("cluster_type"):
+            # Before the rest: validating the record as the other type would name a missing field.
+            frappe.throw(
+                _("The Cluster Type cannot be changed once the cluster exists."),
+                frappe.CannotChangeConstantError,
+            )
         self.validate_names()
+        if self.is_external:
+            external.validate(self)
+            # Read here: once the save has stored a password, the document holds only its mask.
+            self.flags.connection_changed = not self.is_new() and external.has_connection_changed(self)
+        else:
+            self.validate_deployed()
+        self.validate_default()
+        if cint(self.submission_rate) < 1:
+            frappe.throw(_("{0} must be at least 1.").format(_(self.meta.get_label("submission_rate"))))
+
+    def validate_deployed(self) -> None:
+        for field in ("data_store", "ssh_user", "ssh_port"):
+            if not self.get(field):  # mandatory only on a deployed cluster, so checked here
+                frappe.throw(
+                    _("{0} is required.").format(_(self.meta.get_label(field))), frappe.MandatoryError
+                )
+        validate_ssh_user_field(self)
         self.validate_additional_hostnames()
         self.apply_defaults()
         self.validate_stores()
-        self.validate_default()
         self.validate_egress_pool()
-        if cint(self.submission_rate) < 1:
-            frappe.throw(_("{0} must be at least 1.").format(_(self.meta.get_label("submission_rate"))))
 
     def validate_egress_pool(self) -> None:
         if (
@@ -133,10 +166,13 @@ class StalwartCluster(Document):
             frappe.throw(_("Egress pool {0} belongs to another cluster.").format(self.default_egress_pool))
 
     def after_insert(self) -> None:
-        dns.sync_spf_record(self)
+        if not self.is_external:
+            dns.sync_spf_record(self)
         create_default_limits(self)
 
     def onload(self) -> None:
+        if self.is_external:
+            return
         self.set_onload("outdated_scanner_nodes", rspamd.get_outdated_nodes(self))
         if self.is_version_behind:
             self.set_onload("default_stalwart_version", get_config("stalwart_version"))
@@ -149,6 +185,10 @@ class StalwartCluster(Document):
             self.db_set("status", "Disabled")
         elif not before.enabled and self.enabled and self.status == "Disabled":
             self.db_set("status", "Active")
+        if self.flags.connection_changed and self.status == "Active":
+            # Every tenant of the cluster is managed through these: a save that cannot sign in
+            # with them is refused, and rolls back.
+            external.check_connection(self)
         if (before.default_egress_pool, before.additional_hostnames, before.submission_rate) != (
             self.default_egress_pool,
             self.additional_hostnames,
@@ -172,14 +212,31 @@ class StalwartCluster(Document):
             limit = frappe.get_doc("Mail Send Limit", name)
             limit.flags.deleting_cluster = True
             limit.delete(ignore_permissions=True)
-        dns.delete_cluster_records(self)
+        if not self.is_external:
+            dns.delete_cluster_records(self)
 
     # --- validation -----------------------------------------------------------
 
     def autoname(self) -> None:
         # Naming runs before validate: the region and zone settle here so the hostname can be derived.
-        self.resolve_label()
+        self.resolve_names()
         self.name = self.hostname
+
+    def resolve_names(self) -> None:
+        if self.is_external:
+            self.resolve_external_names()
+        else:
+            self.resolve_label()
+
+    def resolve_external_names(self) -> None:
+        """An external cluster is named by its operator: the URL Mailroom reaches it at, and the
+        hostname its users know it by, which names the record. No DNS zone, so no label."""
+
+        self.base_url = external.normalize_base_url(self.base_url)
+        hostname = (self.hostname or "").strip().lower().rstrip(".") or urlsplit(self.base_url).hostname
+        if not EXTERNAL_HOSTNAME.match(hostname):
+            frappe.throw(_("Enter the Hostname of the server: {0} is not one.").format(hostname))
+        self.hostname = hostname
 
     def resolve_label(self) -> None:
         """Region + zone give the label, hostname and default domain; all are fixed once the cluster
@@ -197,13 +254,16 @@ class StalwartCluster(Document):
         self.base_url = f"https://{self.hostname}"
 
     def validate_names(self) -> None:
-        self.resolve_label()
+        self.resolve_names()
         self.title = (self.title or "").strip() or self.region_title
 
     @property
     def region_title(self) -> str:
-        """The region's title, numbered like the label: Mumbai, Mumbai 2, Mumbai 3."""
+        """The region's title, numbered like the label: Mumbai, Mumbai 2, Mumbai 3. An external
+        cluster has no label to number by, so its hostname."""
 
+        if self.is_external:
+            return self.hostname
         title = frappe.get_cached_value("Mail Region", self.region, "title")
         sequence = self.label.removeprefix(self.region).replace("-", " ")
         return f"{title}{sequence}"
@@ -330,9 +390,22 @@ class StalwartCluster(Document):
         """Pushes the generated configuration to the running cluster and reloads it."""
 
         frappe.only_for("System Manager")
+        if self.status != "Active" and self.is_external:
+            frappe.throw(_("Only an active cluster can be synced; verify the connection instead."))
         if self.status != "Active":
             frappe.throw(_("Only an active cluster can be synced; provision the first node instead."))
         return self.push_config(wait=SYNC_CONFIG_WAIT)
+
+    @frappe.whitelist()
+    def connect(self) -> dict:
+        """An external cluster's way to Active: signs in to the server with the saved URL and
+        credentials and pushes the plan. Repeatable, to check a cluster that is Active already."""
+
+        frappe.only_for("System Manager")
+        if not self.is_external:
+            frappe.throw(_("Only an external cluster is connected; provision the first node instead."))
+        self.reload()  # the form sends its unsaved edits too; the saved ones are what is checked
+        return external.connect(self)
 
     def push_config(self, wait: float = PUSH_TIMEOUT) -> dict:
         """The sync itself, under the cluster's push lock; a desk change reaches it through
@@ -344,21 +417,26 @@ class StalwartCluster(Document):
     def apply_config(self) -> dict:
         """Pushes the plan, then repairs the sending-limit objects and the trusted accounts' keys a
         failed save or a hand edit left wrong; the caller holds the push lock. The keys are in place
-        before the reload, so the throttles and the milter it loads find them."""
+        before the reload, so the throttles and the milter it loads find them.
+
+        An external cluster has no scanner to read the trusted accounts' keys, and whatever it
+        holds under an old name is its operator's to keep."""
 
         rendered = plan.cluster_plan(self)
         client = self.get_client()
         result = client.apply(rendered)
         quota.sync_send_limits(self)
-        outbound_scan.sync_exempt_accounts(self)
-        old_names.delete_hooks(client)
+        if not self.is_external:
+            outbound_scan.sync_exempt_accounts(self)
+            old_names.delete_hooks(client)
         client.reload_settings()
         self.bump_config_version(rendered)
         self.db_set(
             {"last_config_sync_at": now(), "last_config_sync_error": None, "drift_report": None},
             update_modified=False,
         )
-        old_names.delete_unused(client)  # last: a refused delete leaves the new objects live
+        if not self.is_external:
+            old_names.delete_unused(client)  # last: a refused delete leaves the new objects live
         return {"created": result.created, "updated": result.updated, "unchanged": result.unchanged}
 
     @frappe.whitelist()
@@ -378,6 +456,7 @@ class StalwartCluster(Document):
     @frappe.whitelist()
     def finish_bootstrap(self) -> bool:
         frappe.only_for("System Manager")
+        external.assert_deployed(self, _("bootstrap it"))
         return bootstrap.finish_bootstrap(self)
 
     @frappe.whitelist()
@@ -385,6 +464,7 @@ class StalwartCluster(Document):
         """Mints a fresh management key with the admin credentials and forgets the old one."""
 
         frappe.only_for("System Manager")
+        external.assert_mints_key(self)
         self.reload()  # the form sends its unsaved edits too; only the key is saved
         client = self.get_admin_client()
         old = [
@@ -410,6 +490,7 @@ class StalwartCluster(Document):
         """
 
         frappe.only_for("System Manager")
+        external.assert_deployed(self, _("replace the keys of its default domain"))
         client = self.get_client()
         domain = client.domains.find_by_name(self.default_domain)
         if not domain:
@@ -428,6 +509,7 @@ class StalwartCluster(Document):
         """Upgrades every active node one after the other to the cluster's Stalwart version."""
 
         frappe.only_for("System Manager")
+        external.assert_deployed(self, _("upgrade its nodes"))
         return [bootstrap.upgrade_node(node).name for node in self.get_nodes(("Active",))]
 
     @frappe.whitelist()
@@ -435,6 +517,7 @@ class StalwartCluster(Document):
         """Sets the cluster to the default Stalwart release and upgrades its nodes."""
 
         frappe.only_for("System Manager")
+        external.assert_deployed(self, _("upgrade its nodes"))
         if not self.is_version_behind:
             frappe.throw(_("This cluster is not behind the default Stalwart version."))
         self.stalwart_version = get_config("stalwart_version")
@@ -447,6 +530,7 @@ class StalwartCluster(Document):
         gateway, and switches on what sends it once all have it."""
 
         frappe.only_for("System Manager")
+        external.assert_deployed(self, _("install Mailroom tokens on them"))
         from mailroom.mail_telemetry.install import install_tokens
 
         return install_tokens(self)
@@ -457,6 +541,7 @@ class StalwartCluster(Document):
         on once all of them have it."""
 
         frappe.only_for("System Manager")
+        external.assert_deployed(self, _("install outbound scanners on them"))
         return rspamd.install_scanners(self)
 
 

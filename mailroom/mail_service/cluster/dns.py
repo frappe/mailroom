@@ -60,7 +60,12 @@ def spf_host(cluster: Document) -> str:
     return relative_host(spf_include(cluster), cluster.dns_zone)
 
 
-def spf_include(cluster: Document) -> str:
+def spf_include(cluster: Document) -> str | None:
+    """The name whose SPF record lists the cluster's sending addresses. None for an external
+    cluster: Mailroom knows none of its addresses and publishes nothing for it."""
+
+    if cluster.is_external:
+        return None
     return f"spf.{cluster.default_domain}"
 
 

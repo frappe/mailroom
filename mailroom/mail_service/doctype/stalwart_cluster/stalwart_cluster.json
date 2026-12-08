@@ -8,6 +8,7 @@
   "details_tab",
   "identity_section",
   "title",
+  "cluster_type",
   "enabled",
   "column_break_details",
   "status",
@@ -88,6 +89,17 @@
    "label": "Title"
   },
   {
+   "default": "Deployed",
+   "description": "Deployed: Mailroom installs and operates the servers. External: a Stalwart that someone else runs, which Mailroom only manages through its management API.",
+   "fieldname": "cluster_type",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Cluster Type",
+   "options": "Deployed\nExternal",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
    "default": "1",
    "description": "Clear to stop placing new tenants here. Current tenants keep working. The default cluster cannot be disabled.",
    "fieldname": "enabled",
@@ -110,6 +122,7 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "description": "Stalwart release the nodes run. Change it and run Upgrade Nodes.",
    "fieldname": "stalwart_version",
    "fieldtype": "Data",
@@ -121,17 +134,18 @@
    "label": "Naming"
   },
   {
-   "description": "Tenants of this region are placed here. Cannot be changed.",
+   "description": "Tenants of this region are placed here. Cannot be changed. Optional for an external cluster.",
    "fieldname": "region",
    "fieldtype": "Link",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Region",
+   "mandatory_depends_on": "eval:doc.cluster_type != 'External'",
    "options": "Mail Region",
-   "reqd": 1,
    "set_only_once": 1
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "description": "Made from the region: bom for its first cluster in the zone, then bom-2, bom-3 and so on.",
    "fieldname": "label",
    "fieldtype": "Data",
@@ -141,13 +155,14 @@
    "set_only_once": 1
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "description": "Zone for the cluster's hostnames and records. Cannot be changed after save.",
    "fieldname": "dns_zone",
    "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "DNS Zone",
+   "mandatory_depends_on": "eval:doc.cluster_type != 'External'",
    "options": "DNS Zone",
-   "reqd": 1,
    "set_only_once": 1
   },
   {
@@ -155,15 +170,16 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Public address of the cluster, e.g. mail.bom.frappemail.com.",
+   "description": "Public address of the cluster, e.g. mail.bom.frappemail.com. For an external cluster: the server's mail hostname as its users know it; left blank, the host of the Base URL.",
    "fieldname": "hostname",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Hostname",
-   "read_only": 1,
+   "read_only_depends_on": "eval:doc.cluster_type != 'External'",
    "set_only_once": 1
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "description": "Stalwart's default domain, the same as the hostname. Nodes, gateways and pools are named under it, e.g. n1.mail.bom.frappemail.com.",
    "fieldname": "default_domain",
    "fieldtype": "Data",
@@ -171,13 +187,15 @@
    "read_only": 1
   },
   {
-   "description": "JMAP URL given to tenants.",
+   "description": "JMAP URL given to tenants. For an external cluster: where Mailroom reaches the server's management API, such as https://mail.example.com.",
    "fieldname": "base_url",
    "fieldtype": "Data",
    "label": "Base URL",
-   "read_only": 1
+   "mandatory_depends_on": "eval:doc.cluster_type == 'External'",
+   "read_only_depends_on": "eval:doc.cluster_type != 'External'"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "fieldname": "tls_section",
    "fieldtype": "Section Break",
    "label": "Certificates"
@@ -226,6 +244,7 @@
    "label": "Is Default"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "fieldname": "stores_tab",
    "fieldtype": "Tab Break",
    "label": "Stores"
@@ -235,8 +254,8 @@
    "fieldname": "data_store",
    "fieldtype": "Link",
    "label": "Data Store",
-   "options": "Mail Store",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.cluster_type != 'External'",
+   "options": "Mail Store"
   },
   {
    "description": "Message bodies and attachments. Blank uses the data store.",
@@ -264,6 +283,7 @@
    "options": "Mail Store"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "fieldname": "outbound_scan_section",
    "fieldtype": "Section Break",
    "label": "Outbound Scan"
@@ -276,6 +296,7 @@
    "options": "Mail Store"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "fieldname": "derived_section",
    "fieldtype": "Section Break"
   },
@@ -311,16 +332,17 @@
   },
   {
    "default": "admin",
+   "description": "For an external cluster: the login of an administrator of the server, usually a full address such as admin@example.com.",
    "fieldname": "admin_username",
    "fieldtype": "Data",
    "label": "Admin Username",
-   "read_only": 1
+   "read_only_depends_on": "eval:doc.cluster_type != 'External'"
   },
   {
-   "description": "Generated on save.",
+   "depends_on": "eval:doc.cluster_type == 'External'",
+   "description": "The app passwords and API keys of accounts are made with the admin login, so they need it.",
    "fieldname": "admin_password",
    "fieldtype": "Password",
-   "hidden": 1,
    "label": "Admin Password"
   },
   {
@@ -328,13 +350,14 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Token Mailroom uses for management calls. Rotate API Key replaces it.",
+   "depends_on": "eval:doc.cluster_type == 'External'",
+   "description": "Optional. Mailroom manages the server with this key when it is set, and with the admin login otherwise.",
    "fieldname": "api_key",
    "fieldtype": "Password",
-   "hidden": 1,
    "label": "API Key"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "fieldname": "ssh_section",
    "fieldtype": "Section Break",
    "label": "SSH"
@@ -345,7 +368,7 @@
    "fieldname": "ssh_user",
    "fieldtype": "Data",
    "label": "SSH User",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.cluster_type != 'External'"
   },
   {
    "default": "22",
@@ -353,7 +376,7 @@
    "fieldname": "ssh_port",
    "fieldtype": "Int",
    "label": "SSH Port",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.cluster_type != 'External'"
   },
   {
    "fieldname": "column_break_ssh",
@@ -379,6 +402,7 @@
    "label": "Sending"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "fieldname": "egress_section",
    "fieldtype": "Section Break",
    "label": "Egress"
@@ -429,6 +453,7 @@
    "label": "Configuration"
   },
   {
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "description": "Node that ran the first setup.",
    "fieldname": "bootstrap_node",
    "fieldtype": "Link",
@@ -545,7 +570,7 @@
    "link_fieldname": "cluster"
   }
  ],
- "modified": "2026-11-20 14:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Stalwart Cluster",

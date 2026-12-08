@@ -3,7 +3,8 @@
 Stalwart lists everything a full deployment could use. Mailroom keeps the authentication and
 receiving records, rewrites SPF to include the cluster's sending IPs (the generated ``v=spf1 mx``
 would miss egress gateways), and only hands out records that need HTTPS on a customer hostname
-(MTA-STS, autoconfig) on request because the cluster holds no certificates for those names.
+(MTA-STS, autoconfig) on request because the cluster holds no certificates for those names. An
+external cluster has no include to rewrite to, so its SPF record stays as Stalwart wrote it.
 
 Records are sorted into groups, each shown as its own table on Mail Domain and returned to the
 tenant with the group's key. Only the authentication group decides verification.
@@ -108,11 +109,12 @@ def parse_zone_file(text: str) -> list[ZoneRecord]:
 def build_domain_records(
     domain: str,
     zone_file: str,
-    spf_include: str,
+    spf_include: str | None,
     include_client_discovery: bool = False,
     default_ttl: int = 300,
 ) -> list[dict]:
-    """Rows for Mail Domain DNS Record, each carrying its ``group`` key, in group order."""
+    """Rows for Mail Domain DNS Record, each carrying its ``group`` key, in group order.
+    Without ``spf_include`` the SPF row keeps the text of the zone file."""
 
     rows = []
     for record in parse_zone_file(zone_file):
@@ -128,7 +130,7 @@ def build_domain_records(
     return rows
 
 
-def _to_row(record: ZoneRecord, domain: str, spf_include: str, default_ttl: int) -> dict | None:
+def _to_row(record: ZoneRecord, domain: str, spf_include: str | None, default_ttl: int) -> dict | None:
     host = _relative_host(record.name, domain)
     if host is None:
         return None
@@ -150,7 +152,9 @@ def _to_row(record: ZoneRecord, domain: str, spf_include: str, default_ttl: int)
         text = _unquote(record.rdata)
         row["value"] = text
         if host == "@" and text.startswith("v=spf1"):
-            row.update(value=f"v=spf1 include:{spf_include} -all", category="SPF")
+            row["category"] = "SPF"
+            if spf_include:
+                row["value"] = f"v=spf1 include:{spf_include} -all"
         elif "_domainkey" in host:
             row["category"] = "DKIM"
         elif host == "_dmarc":
