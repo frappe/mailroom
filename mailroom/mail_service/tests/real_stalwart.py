@@ -16,6 +16,7 @@ from collections.abc import Callable
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from functools import cached_property
+from unittest.mock import patch
 from urllib.parse import urljoin
 
 import frappe
@@ -256,6 +257,18 @@ class LoopbackConnection(JMAPConnection):
     @property
     def api_url(self) -> str:
         return urljoin(self.info.url, super().api_url)
+
+
+def resolved_to_loopback(hostname: str):
+    """Patches name resolution so that ``hostname`` is this machine. Mailroom reaches a cluster in
+    tests only at a name under ``.test`` (``assert_test_host``), and none of those resolves."""
+
+    resolve = socket.getaddrinfo
+
+    def getaddrinfo(host, *args, **kwargs):
+        return resolve("127.0.0.1" if host == hostname else host, *args, **kwargs)
+
+    return patch("socket.getaddrinfo", getaddrinfo)
 
 
 def free_ports(count: int) -> list[int]:
