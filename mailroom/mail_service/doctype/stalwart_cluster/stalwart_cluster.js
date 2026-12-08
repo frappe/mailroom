@@ -6,7 +6,7 @@ frappe.ui.form.on('Stalwart Cluster', {
 		frm.trigger('set_store_queries')
 		frm.trigger('add_actions')
 		frm.trigger('add_indicators')
-		frm.trigger('hide_deployment_links')
+		frm.trigger('toggle_deployment_links')
 	},
 
 	is_external(frm) {
@@ -143,12 +143,21 @@ frappe.ui.form.on('Stalwart Cluster', {
 		}
 	},
 
-	hide_deployment_links(frm) {
-		// Nodes, gateways, pools and DNS records belong to servers Mailroom operates.
-		if (frm.doc.__islocal || !frm.events.is_external(frm)) return
+	toggle_deployment_links(frm) {
+		// Nodes, gateways, pools and DNS records belong to servers Mailroom operates, so an external
+		// cluster's Connections leave them out. The form keeps its links from one cluster to the
+		// next, so a deployed cluster gets them back.
+		if (frm.doc.__islocal) return
+		const is_external = frm.events.is_external(frm)
+		const links = frm.dashboard.links_area.body
 		for (const doctype of ['Stalwart Node', 'Egress Gateway', 'Egress IP Pool', 'DNS Record']) {
-			frm.dashboard.links_area.body.find(`.document-link[data-doctype="${doctype}"]`).hide()
+			links.find(`.document-link[data-doctype="${doctype}"]`).toggleClass('hidden', is_external)
 		}
+		// A group left without a link loses its title too.
+		links.find('.form-link-title').each((i, title) => {
+			const group = $(title).parent()
+			group.toggleClass('hidden', !group.find('.document-link:not(.hidden)').length)
+		})
 	},
 
 	call(frm, method, args, freeze_message, done) {

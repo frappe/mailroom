@@ -314,6 +314,7 @@
   },
   {
    "default": "0",
+   "depends_on": "eval:doc.cluster_type != 'External'",
    "description": "Set automatically when a store is local. The cluster can have only one node.",
    "fieldname": "single_node",
    "fieldtype": "Check",
