@@ -13,13 +13,13 @@ The tests need none of the outside services. They use fakes of Stalwart and the 
 
 ## 1. A bench and a site
 
-Mailroom runs on Frappe `develop` with Python 3.14, MariaDB and Redis. It requires [Frappe Insights](https://github.com/frappe/insights) `develop`, which holds the telemetry the nodes push.
+Mailroom runs on Frappe `develop` with Python 3.14, MariaDB and Redis. A deployed cluster needs [Frappe Insights](https://github.com/frappe/insights) `develop`, which holds the telemetry the nodes push. Mailroom installs it by default, and a site with only external clusters can uninstall it.
 
 1. Create a bench: `bench init --python python3.14 suite-bench`.
 2. Get the apps: `bench get-app insights` and `bench get-app https://github.com/frappe/mailroom`.
 3. Install the development tools: `bench setup requirements --dev`.
 4. Create a site: `bench new-site mailroom.localhost`.
-5. Install the app: `bench --site mailroom.localhost install-app mailroom`. This installs Insights first.
+5. Install the app: `bench --site mailroom.localhost install-app mailroom`. This installs Insights first, where the bench has it.
 6. Turn on developer mode: `bench --site mailroom.localhost set-config developer_mode 1`.
 7. Start the bench: `bench start`.
 

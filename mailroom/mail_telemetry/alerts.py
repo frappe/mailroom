@@ -25,7 +25,7 @@ from frappe.utils import (
 
 from mailroom.mail_service.cluster import rspamd
 from mailroom.mail_telemetry import status
-from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.mail_telemetry.warehouse import Warehouse, is_insights_installed
 from mailroom.utils import get_config, local_datetime, log_exception, utc_now
 
 ALERT = "Server Alert"
@@ -39,9 +39,10 @@ DEFAULT_ERRORS_PER_HOUR = 100  # the settings' default, used until the site has 
 
 
 def check_server_alerts() -> None:
-    """Scheduled every five minutes."""
+    """Scheduled every five minutes. The alerts read the telemetry, which only Insights holds."""
 
-    Alerts().check()
+    if is_insights_installed():
+        Alerts().check()
 
 
 @dataclass(frozen=True)

@@ -110,7 +110,7 @@ jobs:
       - name: Install Mailroom
         working-directory: /home/runner/frappe-bench
         run: |
-          bench get-app insights --branch develop --skip-assets  # required by mailroom
+          bench get-app insights --branch develop --skip-assets  # installed with mailroom
           bench get-app mailroom "$GITHUB_WORKSPACE" --skip-assets
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site

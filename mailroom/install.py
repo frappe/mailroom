@@ -1,8 +1,11 @@
 import frappe
+from frappe import _
+from frappe.installer import install_app
 
 from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, TENANT_ROLE
 from mailroom.mail_telemetry import TELEMETRY_USER, TELEMETRY_USER_NAME
-from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.mail_telemetry.install import DEPLOYED
+from mailroom.mail_telemetry.warehouse import INSIGHTS, Warehouse, is_insights_installed
 
 # None has the desk. A tenant owner reaches only what its tenants own (see
 # mailroom.mail_service.tenancy.permissions). A client has no DocType permissions: it reaches only
@@ -10,8 +13,35 @@ from mailroom.mail_telemetry.warehouse import Warehouse
 ROLES = ((TENANT_ROLE, 0), (CLIENT_ROLE, 0))
 
 
+def before_install() -> None:
+    """Insights comes with Mailroom where the bench has it. It is not in ``required_apps``, which
+    would refuse its uninstall: a site with only external clusters can do without it."""
+
+    if INSIGHTS not in frappe.get_all_apps() or is_insights_installed():
+        return
+    installing = frappe.flags.in_install
+    install_app(INSIGHTS)
+    frappe.flags.in_install = installing  # an install clears it when it ends
+
+
 def after_install() -> None:
     setup()
+
+
+def after_app_install(app: str) -> None:
+    """Insights installed after Mailroom gets the telemetry data source without a migrate."""
+
+    if app == INSIGHTS:
+        Warehouse().ensure_data_source()
+
+
+def before_app_uninstall(app: str) -> None:
+    """The servers of a deployed cluster push telemetry, and only Insights holds it."""
+
+    if app == INSIGHTS and frappe.db.exists("Stalwart Cluster", DEPLOYED):
+        frappe.throw(
+            _("Insights holds the telemetry of deployed clusters. Delete them before uninstalling it.")
+        )
 
 
 def after_migrate() -> None:
@@ -19,15 +49,16 @@ def after_migrate() -> None:
 
 
 def setup() -> None:
-    """Creates the roles, the telemetry user and data source, and fills new settings defaults; safe
-    to run on every migrate."""
+    """Creates the roles, the telemetry user and, where Insights is installed, its data source, and
+    fills new settings defaults; safe to run on every migrate."""
 
     for role_name, desk_access in ROLES:
         ensure_role(role_name, desk_access)
 
     ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
     ensure_setting_defaults()
-    Warehouse().ensure_data_source()
+    if is_insights_installed():
+        Warehouse().ensure_data_source()
 
 
 def ensure_role(role_name: str, desk_access: int) -> None:

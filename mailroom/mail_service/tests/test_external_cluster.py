@@ -15,6 +15,7 @@ from mailroom.api.mail import accounts, domains, groups, mailing_lists
 from mailroom.mail_service.cluster import external, quota
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION, cluster_plan
 from mailroom.mail_service.cluster.telemetry import get_reporting_servers
+from mailroom.mail_service.doctype.stalwart_cluster import stalwart_cluster
 from mailroom.mail_service.stalwart import forget_sessions, get_client
 from mailroom.mail_service.tenancy import hosted_domain
 from mailroom.mail_service.tenancy.placement import pick_cluster
@@ -189,6 +190,19 @@ class TestRegistration(ExternalClusterTestCase):
         remove_cluster("mail.blr.frappe.test")
         cluster = frappe.get_doc({"doctype": "Stalwart Cluster", "region": make_mail_region("blr")})
         self.assertRaises(frappe.MandatoryError, cluster.insert)
+
+    def test_only_a_deployed_cluster_needs_insights(self) -> None:
+        with patch.object(stalwart_cluster, "is_insights_installed", return_value=False):
+            self.assertRaisesRegex(
+                frappe.ValidationError, "Install the Insights app", make_cluster, multi_node=False
+            )
+            make_external_cluster()
+
+    def test_an_existing_deployed_cluster_is_saved_without_insights(self) -> None:
+        deployed = make_cluster(multi_node=False)
+        self.addCleanup(remove_cluster, deployed.name)
+        with patch.object(stalwart_cluster, "is_insights_installed", return_value=False):
+            deployed.save()
 
     def test_it_is_deleted_without_a_zone_to_clean(self) -> None:
         self.cluster.is_default = 0

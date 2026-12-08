@@ -17,7 +17,7 @@ from mailroom.mail_service.tests.fixtures import error_log_count, make_cluster, 
 from mailroom.mail_telemetry import EVENTS, METRICS, status
 from mailroom.mail_telemetry.alerts import ERROR_RATE, METRICS_SILENT, SCAN_SILENT, Alerts
 from mailroom.mail_telemetry.spool import Spool
-from mailroom.mail_telemetry.warehouse import Warehouse
+from mailroom.mail_telemetry.warehouse import Warehouse, is_insights_installed
 from mailroom.tests.fixtures import configure_settings
 from mailroom.utils import utc_now
 
@@ -27,7 +27,7 @@ NOISY = "203.0.113.6"
 SCANNER = "203.0.113.8"
 
 
-@skipUnless("insights" in frappe.get_installed_apps(), "needs the insights app")
+@skipUnless(is_insights_installed(), "needs the insights app")
 class TestAlerts(IntegrationTestCase):
     def setUp(self) -> None:
         configure_settings(

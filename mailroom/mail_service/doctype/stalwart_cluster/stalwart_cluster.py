@@ -29,6 +29,7 @@ from mailroom.mail_service.cluster import (
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import create_default_limits
 from mailroom.mail_service.stalwart import forget_sessions, get_admin_client, get_client
 from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mail_telemetry.warehouse import is_insights_installed
 from mailroom.mailroom.doctype.dns_zone.dns_zone import get_default_zone
 from mailroom.provisioning.ssh import generate_keypair, validate_ssh_user_field
 from mailroom.utils import (
@@ -147,6 +148,10 @@ class StalwartCluster(Document):
             frappe.throw(_("{0} must be at least 1.").format(_(self.meta.get_label("submission_rate"))))
 
     def validate_deployed(self) -> None:
+        if self.is_new() and not is_insights_installed():
+            frappe.throw(
+                _("Install the Insights app before adding a deployed cluster: it holds its telemetry.")
+            )
         for field in ("data_store", "ssh_user", "ssh_port"):
             if not self.get(field):  # mandatory only on a deployed cluster, so checked here
                 frappe.throw(

@@ -26,7 +26,7 @@ from mailroom.mail_telemetry import (
 from mailroom.mail_telemetry.outbound_scans import get_scan_rows
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.mail_telemetry.tests.test_workbooks import shipped_workbook
-from mailroom.mail_telemetry.warehouse import DATA_SOURCE, Warehouse
+from mailroom.mail_telemetry.warehouse import DATA_SOURCE, Warehouse, is_insights_installed
 from mailroom.patches import fill_mail_usage_from_telemetry, store_telemetry_times_in_utc
 from mailroom.tests.fixtures import configure_settings
 from mailroom.utils import utc_now
@@ -130,7 +130,7 @@ def metric(**fields) -> dict:
     }
 
 
-@skipUnless("insights" in frappe.get_installed_apps(), "needs the insights app")
+@skipUnless(is_insights_installed(), "needs the insights app")
 class TestWarehouse(IntegrationTestCase):
     def setUp(self) -> None:
         configure_settings(telemetry_retention_days=30)
@@ -162,13 +162,6 @@ class TestWarehouse(IntegrationTestCase):
         self.assertTrue(frappe.db.exists("Insights Data Source v3", self.name))
         self.assertEqual(self.registered(), TABLE_NAMES)
         self.assertEqual((self.count(EVENTS), self.count(METRICS)), (0, 0))
-
-    def test_without_insights_the_setup_fails_in_plain_words(self) -> None:
-        with (
-            patch("mailroom.mail_telemetry.warehouse.frappe.get_installed_apps", return_value=["frappe"]),
-            self.assertRaisesRegex(frappe.ValidationError, "Install the insights app"),
-        ):
-            Warehouse("telemetry_missing").ensure_data_source()
 
     def test_a_migrate_creates_every_table_the_workbook_reads_in_a_new_store(self) -> None:
         Path(get_files_path(f"{self.name}.duckdb", is_private=1)).unlink()

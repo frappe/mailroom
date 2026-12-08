@@ -13,7 +13,7 @@ from mailroom.mail_service.mail_usage import (
 )
 from mailroom.mail_service.stalwart.service import id_text
 from mailroom.mail_telemetry import EVENTS, data_text
-from mailroom.mail_telemetry.warehouse import Warehouse, get_node_rows
+from mailroom.mail_telemetry.warehouse import Warehouse, get_node_rows, is_insights_installed
 
 ROWS_PER_STATEMENT = 1000
 
@@ -43,7 +43,7 @@ def execute() -> None:
     daily limit of today.
     """
 
-    if "insights" not in frappe.get_installed_apps():
+    if not is_insights_installed():
         return
     warehouse = Warehouse()
     if not frappe.db.exists("Insights Data Source v3", warehouse.data_source):
