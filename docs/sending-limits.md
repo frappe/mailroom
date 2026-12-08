@@ -2,7 +2,9 @@
 
 A Mail Account's **Send Limit** counts recipients per UTC day. A message to 50 recipients counts as 50. Stalwart enforces it. Mailroom only counts what Stalwart accepted, in Mail Usage, for billing. Mail Usage also counts the recipients a message did not reach and the mail each account and group received. A failure or outage of Mailroom does not change what an account may send.
 
-The code is in `mailroom/mail_service/doctype/mail_send_limit/` (the limits), `mailroom/mail_service/cluster/quota.py` (the Stalwart config and the lookup keys), `mailroom/mail_service/mail_usage.py` (the counting), `mailroom/api/send_usage.py` (the WebHook endpoint) and `mailroom/mail_service/doctype/mail_usage/mail_usage.py` (the stored totals).
+A tenant's **Max Daily Send Limit** is the highest limit its accounts may have, and a [new tenant](#new-tenants) starts with a low one.
+
+The code is in `mailroom/mail_service/doctype/mail_send_limit/` (the limits), `mailroom/mail_service/cluster/quota.py` (the Stalwart config and the lookup keys), `mailroom/mail_service/tenancy/send_limits.py` (a tenant's Max Daily Send Limit), `mailroom/mail_service/tenancy/limit_steps.py` (the limits of a new tenant and the daily job that raises them), `mailroom/mail_service/mail_usage.py` (the counting), `mailroom/api/send_usage.py` (the WebHook endpoint) and `mailroom/mail_service/doctype/mail_usage/mail_usage.py` (the stored totals).
 
 ## Mail Send Limit
 
@@ -12,13 +14,60 @@ A **Mail Send Limit** is one daily limit the accounts of one cluster may have, s
 | --- | --- |
 | Mail Send Limit **Daily Limit** | At least 1, with no upper bound. Fixed once saved: to change a limit, add another and move the accounts to it. A limit an account or tenant links to cannot be deleted |
 | Mail Send Limit **Default** | One per cluster. A tenant's Default Send Limit starts as it, and Stalwart applies it to every signed-in account that has no key. The default cannot be deleted. Marking another as the default clears the old one and pushes the cluster |
-| Mail Account **Send Limit** | A link to any of its cluster's limits; an admin sets it on the form. Blank on save takes the tenant's Default Send Limit. **Daily Send Limit** shows its value |
-| Mail Tenant **Default Send Limit** | Required once the tenant has a cluster: one of the cluster's limits, which an admin may change. Left blank, it takes the cluster's default; changing the cluster clears it. It is only the default for new accounts. The tenant object answers its value as `default_daily_send_limit` and lists the cluster's limits as `send_limits` |
+| Mail Account **Send Limit** | A link to any of its cluster's limits within the tenant's Max Daily Send Limit; an admin sets it on the form, and the tenant through the API. Blank on save takes the tenant's Default Send Limit. **Daily Send Limit** shows its value |
+| Mail Tenant **Default Send Limit** | One of the cluster's limits, which an admin or the tenant may change. Left blank, it takes the cluster's default; changing the cluster clears it. It is only the default for new accounts, and it is within the Max Daily Send Limit. The tenant object answers its value as `default_daily_send_limit` and lists the cluster's limits, up to the Max Daily Send Limit, as `send_limits` |
+| Mail Tenant **Max Daily Send Limit** | The highest daily limit an account of the tenant may have; 0 means none. See [new tenants](#new-tenants). The tenant object answers it as `max_daily_send_limit` |
+| Mail Tenant **Raise Limits With Age** | On for a new tenant. Off, the daily job leaves the tenant's limits where they are. An operator or the tenant's client changes it |
+| **Mail Tenant Limit Step** | A tenant's limits from an age in days on, the Max Daily Send Limit among them. See [new tenants](#new-tenants) |
 | Stalwart Cluster **Submission Rate (Messages per Minute)** | At least 1, 90 by default. The messages each signed-in sender may submit per minute, whatever its limit. A saved change pushes the cluster |
 
 An [external cluster](../README.md#an-external-cluster) has the limits and the throttles, and no WebHook: its server has no Mailroom token to send with. Stalwart enforces the limits there, and Mail Usage counts nothing. A sync of it deletes only the throttles named `mailroom-send-limit-`, so the ones its operator made stay.
 
-A new cluster starts with 50 (the default), 250, 500, 1,000, 2,500, 5,000, 10,000, 25,000, 50,000 and 1,00,000. An admin adds a limit for anything else. The cluster form lists its limits, accounts, groups and lists under Connections. An admin sets an account's limit on its form; a tenant sets it through the API only while **Tenant May Set Send Limits** is on, by its value, which must be one of `send_limits`. There is no monthly limit. Mail Usage still keeps monthly totals.
+A new cluster starts with 50 (the default), 250, 500, 1,000, 2,500, 5,000, 10,000, 25,000, 50,000 and 1,00,000. An admin adds a limit for anything else. The cluster form lists its limits, accounts, groups and lists under Connections. An admin sets an account's limit on its form; a tenant sets it through the API, by its value, which must be one of `send_limits`. Neither can give an account more than the tenant's Max Daily Send Limit. There is no monthly limit. Mail Usage still keeps monthly totals.
+
+## New tenants
+
+Anyone can sign up, so a new tenant starts with low limits and gets more as it ages: its **Max Daily Send Limit**, **Max Domains**, **Max Accounts**, **Max Groups**, **Max Mailing Lists** and **Total Disk Quota**. The Max Daily Send Limit bounds the tenant's Default Send Limit and the limit an admin or the tenant gives an account. It adds nothing to Stalwart: the accounts' own limits enforce it, so a failure or outage of Mailroom does not change it. An [external cluster](../README.md#an-external-cluster) has the limits and the keys, so it works there too.
+
+The **Mail Tenant Limit Step** documents hold the numbers, one for each tenant age; an operator finds them as Tenant Limit Steps in the sidebar. A step is named by its age, such as `Day 7`, and the age is fixed once saved. The install adds these to a new site, and the patch `add_default_tenant_limit_steps` adds them to a site that predates them. Neither touches a site that has a step. The send limits are those a new cluster starts with, up to 1,00,000 a day:
+
+| Tenant Age (Days) | Max Daily Send Limit | Max Domains | Max Accounts | Max Groups | Max Mailing Lists | Total Disk Quota (GB) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 50 | 1 | 10 | 5 | 5 | 15 |
+| 7 | 250 | 3 | 50 | 10 | 10 | 60 |
+| 14 | 500 | 5 | 100 | 25 | 25 | 125 |
+| 30 | 1,000 | 10 | 200 | 50 | 50 | 250 |
+| 60 | 2,500 | 25 | 500 | 100 | 100 | 600 |
+| 120 | 5,000 | 50 | 1,000 | 250 | 250 | 1,250 |
+| 180 | 10,000 | 100 | 2,000 | 500 | 500 | 2,500 |
+| 240 | 25,000 | 250 | 5,000 | 1,000 | 1,000 | 6,000 |
+| 300 | 50,000 | 500 | 10,000 | 2,500 | 2,500 | 12,500 |
+| 365 | 1,00,000 | 1,000 | 20,000 | 5,000 | 5,000 | 25,000 |
+
+The first step is for 0 days, so it is added first and deleted last. A limit of 0 in a step is not set by that step, so the step before it holds; a step that would lower a limit is refused. The default Total Disk Quota is 1 GB for each account and group the tenant may have. A tenant with one needs a [disk quota](api/accounts.md#quotas) on each account and group, so give a new tenant a Default Disk Quota, or name a quota with each of them. Without steps, a new tenant has no limits and the daily job does nothing.
+
+| Event | Effect |
+| --- | --- |
+| A tenant is created | Each limit that its creator left at 0 takes that of the step for 0 days. A limit that the step does not set stays 0, which is unlimited. On the form, a new tenant cannot be given 0 where the step sets a limit: create it, then set 0. A client's [`create_tenant`](api/client.md#limits) keeps a limit that it names as 0 |
+| The daily job `limit_steps.raise_aged_tenants` | Each Active tenant that has **Raise Limits With Age** on moves up to the steps its age has reached. The job never lowers a limit, and it leaves a limit of 0 alone. A tenant that fails gets an Error Log, and the others go on. A Suspended tenant waits until it is Active again |
+| An operator changes a limit on the tenant | Any value. 0 lifts the limit for good: the job no longer touches it |
+| The tenant's client calls [`update_tenant`](api/client.md#limits) with `limits` | The same as the operator's change |
+| An operator or the client turns **Raise Limits With Age** off on the tenant | The job no longer raises this tenant, so a limit that was set by hand stays. Both still change the limits by hand. Turned on again, the next run moves the tenant to the steps for its age |
+| The Max Daily Send Limit is raised | The accounts that were at the old limit take the new one, and so does the Default Send Limit when it was there. An account or a default that was set lower stays. A Sync Config of the cluster starts in the background and writes the accounts' keys; until it ends, Stalwart holds them to the old limit |
+| The Max Daily Send Limit is lifted | Nothing moves. The accounts keep their limits, and `send_limits` lists all of the cluster's |
+| A Max Daily Send Limit is set on a tenant that had none, or lowered | Refused while the Default Send Limit or an account is above it. Lower those first |
+
+The Max Daily Send Limit does not have to be one of the cluster's limits. An account at the limit has the cluster's highest Mail Send Limit within it: with a limit of 300, that is 250. A limit below every Mail Send Limit of the cluster is refused, so a tenant cannot be created on a cluster whose lowest limit is above the first step's.
+
+The job reads only the tenant's age. It does not read what the tenant sent or how its mail scored: Mail Usage counts nothing on an external cluster, and the [outbound spam scan](outbound-spam-scan.md) records need Insights. It raises a limit that a client set for a plan as it raises any other, so a client that sets plan limits turns **Raise Limits With Age** off.
+
+The tenants that existed before the steps keep their limits: the patch turns **Raise Limits With Age** off for them.
+
+### What a whole tenant can send
+
+Nothing counts the recipients of a tenant together. A tenant sends at most its **Max Accounts** times its **Max Daily Send Limit** in a day: 5 accounts at 50 are 250 recipients. A group has no limit of its own, so groups add nothing. A tenant whose Max Accounts or Max Daily Send Limit is 0 has no such bound. With the default steps, a new tenant sends at most 10 times 50, which is 500 recipients, on its first day. A client that names a higher `max_accounts` for a new tenant raises that bound with it.
+
+This gap is accepted. Stalwart (checked on v0.16.27) keys the counter of a throttle on the listener, the remote or local IP, the login, the EHLO domain, the sender, the sender's domain, the recipient or the recipient's domain, and on the rate itself. A tenant is none of these, and the throttle's own id is not in the key: one throttle per tenant without a key would give every tenant with the same rate one shared counter. A counter per sender domain is possible, and would give a tenant with several domains its limit once for each. A count in Mailroom would stop holding when Mailroom is down.
 
 ## Stalwart config
 
