@@ -8,6 +8,7 @@ from frappe.tests import IntegrationTestCase
 from mailroom import install
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import DEFAULT_DAILY_LIMITS
 from mailroom.mail_service.tenancy import limit_steps
+from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, TENANT_USER, get_tenant_user
 from mailroom.mail_service.tests.fixtures import configure_settings, make_cluster, make_external_cluster
 from mailroom.mail_telemetry import alerts, warehouse
 from mailroom.mail_telemetry.install import DEPLOYED
@@ -115,3 +116,18 @@ class TestDefaultTenantLimitSteps(IntegrationTestCase):
         with patch.object(install, "setup"):
             install.after_install()
         self.assertEqual(self.send_limits(), [20])
+
+
+class TestTenantUser(IntegrationTestCase):
+    def test_a_user_is_found_by_its_email(self) -> None:
+        name = install.ensure_user(TENANT_USER, "Mail Tenant", roles=(TENANT_ROLE,))
+        self.assertEqual(name, frappe.db.get_value("User", {"email": TENANT_USER}))
+        self.assertEqual(install.ensure_user(TENANT_USER, "Mail Tenant"), name)  # no second user
+
+    def test_the_setting_takes_the_user_s_id(self) -> None:
+        # A newer Frappe gives a user a random ID, so its email does not name it.
+        other = install.ensure_user("other.tenant@mailroom.test", "Other", roles=(TENANT_ROLE,))
+        frappe.db.set_single_value("Mailroom Settings", "tenant_user", None)
+        with patch.object(install, "ensure_user", return_value=other):
+            install.ensure_tenant_user()
+        self.assertEqual(get_tenant_user(), other)

@@ -81,14 +81,14 @@ def ensure_role(role_name: str, desk_access: int) -> None:
         frappe.db.set_value("Role", role_name, "desk_access", desk_access)
 
 
-def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> None:
+def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> str:
     """A Website User without DocType permissions: it can reach nothing but the API its credential
-    is for."""
+    is for. Returns its ID, which a newer Frappe no longer makes its email."""
 
-    if frappe.db.exists("User", email):
-        ensure_first_name(email, first_name)
-        return
-    frappe.get_doc(
+    if name := frappe.db.get_value("User", {"email": email}):
+        ensure_first_name(name, first_name)
+        return name
+    user = frappe.get_doc(
         {
             "doctype": "User",
             "email": email,
@@ -98,6 +98,7 @@ def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> Non
             "roles": [{"role": role} for role in roles],
         }
     ).insert(ignore_permissions=True)
+    return user.name
 
 
 def ensure_tenant_user() -> None:
@@ -106,15 +107,14 @@ def ensure_tenant_user() -> None:
     settings = frappe.get_single("Mailroom Settings")
     if settings.tenant_user:
         return
-    ensure_user(TENANT_USER, TENANT_USER_NAME, roles=(TENANT_ROLE,))
-    settings.tenant_user = TENANT_USER
+    settings.tenant_user = ensure_user(TENANT_USER, TENANT_USER_NAME, roles=(TENANT_ROLE,))
     settings.flags.ignore_mandatory = True
     settings.save(ignore_permissions=True)
 
 
-def ensure_first_name(email: str, first_name: str) -> None:
-    if frappe.db.get_value("User", email, "first_name") != first_name:
-        user = frappe.get_doc("User", email)
+def ensure_first_name(name: str, first_name: str) -> None:
+    if frappe.db.get_value("User", name, "first_name") != first_name:
+        user = frappe.get_doc("User", name)
         user.first_name = first_name
         user.save(ignore_permissions=True)
 
