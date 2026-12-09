@@ -63,6 +63,7 @@ scheduler_events = {
         "mailroom.mail_service.doctype.dmarc_report.dmarc_report.fetch_all_clusters",
         "mailroom.mail_service.doctype.tls_report.tls_report.fetch_all_clusters",
         "mailroom.mail_service.doctype.arf_report.arf_report.fetch_all_clusters",
+        "mailroom.mail_service.doctype.blocklist_check.blocklist_check.check_sending_addresses",
     ],
     "daily": [
         "mailroom.mailroom.doctype.dns_record.dns_record.verify_all_dns_records",
@@ -73,7 +74,7 @@ scheduler_events = {
         "mailroom.mail_service.doctype.tls_report.tls_report.prune_expired_reports",
         "mailroom.mail_service.doctype.arf_report.arf_report.prune_expired_reports",
         "mailroom.mail_service.doctype.mail_delivery_test.mail_delivery_test.prune_expired_tests",
-        "mailroom.mail_service.doctype.blocklist_check.blocklist_check.check_all_targets",
+        "mailroom.mail_service.doctype.blocklist_check.blocklist_check.check_dns_zones",
         "mailroom.mail_service.doctype.blocklist_check.blocklist_check.prune_expired_checks",
         "mailroom.mail_telemetry.warehouse.prune_expired_rows",
         "mailroom.mail_service.doctype.mail_usage.mail_usage.prune_usage_job",

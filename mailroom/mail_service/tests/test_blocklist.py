@@ -11,14 +11,17 @@ from frappe.utils import add_days, now_datetime
 from mailroom.dns import blocklist
 from mailroom.mail_service.doctype.blocklist.blocklist import DEFAULT_BLOCKLISTS, add_default_blocklists
 from mailroom.mail_service.doctype.blocklist_check.blocklist_check import (
-    check_all_targets,
+    check_dns_zones,
+    check_sending_addresses,
     prune_expired_checks,
 )
 from mailroom.mail_service.tests.fixtures import ROOT_DOMAIN, configure_settings, make_cluster, make_node
+from mailroom.mail_telemetry.alerts import BLOCKLISTED, Alerts
 
 IP = "203.0.113.7"
 IPV6 = "2001:db8::7"
 IP_LIST, IPV6_LIST, DOMAIN_LIST = "ip.blocklist.test", "ipv6.blocklist.test", "dbl.blocklist.test"
+LISTED = {f"7.113.0.203.{IP_LIST}": "127.0.0.2|Listed, see https://blocklist.test/7"}
 
 
 @contextmanager
@@ -79,24 +82,30 @@ class TestBlocklistLookup(UnitTestCase):
         self.assertNotEqual(blocklist.get_resolver([]).nameservers, [])
 
 
+def add_test_blocklists() -> None:
+    """Replaces the site's blocklists with an IPv4 list, an IPv6 list and a domain list."""
+
+    frappe.db.delete("Blocklist")
+    for title, zone, target_type, supports_ipv6 in (
+        ("IP List", IP_LIST, "IP Address", 0),
+        ("IPv6 List", IPV6_LIST, "IP Address", 1),
+        ("Domain List", DOMAIN_LIST, "Domain", 0),
+    ):
+        frappe.get_doc(
+            {
+                "doctype": "Blocklist",
+                "title": title,
+                "zone": zone,
+                "target_type": target_type,
+                "supports_ipv6": supports_ipv6,
+            }
+        ).insert()
+
+
 class TestBlocklistCheck(IntegrationTestCase):
     def setUp(self) -> None:
         configure_settings(blocklist_nameservers="")
-        frappe.db.delete("Blocklist")
-        for title, zone, target_type, supports_ipv6 in (
-            ("IP List", IP_LIST, "IP Address", 0),
-            ("IPv6 List", IPV6_LIST, "IP Address", 1),
-            ("Domain List", DOMAIN_LIST, "Domain", 0),
-        ):
-            frappe.get_doc(
-                {
-                    "doctype": "Blocklist",
-                    "title": title,
-                    "zone": zone,
-                    "target_type": target_type,
-                    "supports_ipv6": supports_ipv6,
-                }
-            ).insert()
+        add_test_blocklists()
 
     def check(self, target: str, **fields):
         return frappe.get_doc({"doctype": "Blocklist Check", "target": target, **fields}).insert()
@@ -146,25 +155,26 @@ class TestBlocklistCheck(IntegrationTestCase):
         with self.assertRaises(frappe.ValidationError):
             configure_settings(blocklist_nameservers="resolver.example.test")
 
-    def test_the_daily_check_covers_the_servers_and_zones(self) -> None:
+    def test_the_hourly_check_covers_the_sending_addresses_and_the_daily_one_the_zones(self) -> None:
         node = make_node(make_cluster(), IP, ipv6_address=IPV6)
         with fake_blocklists({f"7.113.0.203.{IP_LIST}": "127.0.0.2"}):
-            check_all_targets()
+            check_sending_addresses()
+        self.assertEqual(
+            self.scheduled_checks(),
+            {IP: ("Stalwart Node", node.name, 1), IPV6: ("Stalwart Node", node.name, 0)},
+        )
 
+        with fake_blocklists({}):
+            check_dns_zones()
+        self.assertEqual(self.scheduled_checks()[ROOT_DOMAIN], ("DNS Zone", ROOT_DOMAIN, 0))
+
+    def scheduled_checks(self) -> dict[str, tuple]:
         checks = frappe.get_all(
             "Blocklist Check",
             {"target": ["in", [IP, IPV6, ROOT_DOMAIN]], "reference_doctype": ["is", "set"]},
             ["target", "reference_doctype", "reference_name", "is_listed"],
         )
-        found = {c.target: (c.reference_doctype, c.reference_name, c.is_listed) for c in checks}
-        self.assertEqual(
-            found,
-            {
-                IP: ("Stalwart Node", node.name, 1),
-                IPV6: ("Stalwart Node", node.name, 0),
-                ROOT_DOMAIN: ("DNS Zone", ROOT_DOMAIN, 0),
-            },
-        )
+        return {c.target: (c.reference_doctype, c.reference_name, c.is_listed) for c in checks}
 
     def test_checks_older_than_the_retention_are_dropped(self) -> None:
         configure_settings(blocklist_check_retention_days=30)
@@ -181,3 +191,80 @@ class TestBlocklistCheck(IntegrationTestCase):
         add_default_blocklists()
         add_default_blocklists()
         self.assertEqual(frappe.db.count("Blocklist"), len(DEFAULT_BLOCKLISTS))
+
+
+class TestBlocklistAlerts(IntegrationTestCase):
+    def setUp(self) -> None:
+        configure_settings(blocklist_nameservers="", telemetry_alert_recipients="ops@example.test")
+        add_test_blocklists()
+        frappe.db.delete("Server Alert")
+        self.node = make_node(make_cluster(), IP)
+        self.mails = self.enterContext(patch("mailroom.mail_telemetry.alerts.frappe.sendmail"))
+
+    def run_hourly_check(self, answers: dict) -> None:
+        with fake_blocklists(answers):
+            check_sending_addresses()
+
+    def alerts(self) -> list:
+        return frappe.get_all(
+            "Server Alert",
+            {"alert_type": BLOCKLISTED},
+            ["status", "host_ip", "hostname", "details", "dismissed"],
+            order_by="creation asc",
+        )
+
+    def test_a_listed_address_opens_an_alert_and_mails_the_listings(self) -> None:
+        self.run_hourly_check(LISTED)
+
+        [alert] = self.alerts()
+        self.assertEqual(
+            (alert.status, alert.host_ip, alert.hostname, alert.details),
+            ("Open", IP, self.node.name, "Listed on IP List."),
+        )
+        mail = self.mails.call_args.kwargs
+        self.assertEqual(mail["recipients"], ["ops@example.test"])
+        self.assertEqual(mail["subject"], f"[Mailroom] Blocklisted: {self.node.name} opened")
+        for text in (f"{IP} is on a blocklist", "IP List", "127.0.0.2", "https://blocklist.test/7"):
+            self.assertIn(text, mail["message"])
+
+    def test_an_alert_stays_open_while_listed_and_resolves_once_clear(self) -> None:
+        self.run_hourly_check(LISTED)
+        self.run_hourly_check(LISTED)
+        self.assertEqual([a.status for a in self.alerts()], ["Open"])
+        self.assertEqual(self.mails.call_count, 1)
+
+        self.run_hourly_check({})
+        [alert] = self.alerts()
+        self.assertEqual((alert.status, alert.dismissed), ("Resolved", 0))
+        self.assertEqual(self.mails.call_count, 2)
+        self.assertIn(f"{IP} is off the blocklists", self.mails.call_args.kwargs["message"])
+
+    def test_no_answer_from_a_list_that_listed_the_address_keeps_the_alert_open(self) -> None:
+        self.run_hourly_check(LISTED)
+        no_answer = {f"7.113.0.203.{IP_LIST}": dns.exception.Timeout()}
+        self.run_hourly_check(no_answer)
+        self.run_hourly_check(no_answer)
+
+        [alert] = self.alerts()
+        self.assertEqual(alert.status, "Open")
+        self.assertIn(f"No answer from {IP_LIST}", alert.details)
+        self.assertEqual(self.mails.call_count, 1)
+
+        self.run_hourly_check({})
+        self.assertEqual([a.status for a in self.alerts()], ["Resolved"])
+
+    def test_no_answer_alone_opens_nothing(self) -> None:
+        self.run_hourly_check({f"7.113.0.203.{IP_LIST}": dns.exception.Timeout()})
+        self.assertEqual(self.alerts(), [])
+        self.mails.assert_not_called()
+
+    def test_the_telemetry_check_leaves_blocklisted_alerts_alone(self) -> None:
+        self.run_hourly_check(LISTED)
+        alerts = Alerts()
+        with (
+            patch.object(alerts, "find_silent_metrics", return_value=[]),
+            patch.object(alerts, "find_silent_scanners", return_value=[]),
+            patch.object(alerts, "find_error_rates", return_value=[]),
+        ):
+            self.assertEqual(alerts.check(), {"opened": 0, "resolved": 0})
+        self.assertEqual([a.status for a in self.alerts()], ["Open"])
