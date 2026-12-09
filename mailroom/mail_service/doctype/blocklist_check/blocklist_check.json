@@ -1,0 +1,145 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 22:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "check_section",
+  "target",
+  "target_type",
+  "column_break_check",
+  "is_listed",
+  "listed_on",
+  "has_errors",
+  "reference_section",
+  "reference_doctype",
+  "column_break_reference",
+  "reference_name",
+  "results_section",
+  "results"
+ ],
+ "fields": [
+  {
+   "fieldname": "check_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "IP address or domain to look up. Saving asks every enabled blocklist that lists it.",
+   "fieldname": "target",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Target",
+   "reqd": 1,
+   "search_index": 1,
+   "set_only_once": 1
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "description": "Worked out from the target on save.",
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Target Type",
+   "options": "\nIP Address\nDomain",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "fieldname": "column_break_check",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:!doc.__islocal",
+   "description": "At least one blocklist lists the target.",
+   "fieldname": "is_listed",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Listed",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "fieldname": "listed_on",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Listed On",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:!doc.__islocal",
+   "description": "At least one blocklist gave no usable answer, so the target may be listed there.",
+   "fieldname": "has_errors",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Has Errors",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.reference_doctype",
+   "fieldname": "reference_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "What the hourly or daily check took the target from. Empty for a check made by hand.",
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Reference Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_reference",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Reference",
+   "options": "reference_doctype",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:!doc.__islocal",
+   "fieldname": "results_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "results",
+   "fieldtype": "Table",
+   "label": "Results",
+   "options": "Blocklist Check Result",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-10 00:20:00.000000",
+ "modified_by": "Administrator",
+ "module": "Mail Service",
+ "name": "Blocklist Check",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "target",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "target"
+}

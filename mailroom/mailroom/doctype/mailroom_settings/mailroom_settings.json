@@ -20,10 +20,15 @@
   "arf_report_retention_days",
   "mail_usage_retention_days",
   "delivery_test_retention_days",
+  "blocklist_check_retention_days",
   "delivery_test_section",
   "delivery_tests_per_tenant_per_hour",
   "column_break_delivery_test",
   "delivery_tests_per_ip_per_hour",
+  "blocklist_section",
+  "blocklist_nameservers",
+  "column_break_blocklist",
+  "spamhaus_dqs_key",
   "stalwart_tab",
   "versions_section",
   "stalwart_version",
@@ -171,6 +176,14 @@
    "reqd": 1
   },
   {
+   "default": "30",
+   "description": "Days to keep each Blocklist Check.",
+   "fieldname": "blocklist_check_retention_days",
+   "fieldtype": "Int",
+   "label": "Blocklist Check Retention (Days)",
+   "reqd": 1
+  },
+  {
    "collapsible": 1,
    "description": "A tenant's delivery test connects from the cluster to the recipient's mail server and asks whether it accepts the address. These limits keep the test from being used to probe addresses in bulk.",
    "fieldname": "delivery_test_section",
@@ -198,6 +211,29 @@
    "label": "Delivery Tests per IP Address per Hour",
    "non_negative": 1,
    "reqd": 1
+  },
+  {
+   "collapsible": 1,
+   "description": "Blocklist Checks ask DNS blocklists whether they list the servers' addresses and domains.",
+   "fieldname": "blocklist_section",
+   "fieldtype": "Section Break",
+   "label": "Blocklists"
+  },
+  {
+   "description": "IP addresses of the DNS resolvers to ask the blocklists through, one per line. Empty uses this server's own resolver. Spamhaus, SURBL and URIBL refuse public resolvers such as 1.1.1.1 and 8.8.8.8, and the shared resolvers of many hosting providers.",
+   "fieldname": "blocklist_nameservers",
+   "fieldtype": "Small Text",
+   "label": "Blocklist Nameservers"
+  },
+  {
+   "fieldname": "column_break_blocklist",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Optional key of a Spamhaus Data Query Service account. With it, the Spamhaus blocklists are asked through their DQS Zone, which answers any resolver and allows commercial use. Without it, they are asked through the free public zones.",
+   "fieldname": "spamhaus_dqs_key",
+   "fieldtype": "Password",
+   "label": "Spamhaus DQS Key"
   },
   {
    "fieldname": "stalwart_tab",
@@ -435,7 +471,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 21:30:00.000000",
+ "modified": "2026-12-10 00:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

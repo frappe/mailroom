@@ -2,7 +2,8 @@
 # For license information, please see license.txt
 
 """One condition the alert checker (``mailroom.mail_telemetry.alerts``) found on a server: its metrics
-or its outbound scan shipper went silent, or it logs too many errors."""
+or its outbound scan shipper went silent, it logs too many errors, or a blocklist lists an address it
+sends from."""
 
 from uuid import uuid7
 
@@ -20,7 +21,7 @@ class ServerAlert(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        alert_type: DF.Literal["Metrics Silent", "Outbound Scan Silent", "Error Rate"]
+        alert_type: DF.Literal["Metrics Silent", "Outbound Scan Silent", "Error Rate", "Blocklisted"]
         details: DF.SmallText | None
         dismissed: DF.Check
         host_ip: DF.Data

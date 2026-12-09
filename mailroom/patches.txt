@@ -11,3 +11,4 @@ mailroom.patches.delete_tenant_owner_users
 mailroom.patches.set_tenant_client_type
 mailroom.patches.suspend_disabled_tenants
 mailroom.patches.set_delivery_test_settings
+mailroom.patches.add_default_blocklists

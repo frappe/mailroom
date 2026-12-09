@@ -1,0 +1,58 @@
+{% extends "templates/operator_emails/base.html" %}
+{% set resolved = status == "Resolved" %}
+{% if resolved %}
+{% set heading = host_ip ~ " is off the blocklists" %}
+{% set message = "The hourly blocklist check no longer finds " ~ host_ip ~ ", an address " ~ server ~ " sends from, on any blocklist, so the alert is resolved." %}
+{% else %}
+{% set heading = host_ip ~ " is on a blocklist" %}
+{% set message = server ~ " sends mail from " ~ host_ip ~ ", and the hourly blocklist check found it listed. Receivers that consult these blocklists may reject or junk its mail. Find out why it was listed, fix the cause, then ask each blocklist to delist it." %}
+{% set fine_print = "The alert resolves on its own once no blocklist lists the address. To stop alerts for a listing you accept, disable that blocklist under Blocklists." %}
+{% endif %}
+{% set button = "View alert" %}
+{% set note = "You are receiving this because your address is in the Server Alert Recipients of Mailroom Settings." %}
+{% block details %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 24px 0 0; background-color: #f8f8f8; border-radius: 12px;">
+	<tr>
+		<td style="padding: 6px 18px;">
+			<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 14px; line-height: 1.5;">
+				<tr>
+					<td style="padding: 12px 0; width: 88px; vertical-align: top; color: #7c7c7c; border-bottom: 1px solid #ededed;">Address</td>
+					<td style="padding: 12px 0; color: #383838; word-break: break-word; border-bottom: 1px solid #ededed;"><b style="font-weight: 600; color: #171717;">{{ host_ip | e }}</b>{% if server != host_ip %} &middot; {{ server | e }}{% endif %}</td>
+				</tr>
+				<tr>
+					<td style="padding: 12px 0; width: 88px; vertical-align: top; color: #7c7c7c; border-bottom: 1px solid #ededed;">Opened</td>
+					<td style="padding: 12px 0; color: #383838; border-bottom: 1px solid #ededed;">{{ opened_at | e }}</td>
+				</tr>
+				{% if resolved_at %}
+				<tr>
+					<td style="padding: 12px 0; width: 88px; vertical-align: top; color: #7c7c7c; border-bottom: 1px solid #ededed;">Resolved</td>
+					<td style="padding: 12px 0; color: #383838; border-bottom: 1px solid #ededed;">{{ resolved_at | e }}</td>
+				</tr>
+				{% endif %}
+				<tr>
+					<td style="padding: 12px 0; width: 88px; vertical-align: top; color: #7c7c7c;">Details</td>
+					<td style="padding: 12px 0; color: #383838; word-break: break-word;">{{ details | e }}</td>
+				</tr>
+			</table>
+		</td>
+	</tr>
+</table>
+{% if listings %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 16px 0 0; background-color: #f8f8f8; border-radius: 12px;">
+	<tr>
+		<td style="padding: 6px 18px;">
+			<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 14px; line-height: 1.5;">
+				{% for listing in listings %}
+				<tr>
+					<td style="padding: 12px 0; vertical-align: top; color: #383838; word-break: break-word;{% if not loop.last %} border-bottom: 1px solid #ededed;{% endif %}">
+						<b style="font-weight: 600; color: #171717;">{{ listing.title | e }}</b>{% if listing.codes %} &middot; {{ listing.codes | e }}{% endif %}
+						{% if listing.reason %}<br /><span style="color: #7c7c7c;">{{ listing.reason | e }}</span>{% endif %}
+					</td>
+				</tr>
+				{% endfor %}
+			</table>
+		</td>
+	</tr>
+</table>
+{% endif %}
+{% endblock %}

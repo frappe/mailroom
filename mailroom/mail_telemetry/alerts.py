@@ -1,12 +1,13 @@
-"""Server alerts: a server whose metrics stopped, a node whose outbound scan shipper stopped, and a
-server that logs too many errors.
+"""Server alerts: a server whose metrics stopped, a node whose outbound scan shipper stopped, a
+server that logs too many errors, and a sending address on a blocklist.
 
 Every five minutes the checker opens a Server Alert for each condition it finds, resolves the open
 alerts whose condition cleared, and mails the configured recipients about both. Metrics and the
 shipper report every minute even on an idle server, so their silence is a fault; events come only
 when something happens, so they raise an alert only by their error count. A silence alert stays
 open until the server reports again, so the alert of a server taken out of service is resolved by
-hand.
+hand. Blocklisted alerts come from the hourly blocklist check of the sending addresses
+(``mailroom.mail_service.doctype.blocklist_check``), which syncs only its own type.
 """
 
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ ALERT = "Server Alert"
 METRICS_SILENT = "Metrics Silent"
 SCAN_SILENT = "Outbound Scan Silent"
 ERROR_RATE = "Error Rate"
+BLOCKLISTED = "Blocklisted"
+TELEMETRY_TYPES = (METRICS_SILENT, SCAN_SILENT, ERROR_RATE)  # what ``check`` finds and resolves
 SILENCES = (METRICS_SILENT, SCAN_SILENT)  # stay open until the server reports again
 LOOKBACK = timedelta(hours=24)  # a server that reported this recently is expected to keep reporting
 SCANNING_STATUSES = ("Active", "Draining")  # the nodes that report, as on the forms
@@ -78,12 +81,9 @@ class Alerts:
         return [address.strip() for address in text.split(",") if address.strip()]
 
     def check(self) -> dict[str, int]:
-        """Opens an alert per new finding, resolves the open alerts found no more; returns the counts."""
+        """Syncs the alerts the telemetry shows; returns the counts."""
 
-        open_alerts = {
-            (alert.alert_type, alert.host_ip): alert
-            for alert in frappe.get_all(ALERT, {"status": "Open"}, ["name", "alert_type", "host_ip"])
-        }
+        open_alerts = self.get_open_alerts(TELEMETRY_TYPES)
         watched = {
             alert_type: [ip for kind, ip in open_alerts if kind == alert_type] for alert_type in SILENCES
         }
@@ -92,6 +92,22 @@ class Alerts:
             + self.find_silent_scanners(watched[SCAN_SILENT])
             + self.find_error_rates()
         )
+        return self.sync(findings, open_alerts)
+
+    def get_open_alerts(self, alert_types: tuple[str, ...]) -> dict[tuple[str, str], frappe._dict]:
+        """The open alerts of these types, by ``(alert_type, host_ip)``."""
+
+        filters = {"status": "Open", "alert_type": ("in", alert_types)}
+        return {
+            (alert.alert_type, alert.host_ip): alert
+            for alert in frappe.get_all(ALERT, filters, ["name", "alert_type", "host_ip"])
+        }
+
+    def sync(
+        self, findings: list[Finding], open_alerts: dict[tuple[str, str], frappe._dict]
+    ) -> dict[str, int]:
+        """Opens an alert per new finding, updates the open ones found again and resolves the rest of
+        ``open_alerts``; returns the counts."""
 
         opened = 0
         for finding in findings:
@@ -267,8 +283,10 @@ class Alerts:
         """The HTML body, with times in the system timezone."""
 
         timezone = get_system_timezone()
+        blocklisted = alert.alert_type == BLOCKLISTED
+        template = "blocklist_alert.html" if blocklisted else "server_alert.html"
         return frappe.render_template(
-            "templates/operator_emails/server_alert.html",
+            f"templates/operator_emails/{template}",
             {
                 "alert_type": alert.alert_type,
                 "status": alert.status,
@@ -278,6 +296,7 @@ class Alerts:
                 "opened_at": f"{format_datetime(alert.opened_at)} ({timezone})",
                 "resolved_at": alert.resolved_at and f"{format_datetime(alert.resolved_at)} ({timezone})",
                 "link": get_url_to_form(ALERT, alert.name),
+                "listings": get_listings(alert.host_ip) if blocklisted and alert.status == "Open" else [],
             },
         )
 
@@ -287,6 +306,27 @@ def get_icon() -> dict:
 
     path = Path(frappe.get_app_path("mailroom", "public", "images", "emails", "mail.png"))
     return {"filename": path.name, "filecontent": path.read_bytes()}
+
+
+def get_listings(address: str) -> list[frappe._dict]:
+    """The blocklists the latest Blocklist Check of ``address`` found it on, with their codes and the
+    text each publishes, for the mail."""
+
+    check = frappe.db.get_value("Blocklist Check", {"target": address}, "name", order_by="creation desc")
+    rows = frappe.get_all(
+        "Blocklist Check Result",
+        {"parenttype": "Blocklist Check", "parent": check, "status": "Listed"},
+        ["blocklist", "codes", "reason"],
+        order_by="idx asc",
+    )
+    titles = dict(
+        frappe.get_all(
+            "Blocklist", {"name": ("in", [row.blocklist for row in rows])}, ["name", "title"], as_list=True
+        )
+    )
+    for row in rows:
+        row.title = titles.get(row.blocklist) or row.blocklist
+    return rows
 
 
 def format_seen(moment: datetime) -> str:
