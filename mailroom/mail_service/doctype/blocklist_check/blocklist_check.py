@@ -10,9 +10,9 @@ from frappe.model.document import Document
 from frappe.utils import add_days, cint, now_datetime
 
 from mailroom.dns.blocklist import DOMAIN, ERROR, IP_ADDRESS, LISTED, lookup_all
-from mailroom.mail_service.doctype.blocklist.blocklist import get_blocklists_for
+from mailroom.mail_service.doctype.blocklist.blocklist import get_blocklists_for, get_query_zone
 from mailroom.mail_service.tenancy.addresses import validate_domain_name
-from mailroom.utils import get_config
+from mailroom.utils import get_config, mask_secrets, password_or_none, secret_spellings
 
 
 class BlocklistCheck(Document):
@@ -49,7 +49,10 @@ class BlocklistCheck(Document):
         if not blocklists:
             frappe.throw(_("No enabled blocklist lists {0}.").format(self.target))
 
-        answers = lookup_all(self.target, [blocklist.zone for blocklist in blocklists], get_nameservers())
+        dqs_key = get_spamhaus_dqs_key()
+        zones = [get_query_zone(blocklist, dqs_key) for blocklist in blocklists]
+        answers = lookup_all(self.target, zones, get_nameservers())
+        key_spellings = secret_spellings([dqs_key])  # a DNS error may quote the name it asked
         for blocklist, answer in zip(blocklists, answers, strict=True):
             self.append(
                 "results",
@@ -57,7 +60,7 @@ class BlocklistCheck(Document):
                     "blocklist": blocklist.name,
                     "status": answer.status,
                     "codes": ", ".join(answer.codes),
-                    "reason": answer.reason,
+                    "reason": mask_secrets(answer.reason, key_spellings),
                 },
             )
         listed_on = [b.title for b, a in zip(blocklists, answers, strict=True) if a.status == LISTED]
@@ -78,6 +81,10 @@ def get_target_and_type(value: str | None) -> tuple[str, str]:
 
 def get_nameservers() -> list[str]:
     return (get_config("blocklist_nameservers") or "").split()
+
+
+def get_spamhaus_dqs_key() -> str | None:
+    return password_or_none(frappe.get_cached_doc("Mailroom Settings"), "spamhaus_dqs_key")
 
 
 def get_sending_addresses() -> dict[str, frappe._dict]:

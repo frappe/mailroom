@@ -62,6 +62,11 @@ class TestBlocklistLookup(UnitTestCase):
             dns.resolver.NXDOMAIN(): (blocklist.NOT_LISTED, [], ""),
             "127.255.255.254": (blocklist.ERROR, ["127.255.255.254"], blocklist.REFUSALS["127.255.255.254"]),
             "127.0.0.1": (blocklist.ERROR, ["127.0.0.1"], blocklist.REFUSALS["127.0.0.1"]),
+            "127.255.255.250": (
+                blocklist.ERROR,
+                ["127.255.255.250"],
+                "The blocklist refused the query with 127.255.255.250. Check its key or terms of use.",
+            ),
         }
         resolver = blocklist.get_resolver(["192.0.2.53"])
         for answer, expected in cases.items():
@@ -104,7 +109,7 @@ def add_test_blocklists() -> None:
 
 class TestBlocklistCheck(IntegrationTestCase):
     def setUp(self) -> None:
-        configure_settings(blocklist_nameservers="")
+        configure_settings(blocklist_nameservers="", spamhaus_dqs_key="")
         add_test_blocklists()
 
     def check(self, target: str, **fields):
@@ -192,6 +197,38 @@ class TestBlocklistCheck(IntegrationTestCase):
         )
         return {c.target: (c.reference_doctype, c.reference_name, c.is_listed) for c in checks}
 
+    def test_with_a_dqs_key_a_list_with_a_dqs_zone_is_asked_under_it(self) -> None:
+        frappe.db.set_value("Blocklist", IP_LIST, "dqs_zone", "ip.dq.blocklist.test")
+        public, dqs = f"7.113.0.203.{IP_LIST}", "7.113.0.203.abc123.ip.dq.blocklist.test"
+        answers = {public: "127.0.0.2|Public zone", dqs: "127.0.0.3|DQS zone"}
+
+        with fake_blocklists(answers):
+            self.assertEqual(self.check(IP).results[0].reason, "Public zone")
+        configure_settings(spamhaus_dqs_key=" ABC123 ")
+        with fake_blocklists(answers):
+            check = self.check(IP)
+        self.assertEqual((check.results[0].codes, check.results[0].reason), ("127.0.0.3", "DQS zone"))
+        self.assertEqual([row.blocklist for row in check.results], [IP_LIST, IPV6_LIST])  # by its own name
+
+    def test_the_dqs_key_never_reaches_a_stored_result(self) -> None:
+        frappe.db.set_value("Blocklist", IP_LIST, "dqs_zone", "ip.dq.blocklist.test")
+        configure_settings(spamhaus_dqs_key="abc123")
+        name = "7.113.0.203.abc123.ip.dq.blocklist.test"
+        with fake_blocklists({name: dns.exception.DNSException(f"All nameservers failed to answer {name}")}):
+            check = self.check(IP)
+        reason = check.results[0].reason
+        self.assertNotIn("abc123", reason)
+        self.assertIn("7.113.0.203.***.ip.dq.blocklist.test", reason)
+
+    def test_a_dqs_key_is_one_dns_label(self) -> None:
+        for key in ("not a key", "abc.123", "x" * 64):
+            with self.subTest(key), self.assertRaises(frappe.ValidationError):
+                configure_settings(spamhaus_dqs_key=key)
+        configure_settings(spamhaus_dqs_key="abc123")
+        configure_settings(blocklist_nameservers="")  # saving again keeps the stored key
+        settings = frappe.get_doc("Mailroom Settings")
+        self.assertEqual(settings.get_password("spamhaus_dqs_key"), "abc123")
+
     def test_checks_older_than_the_retention_are_dropped(self) -> None:
         configure_settings(blocklist_check_retention_days=30)
         with fake_blocklists({}):
@@ -207,11 +244,19 @@ class TestBlocklistCheck(IntegrationTestCase):
         add_default_blocklists()
         add_default_blocklists()
         self.assertEqual(frappe.db.count("Blocklist"), len(DEFAULT_BLOCKLISTS))
+        dqs_zones = dict(
+            frappe.get_all("Blocklist", {"dqs_zone": ["is", "set"]}, ["name", "dqs_zone"], as_list=True)
+        )
+        self.assertEqual(
+            dqs_zones, {"zen.spamhaus.org": "zen.dq.spamhaus.net", "dbl.spamhaus.org": "dbl.dq.spamhaus.net"}
+        )
 
 
 class TestBlocklistAlerts(IntegrationTestCase):
     def setUp(self) -> None:
-        configure_settings(blocklist_nameservers="", telemetry_alert_recipients="ops@example.test")
+        configure_settings(
+            blocklist_nameservers="", spamhaus_dqs_key="", telemetry_alert_recipients="ops@example.test"
+        )
         add_test_blocklists()
         frappe.db.delete("Server Alert")
         self.node = make_node(make_cluster(), IP)

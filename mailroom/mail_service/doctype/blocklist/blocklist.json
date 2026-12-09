@@ -7,6 +7,7 @@
  "field_order": [
   "title",
   "zone",
+  "dqs_zone",
   "column_break_main",
   "target_type",
   "supports_ipv6",
@@ -21,13 +22,19 @@
    "reqd": 1
   },
   {
-   "description": "DNS zone the blocklist answers under, such as zen.spamhaus.org. For Spamhaus DQS, enter your key's zone, such as <key>.zen.dq.spamhaus.net.",
+   "description": "DNS zone the blocklist answers under, such as zen.spamhaus.org.",
    "fieldname": "zone",
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Zone",
    "reqd": 1,
    "set_only_once": 1
+  },
+  {
+   "description": "Spamhaus Data Query Service zone, such as zen.dq.spamhaus.net. While Mailroom Settings has a Spamhaus DQS Key, the blocklist is asked under <key>.<this zone> instead of its Zone.",
+   "fieldname": "dqs_zone",
+   "fieldtype": "Data",
+   "label": "DQS Zone"
   },
   {
    "fieldname": "column_break_main",
@@ -61,7 +68,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-10 00:15:00.000000",
+ "modified": "2026-12-10 00:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Blocklist",

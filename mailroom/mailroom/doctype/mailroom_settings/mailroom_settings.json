@@ -27,6 +27,8 @@
   "delivery_tests_per_ip_per_hour",
   "blocklist_section",
   "blocklist_nameservers",
+  "column_break_blocklist",
+  "spamhaus_dqs_key",
   "stalwart_tab",
   "versions_section",
   "stalwart_version",
@@ -222,6 +224,16 @@
    "fieldname": "blocklist_nameservers",
    "fieldtype": "Small Text",
    "label": "Blocklist Nameservers"
+  },
+  {
+   "fieldname": "column_break_blocklist",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Optional key of a Spamhaus Data Query Service account. With it, the Spamhaus blocklists are asked through their DQS Zone, which answers any resolver and allows commercial use. Without it, they are asked through the free public zones.",
+   "fieldname": "spamhaus_dqs_key",
+   "fieldtype": "Password",
+   "label": "Spamhaus DQS Key"
   },
   {
    "fieldname": "stalwart_tab",
@@ -459,7 +471,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 22:00:00.000000",
+ "modified": "2026-12-10 00:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

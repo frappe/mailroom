@@ -11,6 +11,7 @@ LISTED, NOT_LISTED, ERROR = "Listed", "Not Listed", "Error"
 IP_ADDRESS, DOMAIN = "IP Address", "Domain"
 
 LOOPBACK = ipaddress.ip_network("127.0.0.0/8")
+REFUSAL_CODES = ipaddress.ip_network("127.255.255.0/24")  # Spamhaus's, for queries it will not answer
 # Answers that say the blocklist turned the query down, not that the target is listed.
 REFUSALS = {
     "127.0.0.1": "The blocklist refused the query. It may need a registered resolver or a paid feed.",
@@ -74,6 +75,8 @@ def get_refusal(codes: list[str]) -> str | None:
     for code in codes:
         if code in REFUSALS:
             return REFUSALS[code]
+        if ipaddress.ip_address(code) in REFUSAL_CODES:
+            return f"The blocklist refused the query with {code}. Check its key or terms of use."
         if ipaddress.ip_address(code) not in LOOPBACK:
             return "The blocklist answered outside 127.0.0.0/8. Its zone may be gone or answer every name."
     return None

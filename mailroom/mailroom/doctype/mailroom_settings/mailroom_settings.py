@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import ipaddress
+import re
 
 import frappe
 from frappe import _
@@ -18,6 +19,7 @@ TELEMETRY_LIMITS = (
     "metrics_push_interval_seconds",
     "webhook_discard_after_minutes",
 )
+DQS_KEY = re.compile(r"^[a-z0-9]{1,63}$")
 DELIVERY_TEST_LIMITS = ("delivery_tests_per_tenant_per_hour", "delivery_tests_per_ip_per_hour")
 # What Stalwart is given for its pushes, and how many of them a server may make.
 TELEMETRY_RANGES = {
@@ -56,6 +58,7 @@ class MailroomSettings(Document):
         server_job_timeout: DF.Int
         sign_with_ed25519: DF.Check
         skip_domain_verification: DF.Check
+        spamhaus_dqs_key: DF.Password | None
         spam_filter_rules_version: DF.Data | None
         stalwart_cli_download_url_template: DF.Data | None
         stalwart_cli_version: DF.Data | None
@@ -83,6 +86,7 @@ class MailroomSettings(Document):
         self.validate_outbound_scan()
         self.validate_at_least_one(DELIVERY_TEST_LIMITS)
         self.validate_blocklist_nameservers()
+        self.validate_spamhaus_dqs_key()
         self.validate_telemetry()
         self.validate_tenant_mail_zone()
         if self.tenant_user and self.has_value_changed("tenant_user"):
@@ -155,6 +159,15 @@ class MailroomSettings(Document):
             except ValueError:
                 frappe.throw(_("Blocklist Nameserver {0} is not an IP address.").format(nameserver))
         self.blocklist_nameservers = "\n".join(nameservers)
+
+    def validate_spamhaus_dqs_key(self) -> None:
+        """The key goes into DNS names as one label, so it may hold only letters and digits."""
+
+        key = self.spamhaus_dqs_key
+        if key and not self.is_dummy_password(key):
+            self.spamhaus_dqs_key = key.strip().lower()
+            if not DQS_KEY.match(self.spamhaus_dqs_key):
+                frappe.throw(_("The Spamhaus DQS Key may hold only letters and digits."))
 
     def validate_telemetry(self) -> None:
         self.validate_at_least_one(TELEMETRY_LIMITS)
