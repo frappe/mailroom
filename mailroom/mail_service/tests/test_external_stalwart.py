@@ -6,6 +6,7 @@ login, a plan and a directory that its operator did not make through Mailroom.
 """
 
 import os
+import smtplib
 import unittest
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ import requests
 
 from mailroom.api.mail import accounts, domains, groups, mailing_lists
 from mailroom.mail_service.cluster import egress, quota
-from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION, STATUS_ROLES
 from mailroom.mail_service.stalwart import forget_sessions, get_client
 from mailroom.mail_service.stalwart.directory import Domain
 from mailroom.mail_service.tests.fixtures import (
@@ -97,10 +98,11 @@ class TestExternalStalwart(TenantApiTestCase):
         self.tenant = make_tenant(self.cluster)
         self.act_as(self.tenant)
 
-    def test_connecting_wrote_only_the_role_and_the_throttles(self) -> None:
+    def test_connecting_wrote_only_the_roles_and_the_throttles(self) -> None:
         management = self.server.management
         self.assertEqual(self.cluster.status, "Active")
-        self.assertIsNotNone(management.roles.find_local(description=DISABLED_ROLE_DESCRIPTION))
+        for description in (DISABLED_ROLE_DESCRIPTION, *STATUS_ROLES.values()):
+            self.assertIsNotNone(management.roles.find_local(description=description))
         throttles = {t["description"] for t in management.objects("MtaInboundThrottle").get_all()}
         limits = frappe.get_all("Mail Send Limit", {"cluster": self.cluster.name}, ["daily_limit"])
         self.assertEqual(
@@ -114,7 +116,9 @@ class TestExternalStalwart(TenantApiTestCase):
         frappe.set_user("Administrator")
         self.assertEqual(self.cluster.check_drift()["differences"], [])
         again = self.cluster.sync_config()  # the server gives the plan back as it was written
-        self.assertEqual((again["updated"], len(again["unchanged"])), ([], len(throttles)))
+        # Mailroom's own: every throttle but the operator's, the disabled role and the status roles.
+        own = len(throttles) + len(STATUS_ROLES)
+        self.assertEqual((again["updated"], len(again["unchanged"])), ([], own))
 
     def test_a_tenant_s_account_signs_in(self) -> None:
         domains.create_domain("acme.example.org")
@@ -175,6 +179,45 @@ class TestExternalStalwart(TenantApiTestCase):
             self.mail_of("bob@mail.example.org", secret, shared="team@mail.example.org"),
             ["team@mail.example.org"],
         )
+
+    def test_a_suspended_tenant_s_mail_stops_until_it_resumes(self) -> None:
+        # Only the server can say what a role stops: sign-in for a user, and delivery to a user, a
+        # group and a list. The domain's own switch stops none of it.
+        domains.create_domain("held.example.org")
+        self.verify("held.example.org")
+        accounts.create_account("carol@held.example.org", "carol-s-own-password")
+        groups.create_group("team@held.example.org", members=["carol@held.example.org"])
+        mailing_lists.create_mailing_list("news@held.example.org", recipients=["reader@outside.example.net"])
+        addresses = {f"{name}@held.example.org" for name in ("carol", "team", "news")}
+
+        self.tenant.set_suspended()
+        self.assertEqual(self.sign_in("carol@held.example.org", "carol-s-own-password").status_code, 403)
+        refused = self.deliver(addresses)
+        self.assertEqual(refused, {"news@held.example.org"})  # a list with no recipient takes no mail
+        self.assertEqual(self.server.sink.bounced(), addresses - refused)
+        self.assertEqual(self.server.sink.relayed(), set())
+
+        self.server.sink.clear()
+        self.tenant.set_active()
+        self.act_as(self.tenant)
+        self.assertEqual(self.deliver(addresses), set())
+        self.assertEqual(self.server.sink.bounced(), set())
+        self.assertEqual(self.server.sink.relayed(), {"reader@outside.example.net"})
+        self.assertEqual(
+            self.mail_of("carol@held.example.org", "carol-s-own-password"), ["carol@held.example.org"]
+        )
+
+    def deliver(self, recipients: set[str]) -> set[str]:
+        """Sends to each as another server would, and returns those it refused outright."""
+
+        refused = set()
+        for recipient in sorted(recipients):
+            try:
+                self.server.send(SENDER, recipient)
+            except smtplib.SMTPException:
+                refused.add(recipient)
+        self.server.settle()
+        return refused
 
     # --- an account's own view ------------------------------------------------------------
 

@@ -223,7 +223,12 @@ class TestTenantResolution(TenantApiTestCase):
         authenticate()
         self.assertEqual(frappe.session.user, get_tenant_user())
 
-        self.tenant.db_set("enabled", 0)
+        self.tenant.db_set("status", "Suspended")  # still signs in, to be told of the suspension
+        frappe.set_user("Guest")
+        authenticate()
+        self.assertEqual(frappe.session.user, get_tenant_user())
+
+        self.tenant.db_set("status", "Archived")
         frappe.set_user("Guest")
         self.assertRaises(frappe.AuthenticationError, authenticate)
 
@@ -270,7 +275,7 @@ class TestTenantResolution(TenantApiTestCase):
         frappe.local.request_ip = None
 
     def test_suspended_site_is_refused(self) -> None:
-        self.tenant.db_set({"enabled": 0, "status": "Suspended"})
+        self.tenant.db_set("status", "Suspended")
         frappe.clear_document_cache("Mail Tenant", self.tenant.name)
         frappe.local.mail_tenant = None
         self.assertRaises(TenantSuspendedError, current_tenant)

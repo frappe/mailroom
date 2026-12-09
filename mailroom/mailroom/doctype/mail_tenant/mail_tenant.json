@@ -8,7 +8,7 @@
   "contact_email",
   "column_break_main",
   "status",
-  "enabled",
+  "cluster_status",
   "archived_at",
   "cluster_section",
   "stalwart_cluster",
@@ -58,23 +58,22 @@
   },
   {
    "default": "Active",
-   "description": "Only an Active tenant can use the API.",
+   "description": "Only an Active tenant can use the API. Suspended or Archived, its accounts and groups cannot sign in, send or receive, and it takes nothing new. Archived is final.",
    "fieldname": "status",
    "fieldtype": "Select",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
    "options": "Active\nSuspended\nArchived",
-   "permlevel": 1,
-   "read_only": 1
+   "permlevel": 1
   },
   {
-   "default": "1",
-   "description": "Clear to stop the secret from working.",
-   "fieldname": "enabled",
-   "fieldtype": "Check",
-   "label": "Enabled",
-   "permlevel": 1
+   "description": "The status the mail server last took. A job brings it to Status within minutes.",
+   "fieldname": "cluster_status",
+   "fieldtype": "Data",
+   "label": "Status on Cluster",
+   "permlevel": 1,
+   "read_only": 1
   },
   {
    "description": "An archived tenant cannot be resumed.",
@@ -304,7 +303,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 22:00:00.000000",
+ "modified": "2026-12-09 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

@@ -200,9 +200,7 @@ class TestMailTenant(TenancyTestCase):
         self.assertEqual(self.tenant.get_password("secret"), new)
 
         self.tenant.suspend()
-        self.assertEqual(
-            frappe.db.get_value("Mail Tenant", self.tenant.name, ["enabled", "status"]), (1, "Suspended")
-        )
+        self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "status"), "Suspended")
         self.tenant.resume()
         self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "status"), "Active")
 
@@ -566,9 +564,8 @@ class TestMailDomain(TenancyTestCase):
         self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
         self.assertFalse(self.fake.find("Domain", name="unproved.com")["isEnabled"])
 
-        # A domain the cluster does not switch fails the suspension where the caller sees it.
-        with patch.object(sync, "push_update", side_effect=StalwartUnavailableError()):
-            self.assertRaises(StalwartUnavailableError, self.tenant.set_suspended)
+        self.tenant.set_archived()
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
 
     def test_only_a_live_domain_takes_accounts_groups_and_lists(self) -> None:
         domain = self.make_domain(is_verified=0)

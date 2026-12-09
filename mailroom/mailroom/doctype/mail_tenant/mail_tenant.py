@@ -13,7 +13,7 @@ from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_da
 from mailroom.mail_service.stalwart import get_client
 from mailroom.mail_service.stalwart.directory import GB
 from mailroom.mail_service.stalwart.errors import StalwartError
-from mailroom.mail_service.tenancy import limit_steps, quotas, send_limits, sync
+from mailroom.mail_service.tenancy import limit_steps, quotas, send_limits, status_sync
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tenancy.usage import USAGE_PROPERTIES
 from mailroom.utils import get_config, utc_iso
@@ -37,11 +37,11 @@ class MailTenant(Document):
         client: DF.Link | None
         client_reference: DF.Data | None
         client_type: DF.Literal["Frappe Cloud", "Suite Cloud", "Other"]
+        cluster_status: DF.Data | None
         contact_email: DF.Data | None
         default_disk_quota_gb: DF.Float
         default_send_limit: DF.Link | None
         egress_pool: DF.Link | None
-        enabled: DF.Check
         max_accounts: DF.Int
         max_daily_send_limit: DF.Int
         max_disk_gb: DF.Float
@@ -80,6 +80,7 @@ class MailTenant(Document):
                 frappe.throw(_("{0} is not a valid email address.").format(self.contact_email))
         self.allowed_ips = "\n".join(str(n) for n in parse_networks(self.allowed_ips))
         self.validate_client()
+        self.validate_status()
         self.validate_limits()
         self.validate_disk_quota()
         if self.stalwart_cluster:  # a missing one is the mandatory check's to report
@@ -93,6 +94,16 @@ class MailTenant(Document):
         self.client_reference = (self.client_reference or "").strip() or None
         if bool(self.client) != bool(self.client_reference):
             frappe.throw(_("Set both the Client and the Client Reference, or neither."))
+
+    def validate_status(self) -> None:
+        """Archived is final. The cluster follows in a job."""
+
+        if self.is_new() or not self.has_value_changed("status"):
+            return
+        if self.get_doc_before_save().status == "Archived":
+            frappe.throw(_("An archived tenant cannot be resumed or suspended."))
+        if self.status == "Archived":
+            self.archived_at = now()
 
     def validate_stalwart_cluster(self) -> None:
         """The cluster may be changed only while nothing of the tenant lives on it."""
@@ -121,6 +132,8 @@ class MailTenant(Document):
 
             for name in {before.stalwart_cluster, self.stalwart_cluster} - {None}:
                 push.resync_cluster_after_commit(name)
+        if before and before.status != self.status:
+            status_sync.queue_sync(self.name)
         send_limits.move_accounts(self)
         send_limits.lower_accounts(self)
 
@@ -159,9 +172,9 @@ class MailTenant(Document):
         return secret
 
     # --- state ----------------------------------------------------------------
-    # The whitelisted methods are for operators. The client API calls the plain ones, after it finds
-    # the tenant among the client's own. A whitelisted method must not check ``self.client``: it can
-    # come from the request.
+    # An operator sets the Status on the form. The whitelisted methods are theirs too. The client
+    # API calls the plain ones, after it finds the tenant among the client's own. A whitelisted
+    # method must not check ``self.client``: it can come from the request.
 
     @frappe.whitelist()
     def suspend(self) -> None:
@@ -170,13 +183,10 @@ class MailTenant(Document):
         self.set_suspended()
 
     def set_suspended(self) -> None:
-        """Stops the tenant API and the tenant's mail: its domains are turned off at the cluster.
-        Nothing is saved when the cluster does not switch a domain, and the call can be repeated."""
+        """Stops the tenant API at once. A job then takes sign-in, sending and receiving from the
+        tenant's accounts and groups; see ``tenancy.status_sync``."""
 
-        if self.status == "Archived":
-            frappe.throw(_("An archived tenant cannot be suspended."))
-        self.db_set({"status": "Suspended"})
-        self.sync_domains()
+        self.set_status("Suspended")
 
     @frappe.whitelist()
     def resume(self) -> None:
@@ -184,20 +194,11 @@ class MailTenant(Document):
         self.set_active()
 
     def set_active(self) -> None:
-        if self.status == "Archived":
-            frappe.throw(_("An archived tenant cannot be resumed."))
-        self.db_set({"enabled": 1, "status": "Active"})
-        self.sync_domains()
+        self.set_status("Active")
 
-    def sync_domains(self) -> None:
-        """Sets every domain of the tenant on the cluster to what the tenant's status makes it now.
-        A domain the cluster does not switch fails the request, so a tenant is never suspended on
-        record while its mail still flows. The domains switched before it stay switched."""
-
-        filters = {"tenant": self.name, "stalwart_id": ["is", "set"]}
-        for name in frappe.get_all("Mail Domain", filters, pluck="name"):
-            domain = frappe.get_doc("Mail Domain", name)
-            sync.push_update(domain, "domains", {"isEnabled": domain.takes_mail()})
+    def set_status(self, status: str) -> None:
+        self.status = status
+        self.save(ignore_permissions=True)
 
     @frappe.whitelist()
     def archive(self, delete_data: bool = False) -> None:
@@ -207,7 +208,7 @@ class MailTenant(Document):
         self.set_archived(delete_data)
 
     def set_archived(self, delete_data: bool = False) -> None:
-        self.db_set({"enabled": 0, "status": "Archived", "archived_at": now()})
+        self.set_status("Archived")
         if delete_data:
             if frappe.flags.do_not_enqueue:
                 purge_directory(self.name)
@@ -326,19 +327,31 @@ class MailTenant(Document):
     def mailing_list_count(self) -> int:
         return frappe.db.count("Mailing List", {"tenant": self.name})
 
+    def assert_active(self) -> None:
+        if self.status != "Active":
+            frappe.throw(
+                _("Tenant {0} is {1}: it takes no new domain, account, group or mailing list.").format(
+                    self.name, self.status.lower()
+                )
+            )
+
     def assert_can_add_domain(self) -> None:
+        self.assert_active()
         self.lock()
         self.assert_within_limit(self.max_domains, self.domain_count(), _("domains"))
 
     def assert_can_add_account(self) -> None:
+        self.assert_active()
         self.lock()
         self.assert_within_limit(self.max_accounts, self.account_count(), _("accounts"))
 
     def assert_can_add_group(self) -> None:
+        self.assert_active()
         self.lock()
         self.assert_within_limit(self.max_groups, self.group_count(), _("groups"))
 
     def assert_can_add_mailing_list(self) -> None:
+        self.assert_active()
         self.lock()
         self.assert_within_limit(self.max_mailing_lists, self.mailing_list_count(), _("mailing lists"))
 
@@ -431,7 +444,7 @@ class MailTenant(Document):
             "status": self.status,
             "title": self.title,
             "contact_email": self.contact_email,
-            "enabled": bool(self.enabled),
+            "enabled": self.status != "Archived",
             "allowed_ips": self.allowed_ips.split("\n") if self.allowed_ips else [],
             "jmap_url": cluster.base_url,
             "mail_hostname": cluster.hostname,

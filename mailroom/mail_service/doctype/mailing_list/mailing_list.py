@@ -8,7 +8,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import cint, now
 
 from mailroom.mail_service.stalwart.directory import MailingList as StalwartMailingList
-from mailroom.mail_service.tenancy import sync
+from mailroom.mail_service.tenancy import status_sync, sync
 from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
     assert_addresses_deliverable,
@@ -197,15 +197,26 @@ class MailingList(Document):
     def push_recipient_changes(
         self, added: list[str] | None = None, removed: list[str] | None = None
     ) -> None:
-        """Patches the cluster's recipient set key by key, in batches; never re-sends the whole set."""
+        """Patches the cluster's recipient set key by key, in batches; never re-sends the whole set.
+        The cluster holds none while the tenant is not Active: see ``push_recipients``."""
 
-        if not self.stalwart_id:
+        if not self.stalwart_id or not status_sync.is_active(self.tenant):
             return
         changes = {**{e: True for e in added or []}, **{e: None for e in removed or []}}
         keys = list(changes)
         for start in range(0, len(keys), PATCH_BATCH):
             batch = keys[start : start + PATCH_BATCH]
             sync.push_update(self, "mailing_lists", {f"recipients/{e}": changes[e] for e in batch})
+
+    def push_recipients(self) -> None:
+        """The cluster's whole copy of the recipients, for a change of the tenant's status. A list
+        has no role to take, so under a tenant that is not Active it has no recipient: Stalwart
+        then refuses mail for it."""
+
+        if status_sync.is_active(self.tenant):
+            self.push_recipient_changes(added=self.recipient_emails())
+        else:
+            sync.push_update(self, "mailing_lists", {"recipients": {}})
 
     def to_api(self) -> dict:
         return list_payload(

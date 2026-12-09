@@ -72,7 +72,7 @@ An error answers `{"errors": [{"type": "<exception>", "message": "<text>"}]}` wi
 | Status | Type | Meaning |
 | --- | --- | --- |
 | 400 | `InvalidInputError` | A required parameter left out, or a value the API could not parse: a list that is not a JSON array, a date that is not a date, a list over its cap |
-| 401 | `AuthenticationError` | The id or secret is wrong, or the tenant is disabled; the request is rejected before the tenant API runs |
+| 401 | `AuthenticationError` | The id or secret is wrong, or the tenant is archived; the request is rejected before the tenant API runs |
 | 401 | `TenantAuthError` | The caller is logged in but is no tenant: a session without credentials, or an operator naming an unknown tenant |
 | 403 | `PermissionError` | No credentials at all, a verb that does not match the method, or a caller without the role |
 | 403 | `TenantSuspendedError` | The tenant is suspended or archived |

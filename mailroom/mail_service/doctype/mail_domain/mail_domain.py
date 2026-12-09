@@ -13,7 +13,7 @@ from mailroom.mail_service.cluster.zone import GROUPS, build_domain_records, gro
 from mailroom.mail_service.doctype.dmarc_report.dmarc_report import DMARC_REPORTS
 from mailroom.mail_service.doctype.tls_report.tls_report import TLS_REPORTS
 from mailroom.mail_service.stalwart.directory import Domain
-from mailroom.mail_service.tenancy import ownership, sync
+from mailroom.mail_service.tenancy import ownership, status_sync, sync
 from mailroom.mail_service.tenancy.addresses import (
     NOUNS,
     assert_addresses_deliverable,
@@ -200,10 +200,10 @@ class MailDomain(Document):
         return bool(self.enabled and self.is_verified)
 
     def takes_mail(self) -> bool:
-        """What the cluster is told: a live domain, unless its tenant is suspended. Suspending a
-        tenant stops its mail without touching what each domain has proved."""
+        """What the cluster is told: a live domain of an Active tenant. A tenant's status never
+        touches what each domain has proved."""
 
-        return self.is_live() and frappe.db.get_value("Mail Tenant", self.tenant, "status") != "Suspended"
+        return self.is_live() and status_sync.is_active(self.tenant)
 
     def stalwart_payload(self) -> Domain:
         return Domain(
