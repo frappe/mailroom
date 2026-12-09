@@ -60,20 +60,23 @@ def get_raised_from(tenant: Document) -> str | None:
 
 def validate_ceiling(tenant: Document) -> None:
     """With a ceiling, the default and every account are within it. A raise takes the default
-    along when it was at the old ceiling."""
+    along when it was at the old ceiling. The daily job (``lower_send_limits``) sets a ceiling
+    whatever the tenant has, so there a default above it comes down."""
 
     ceiling = cint(tenant.max_daily_send_limit)
     if not ceiling:
         return
     highest = get_highest_limit(tenant.stalwart_cluster, ceiling)
     raised_from = get_raised_from(tenant)
-    if raised_from and tenant.default_send_limit == raised_from:
-        tenant.default_send_limit = highest.name
+    lowers = bool(tenant.flags.lower_send_limits)
     default = cint(frappe.db.get_value("Mail Send Limit", tenant.default_send_limit, "daily_limit"))
+    if (raised_from and tenant.default_send_limit == raised_from) or (lowers and default > ceiling):
+        tenant.default_send_limit, default = highest.name, highest.daily_limit
     if default > ceiling:
         frappe.throw(_("Default Send Limit cannot be above the Max Daily Send Limit of {0}.").format(ceiling))
-    if not tenant.is_new() and not raised_from and tenant.has_value_changed("max_daily_send_limit"):
-        assert_accounts_within(tenant, ceiling)
+    if lowers or tenant.is_new() or raised_from or not tenant.has_value_changed("max_daily_send_limit"):
+        return
+    assert_accounts_within(tenant, ceiling)
 
 
 def assert_accounts_within(tenant: Document, ceiling: int) -> None:
@@ -109,6 +112,21 @@ def move_accounts(tenant: Document) -> None:
     accounts = {"tenant": tenant.name, "send_limit": raised_from}
     if highest.name == raised_from or not frappe.db.exists("Mail Account", accounts):
         return
+    frappe.db.set_value(
+        "Mail Account", accounts, {"send_limit": highest.name, "daily_send_limit": highest.daily_limit}
+    )
+    push.resync_cluster_after_commit(tenant.stalwart_cluster)
+
+
+def lower_accounts(tenant: Document) -> None:
+    """After the daily job set a ceiling, the accounts above it take the highest limit within it.
+    The cluster is pushed, which writes their keys; until then Stalwart holds them to the old limit."""
+
+    ceiling = cint(tenant.max_daily_send_limit)
+    accounts = {"tenant": tenant.name, "daily_send_limit": (">", ceiling)}
+    if not (ceiling and tenant.flags.lower_send_limits and frappe.db.exists("Mail Account", accounts)):
+        return
+    highest = get_highest_limit(tenant.stalwart_cluster, ceiling)
     frappe.db.set_value(
         "Mail Account", accounts, {"send_limit": highest.name, "daily_send_limit": highest.daily_limit}
     )

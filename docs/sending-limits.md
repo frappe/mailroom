@@ -17,7 +17,7 @@ A **Mail Send Limit** is one daily limit the accounts of one cluster may have, s
 | Mail Account **Send Limit** | A link to any of its cluster's limits within the tenant's Max Daily Send Limit; an admin sets it on the form, and the tenant through the API. Blank on save takes the tenant's Default Send Limit. **Daily Send Limit** shows its value |
 | Mail Tenant **Default Send Limit** | One of the cluster's limits, which an admin or the tenant may change. Left blank, it takes the cluster's default; changing the cluster clears it. It is only the default for new accounts, and it is within the Max Daily Send Limit. The tenant object answers its value as `default_daily_send_limit` and lists the cluster's limits, up to the Max Daily Send Limit, as `send_limits` |
 | Mail Tenant **Max Daily Send Limit** | The highest daily limit an account of the tenant may have; 0 means none. See [new tenants](#new-tenants). The tenant object answers it as `max_daily_send_limit` |
-| Mail Tenant **Raise Limits With Age** | On for a new tenant. Off, the daily job leaves the tenant's limits where they are. An operator or the tenant's client changes it |
+| Mail Tenant **Raise Limits With Age** | On for a new tenant. On, the daily job holds the tenant to the Tenant Limit Steps for its age, whatever its limits were. Off, the job leaves the tenant's limits where they are. An operator or the tenant's client changes it |
 | **Mail Tenant Limit Step** | A tenant's limits from an age in days on, the Max Daily Send Limit among them. See [new tenants](#new-tenants) |
 | Stalwart Cluster **Submission Rate (Messages per Minute)** | At least 1, 90 by default. The messages each signed-in sender may submit per minute, whatever its limit. A saved change pushes the cluster |
 
@@ -48,18 +48,18 @@ The first step is for 0 days, so it is added first and deleted last. A limit of 
 
 | Event | Effect |
 | --- | --- |
-| A tenant is created | Each limit that its creator left at 0 takes that of the step for 0 days. A limit that the step does not set stays 0, which is unlimited. On the form, a new tenant cannot be given 0 where the step sets a limit: create it, then set 0. A client's [`create_tenant`](api/client.md#limits) keeps a limit that it names as 0, but it cannot name the Total Disk Quota |
-| The daily job `limit_steps.raise_aged_tenants` | Each Active tenant that has **Raise Limits With Age** on moves up to the steps its age has reached. The job never lowers a limit, and it leaves a limit of 0 alone. A tenant that fails gets an Error Log, and the others go on. A Suspended tenant waits until it is Active again |
-| An operator changes a limit on the tenant | Any value. 0 lifts the limit for good: the job no longer touches it |
+| A tenant is created | Each limit that its creator left at 0 takes that of the step for 0 days. A limit that the step does not set stays 0, which is unlimited. On the form, a new tenant cannot be given 0 where the step sets a limit: create it, then set 0. A client's [`create_tenant`](api/client.md#limits) keeps a limit that it names as 0, but it cannot name the Total Disk Quota. With **Raise Limits With Age** on, a limit that the creator gave holds only until the next run of the daily job |
+| The daily job `limit_steps.raise_aged_tenants` | Each Active tenant that has **Raise Limits With Age** on gets the limits of the steps its age has reached, whatever its limits were: the job raises a lower limit, lowers a higher one and sets one of 0. A limit that no step sets stays. A lowered Max Daily Send Limit takes the Default Send Limit and the accounts above it down with it. A Total Disk Quota that the accounts and groups do not fit in is refused, and so the tenant keeps all its limits. A tenant that fails gets an Error Log, and the others go on. A Suspended tenant waits until it is Active again |
+| An operator changes a limit on the tenant | Any value, and 0 lifts the limit. With **Raise Limits With Age** on, the next run of the job sets it back to the step's; turn it off to keep the value |
 | The tenant's client calls [`update_tenant`](api/client.md#limits) with `limits` | The same as the operator's change |
-| An operator or the client turns **Raise Limits With Age** off on the tenant | The job no longer raises this tenant, so a limit that was set by hand stays. Both still change the limits by hand. Turned on again, the next run moves the tenant to the steps for its age |
+| An operator or the client turns **Raise Limits With Age** off on the tenant | The job no longer touches this tenant, so a limit that was set by hand stays. Both still change the limits by hand. Turned on again, the next run sets the tenant to the steps for its age |
 | The Max Daily Send Limit is raised | The accounts that were at the old limit take the new one, and so does the Default Send Limit when it was there. An account or a default that was set lower stays. A Sync Config of the cluster starts in the background and writes the accounts' keys; until it ends, Stalwart holds them to the old limit |
 | The Max Daily Send Limit is lifted | Nothing moves. The accounts keep their limits, and `send_limits` lists all of the cluster's |
 | A Max Daily Send Limit is set on a tenant that had none, or lowered | Refused while the Default Send Limit or an account is above it. Lower those first |
 
 The Max Daily Send Limit does not have to be one of the cluster's limits. An account at the limit has the cluster's highest Mail Send Limit within it: with a limit of 300, that is 250. A limit below every Mail Send Limit of the cluster is refused, so a tenant cannot be created on a cluster whose lowest limit is above the first step's.
 
-The job reads only the tenant's age. It does not read what the tenant sent or how its mail scored: Mail Usage counts nothing on an external cluster, and the [outbound spam scan](outbound-spam-scan.md) records need Insights. It raises a limit that a client set for a plan as it raises any other, so a client that sets plan limits turns **Raise Limits With Age** off.
+The job reads only the tenant's age. It does not read what the tenant sent or how its mail scored: Mail Usage counts nothing on an external cluster, and the [outbound spam scan](outbound-spam-scan.md) records need Insights. It sets a limit that a client gave for a plan back to the step's, so a client that sets plan limits turns **Raise Limits With Age** off.
 
 The tenants that existed before the steps keep their limits: the patch turns **Raise Limits With Age** off for them.
 

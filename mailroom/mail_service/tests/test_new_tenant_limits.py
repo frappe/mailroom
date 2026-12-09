@@ -241,27 +241,33 @@ class TestRaiseJob(NewTenantTestCase):
         limit_steps.raise_aged_tenants()
         self.assertEqual(self.reload().max_daily_send_limit, 500)  # the last step
 
-    def test_the_job_raises_every_limit_that_a_step_sets(self) -> None:
+    def test_the_job_sets_every_limit_that_a_step_sets(self) -> None:
         set_steps(ALL_LIMITS)
         tenant = make_tenant(self.cluster, "small.frappe.test", max_accounts=40)
         tenant.db_set("max_mailing_lists", 0)  # a new tenant cannot be made with one unlimited
         self.assertEqual(get_limits(tenant.reload()), (50, 1, 40, 2, 0, 10))
         self.set_age(tenant, 7)
         limit_steps.raise_aged_tenants()
-        # Accounts are above the step, lists are unlimited, and the step sets no groups.
-        self.assertEqual(get_limits(tenant.reload()), (250, 2, 40, 2, 0, 20))
+        # Accounts above the step come down and unlimited lists get a limit; the step sets no groups.
+        self.assertEqual(get_limits(tenant.reload()), (250, 2, 25, 2, 6, 20))
 
-    def test_the_job_never_lowers_and_leaves_the_others_alone(self) -> None:
+    def test_the_job_holds_a_tenant_to_the_steps_whatever_its_limits_were(self) -> None:
         self.raise_to(1000)
+        self.assertEqual(self.daily("alice@newco.com"), 1000)
         self.set_age(self.new, 7)
-        self.set_age(self.tenant, 400)  # no ceiling
         suspended = make_tenant(self.cluster, "held.frappe.test")
         self.set_age(suspended, 400)
         suspended.db_set("status", "Suspended")
         limit_steps.raise_aged_tenants()
-        self.assertEqual(self.reload().max_daily_send_limit, 1000)
-        self.assertEqual(self.tenant.reload().max_daily_send_limit, 0)
+        tenant = self.reload()
+        self.assertEqual((tenant.max_daily_send_limit, tenant.default_send_limit), (250, self.limit(250)))
+        self.assertEqual(self.daily("alice@newco.com"), 250)  # the accounts come down with it
+        self.assertEqual(self.limit_keys()["alice@newco.com"], "250")
         self.assertEqual(suspended.reload().max_daily_send_limit, 50)
+
+        self.raise_to(0)  # a lifted limit is set back as well
+        limit_steps.raise_aged_tenants()
+        self.assertEqual(self.reload().max_daily_send_limit, 250)
 
     def test_the_job_leaves_a_tenant_alone_while_its_raise_is_off(self) -> None:
         self.assertEqual(self.reload().raise_limits_with_age, 1)  # on for a new tenant
@@ -293,7 +299,7 @@ class TestRaiseJob(NewTenantTestCase):
         self.assertEqual(self.reload().max_daily_send_limit, 5)
         self.assertEqual(other.reload().max_daily_send_limit, 250)
         log = frappe.get_all("Error Log", pluck="method", order_by="creation desc", limit_page_length=1)
-        self.assertIn(f"Limits of tenant {self.new.name} were not raised", log[0])
+        self.assertIn(f"Limits of tenant {self.new.name} were not set", log[0])
 
 
 class TestTenantLimitSteps(NewTenantTestCase):

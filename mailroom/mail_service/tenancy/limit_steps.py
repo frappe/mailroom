@@ -1,7 +1,7 @@
 """Mail Tenant Limit Steps: a tenant's limits by its age.
 
-A new tenant starts at the step for 0 days, and a daily job moves it up as it ages. A limit that a
-step leaves at 0 is not set by that step.
+A new tenant starts at the step for 0 days. A daily job moves it up as it ages, and holds it to the
+steps while its Raise Limits With Age is on. A limit that a step leaves at 0 is not set by that step.
 """
 
 import frappe
@@ -95,8 +95,8 @@ def set_new_tenant_limits(tenant: Document) -> None:
 
 
 def raise_aged_tenants() -> None:
-    """Daily: moves each active tenant that has Raise Limits With Age on up to the step its age
-    has reached. It never lowers a limit, and leaves one of 0, which is unlimited, alone. Each
+    """Daily: sets the limits of each active tenant that has Raise Limits With Age on to those of
+    the steps its age has reached, whatever they were. A limit that no step sets stays. Each
     tenant is its own transaction, so one that fails holds no other back."""
 
     steps = get_steps()
@@ -105,20 +105,23 @@ def raise_aged_tenants() -> None:
     filters = {"status": "Active", "raise_limits_with_age": 1}
     for row in frappe.get_all("Mail Tenant", filters, ["name", "creation", *LIMITS]):
         reached = get_step_limits(date_diff(today(), row.creation), steps)
-        raised = {field: limit for field, limit in reached.items() if limit > row[field] > 0}
-        if not raised:
+        changed = {field: limit for field, limit in reached.items() if limit != row[field]}
+        if not changed:
             continue
         try:
-            raise_tenant(row.name, raised)
+            set_tenant_limits(row.name, changed)
         except Exception:
             if not frappe.in_test:
                 frappe.db.rollback()
-            log_exception(f"Limits of tenant {row.name} were not raised to {raised}")
+            log_exception(f"Limits of tenant {row.name} were not set to {changed}")
         if not frappe.in_test:
             frappe.db.commit()
 
 
-def raise_tenant(name: str, limits: dict) -> None:
+def set_tenant_limits(name: str, limits: dict) -> None:
+    """The steps' limits hold whatever the tenant has: a send limit above a lowered one comes down."""
+
     tenant = frappe.get_doc("Mail Tenant", name, for_update=True)
     tenant.update(limits)
+    tenant.flags.lower_send_limits = True
     tenant.save(ignore_permissions=True)

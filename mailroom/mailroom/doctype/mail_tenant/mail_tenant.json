@@ -236,6 +236,7 @@
   {
    "default": "1",
    "description": "A daily job raises the limits by the Mail Tenant Limit Steps.",
+   "description": "The daily job sets the limits of this tenant to those of the Tenant Limit Steps for its age, whatever they are. Turn this off to keep limits that you set here.",
    "fieldname": "raise_limits_with_age",
    "fieldtype": "Check",
    "label": "Raise Limits With Age",
@@ -315,7 +316,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-08 21:00:00.000000",
+ "modified": "2026-12-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

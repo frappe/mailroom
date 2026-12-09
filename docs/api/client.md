@@ -51,7 +51,7 @@ Returns the regions that have an active cluster, as `[{"code": "bom", "title": "
 | `mail_region` | string | A code from `list_mail_regions`. Without one, or when the region has no active cluster, the tenant goes to the default cluster. |
 | `limits` | object | See [limits](#limits) |
 | `allowed_ips` | array | The only addresses or CIDR ranges that can use the tenant's secret, at most 100. Without them, any address can. |
-| `raise_limits_with_age` | boolean | Whether Mailroom raises the tenant's limits as it ages. True unless you pass false. See [limits](#limits) |
+| `raise_limits_with_age` | boolean | Whether Mailroom sets the tenant's limits by its age. True unless you pass false. See [limits](#limits) |
 
 Answers 201 with the [tenant profile](tenant.md#ping), the `reference`, `raise_limits_with_age` and the `secret`. The app stores the `tenant` and the `secret`.
 
@@ -82,7 +82,7 @@ Takes `tenant`, and any of `title`, `contact_email`, `limits`, `allowed_ips` and
 
 Each value is a number from 0 to 2147483647, and only `default_disk_quota_gb` can have a fraction. **0 means unlimited.** Any other value, such as text or `null`, is a 400, and so is a limit with another name.
 
-On `create_tenant`, a limit that is not named takes that of a new tenant, which the operators set: by default 1 domain, 10 accounts, 5 groups, 5 mailing lists and 50 recipients a day for each account. A limit that the operators set no start for is unlimited, and so is one that you name as 0. Mailroom then raises the limits as the tenant ages, and never lowers one. It raises a limit that you named as it raises any other. To keep the limits of a plan, pass `raise_limits_with_age` as false; you then raise them yourself. See [new tenants](../sending-limits.md#new-tenants).
+On `create_tenant`, a limit that is not named takes that of a new tenant, which the operators set: by default 1 domain, 10 accounts, 5 groups, 5 mailing lists and 50 recipients a day for each account. A limit that the operators set no start for is unlimited, and so is one that you name as 0. Each day, Mailroom then sets the limits to those of the tenant's age, whatever they were. A limit that you named, on create or on update, therefore holds only until the next day, and so does one of 0. To keep the limits of a plan, pass `raise_limits_with_age` as false; you then raise them yourself. See [new tenants](../sending-limits.md#new-tenants).
 
 `max_disk_gb` in the profile is the disk that the accounts and groups of the tenant can have together. A client cannot set it, and neither can the tenant: a new tenant gets that of a new tenant, by default 15 GB, Mailroom raises it with the tenant's age, and an operator can change it. With a `max_disk_gb`, each account and group must have a [disk quota](accounts.md#quotas), and their quotas together cannot be above it. `default_disk_quota_gb` is the disk quota of a new account or group that names none. 0 gives it none, and it cannot be above `max_disk_gb`. The tenant can also set it. A client whose tenants do not name a disk quota with each account and group passes a `default_disk_quota_gb` on `create_tenant`.
 
@@ -91,7 +91,7 @@ On `create_tenant`, a limit that is not named takes that of a new tenant, which 
 | Change | Effect |
 | --- | --- |
 | A higher value | The accounts that were at the old limit take the new one, and so does `default_daily_send_limit` when it was there. The mail server applies it shortly after, in the background |
-| 0 | No limit. The accounts keep theirs, and Mailroom no longer raises this limit |
+| 0 | No limit. The accounts keep theirs. With `raise_limits_with_age` true, Mailroom sets the limit back the next day |
 | A lower value, or a value on a tenant that had 0 | A 422 while `default_daily_send_limit` or an account is above it |
 | A value below the lowest of the cluster's limits | A 422 |
 

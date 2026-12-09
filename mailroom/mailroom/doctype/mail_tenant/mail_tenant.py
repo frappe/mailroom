@@ -121,6 +121,7 @@ class MailTenant(Document):
             for name in {before.stalwart_cluster, self.stalwart_cluster} - {None}:
                 push.resync_cluster_after_commit(name)
         send_limits.move_accounts(self)
+        send_limits.lower_accounts(self)
 
     def on_trash(self) -> None:
         if self.status != "Archived":
