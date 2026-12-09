@@ -1,0 +1,44 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 19:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "mail_domain",
+  "daily_volume"
+ ],
+ "fields": [
+  {
+   "columns": 6,
+   "fieldname": "mail_domain",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Mail Domain",
+   "options": "Mail Domain",
+   "read_only": 1
+  },
+  {
+   "columns": 4,
+   "description": "Its busiest UTC day of the week before it was picked.",
+   "fieldname": "daily_volume",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Daily Volume",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-09 19:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Mail Service",
+ "name": "Egress IP Warmup Domain",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

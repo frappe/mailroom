@@ -3,12 +3,13 @@
 import os
 import unittest
 
+import frappe
 from frappe.tests import IntegrationTestCase
 
-from mailroom.mail_service.cluster import egress
+from mailroom.mail_service.cluster import egress, plan
 from mailroom.mail_service.stalwart.directory import Account, Domain, EmailAlias, Group
 from mailroom.mail_service.tests.fixtures import configure_settings
-from mailroom.mail_service.tests.real_stalwart import RealStalwart, pinned_stalwart
+from mailroom.mail_service.tests.real_stalwart import HOSTNAME, PROBE_DOMAIN, RealStalwart, pinned_stalwart
 
 SPLIT = "split.example.org"  # relays: some of its mailboxes live on another server
 WHOLE = "whole.example.org"
@@ -78,3 +79,33 @@ class TestSplitDelivery(IntegrationTestCase):
 
         self.assertEqual(self.server.sink.refused, [f"reject-me@{SPLIT}"])  # relayed, and bounced back
         self.assertEqual(self.server.sink.messages, [])  # the notice to nobody@whole stayed
+
+    def test_a_warming_address_sends_only_for_its_domains(self) -> None:
+        # The gateway's warm-up rule, on the port the mail came in on: the warm-up's sender domains
+        # leave from the warming address, the rest from the pool's. Loopback has both addresses.
+        pool = frappe._dict(pool_name="p1", relay_port=self.server.smtp_port)
+        warm, cold = (
+            frappe._dict(ip_address=ip, source_ip=ip, ehlo_hostname=HOSTNAME)
+            for ip in ("127.0.0.1", "127.0.0.2")
+        )
+        warming = {cold.ip_address: ["cold.example.net"]}
+        strategies, rules = egress.warmup_connection_plan(pool, [warm, cold], warming, HOSTNAME)
+        strategies["p1"] = egress.connection_strategy("p1", "Egress pool p1", [warm], HOSTNAME)
+        rules.append({"if": f"received_via_port == {pool.relay_port}", "then": "'p1'"})
+        management = self.server.management
+        created = [management.objects("MtaConnectionStrategy").create_id(s) for s in strategies.values()]
+        outbound = management.singleton("MtaOutboundStrategy")
+        outbound.write({"connection": {"match": plan.as_list(rules), "else": "'default'"}})
+        self.addCleanup(management.objects("MtaConnectionStrategy").delete, created)
+        self.addCleanup(outbound.write, {"connection": {"match": {}, "else": "'default'"}})
+        self.server.route([])  # reloads, and waits for the new settings
+
+        senders = ["a@cold.example.net", "b@cold.example.net", "c@other.example.net", "d@other.example.net"]
+        for number, sender in enumerate(senders):
+            self.server.send(sender, f"warmup-{number}@{PROBE_DOMAIN}")
+        self.server.settle()
+
+        peers = {m.sender: m.peer for m in self.server.sink.messages if m.sender}
+        self.assertEqual(
+            peers, dict(zip(senders, ["127.0.0.2", "127.0.0.2", "127.0.0.1", "127.0.0.1"], strict=True))
+        )

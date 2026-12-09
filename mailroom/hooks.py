@@ -55,6 +55,7 @@ scheduler_events = {
             "mailroom.mail_telemetry.warehouse.load_staged_batches",
             "mailroom.mail_telemetry.alerts.check_server_alerts",
             "mailroom.mail_service.tenancy.status_sync.sync_pending_tenants",
+            "mailroom.mail_service.doctype.egress_ip_warmup.egress_ip_warmup.update_warmups",
         ],
     },
     "hourly": [

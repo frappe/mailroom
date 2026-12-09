@@ -13,6 +13,7 @@ class Relayed:
     sender: str  # empty for a bounce notice
     recipients: list[str]
     data: str
+    peer: str = ""  # the address the message came from
 
 
 class MailSink:
@@ -69,7 +70,7 @@ class SinkSession(socketserver.StreamRequestHandler):
                 self.reply("250 OK")
             elif verb == "DATA":
                 self.reply("354 Go ahead")
-                sink.messages.append(Relayed(sender, recipients, self.read_data()))
+                sink.messages.append(Relayed(sender, recipients, self.read_data(), self.client_address[0]))
                 self.reply("250 OK")
             elif verb == "QUIT":
                 self.reply("221 Bye")
