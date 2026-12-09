@@ -11,17 +11,15 @@
   "enabled",
   "archived_at",
   "access_section",
-  "secret",
-  "allowed_ips",
-  "client_section",
   "client",
-  "column_break_client",
   "client_reference",
+  "column_break_client",
+  "allowed_ips",
+  "secret",
   "plan_section",
   "max_disk_gb",
   "column_break_disk_quota",
   "default_disk_quota_gb",
-  "mail_tab",
   "cluster_section",
   "stalwart_cluster",
   "column_break_cluster",
@@ -109,11 +107,6 @@
    "permlevel": 1
   },
   {
-   "fieldname": "client_section",
-   "fieldtype": "Section Break",
-   "label": "Client"
-  },
-  {
    "description": "App that manages this tenant through the client API.",
    "fieldname": "client",
    "fieldtype": "Link",
@@ -157,11 +150,6 @@
    "fieldname": "default_disk_quota_gb",
    "fieldtype": "Float",
    "label": "Default Disk Quota (GB)"
-  },
-  {
-   "fieldname": "mail_tab",
-   "fieldtype": "Tab Break",
-   "label": "Mail"
   },
   {
    "fieldname": "cluster_section",
@@ -316,7 +304,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 10:00:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",
