@@ -21,6 +21,7 @@ from mailroom.mail_service.reports import (
     envelope_payload,
     listing_payloads,
     normalize_domain,
+    rfc_name,
     sender_address,
 )
 from mailroom.utils import local_datetime
@@ -269,12 +270,6 @@ def totals(policy_rows: list[dict]) -> dict:
         "successful_sessions": successful,
         "failed_sessions": failed,
     }
-
-
-def rfc_name(names: dict, value) -> str | None:
-    """A value Stalwart does not know yet is kept as it came."""
-
-    return names.get(value, value) if value else None
 
 
 def lines(value) -> list[str]:

@@ -7,6 +7,7 @@ COMPOSITE_INDEXES = {
     "DNS Record": [("dns_zone", "host")],
     "DMARC Report": [("tenant", "date_range_end")],
     "TLS Report": [("tenant", "date_range_end")],
+    "ARF Report": [("tenant", "received_at")],
     "Stalwart Node": [("cluster", "ipv4_address")],
     "Egress Gateway": [("cluster", "ipv4_address")],
     "Mailing List Recipient": [("email",), ("tenant", "mailing_list", "email")],
@@ -16,6 +17,7 @@ COMPOSITE_INDEXES = {
 UNIQUE_INDEXES = {
     "DMARC Report": [("cluster", "stalwart_id")],
     "TLS Report": [("cluster", "stalwart_id")],
+    "ARF Report": [("cluster", "stalwart_id")],
     "Egress IP Pool Address": [("ip_address",)],
     "Mail Address Alias": [("alias_email",)],
     "Mail Usage": [("account", "date", "account_type")],

@@ -37,6 +37,7 @@ SINGLETONS = {
     "SpamSettings",
     "Enterprise",
     "Metrics",
+    "ReportSettings",
 }
 ACCOUNT_SCOPED = {"AppPassword", "ApiKey"}
 ADDRESS_TYPES = ("Account", "MailingList")

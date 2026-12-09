@@ -37,6 +37,10 @@ SECRET_MARKER = "***"
 # Stalwart's default senders on the default domain: SPF, DKIM, DMARC and TLS reports, then DSNs
 # and Sieve messages.
 SYSTEM_SENDERS = ("noreply-spf", "noreply-dkim", "noreply-dmarc", "noreply-tls", "mailer-daemon")
+# Where Stalwart looks for a report in the mail it receives: DMARC and TLS reports go to a domain's
+# postmaster@, a feedback loop's complaints to the abuse@ its operator registered. Stalwart's own
+# default is the first alone.
+REPORT_ADDRESSES = ("postmaster@*", "abuse@*")
 SPAM_RULES_URL = (
     "https://github.com/stalwartlabs/spam-filter/releases/download/{version}/spam-filter-rules.json.gz"
 )
@@ -228,6 +232,7 @@ def cluster_plan(cluster: Document) -> list[dict]:
     )
     plan.append(admin_aliases_operation(cluster))
     plan.append(roles_operation())
+    plan.append(report_settings_operation())
 
     plan.extend(egress_operations(cluster))
     plan.extend(quota_operations(cluster))
@@ -248,6 +253,22 @@ def external_plan(cluster: Document) -> list[dict]:
     from mailroom.mail_service.cluster.quota import throttle_operation  # it builds on this module
 
     return [roles_operation(), throttle_operation(cluster)]
+
+
+def report_settings_operation() -> dict:
+    """Has Stalwart analyse the reports mailed to ``REPORT_ADDRESSES`` of any domain.
+
+    An entry is matched against the whole recipient address, without regard to case: ``abuse@*``
+    does not take ``abuse+yahoo@``. The address must be one that takes mail. Stalwart reads only
+    mail from a session that did not sign in, and still delivers every message to its mailbox,
+    report or not, a tenant's own ``abuse@`` included.
+    """
+
+    return {
+        "@type": "update",
+        "object": "ReportSettings",
+        "value": {"inboundReportAddresses": as_set(REPORT_ADDRESSES)},
+    }
 
 
 def roles_operation() -> dict:

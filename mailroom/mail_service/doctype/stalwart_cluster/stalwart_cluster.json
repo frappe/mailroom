@@ -551,6 +551,11 @@
    "link_fieldname": "cluster"
   },
   {
+   "group": "Reports",
+   "link_doctype": "ARF Report",
+   "link_fieldname": "cluster"
+  },
+  {
    "group": "Mail",
    "link_doctype": "Mail Account",
    "link_fieldname": "cluster"
@@ -571,7 +576,7 @@
    "link_fieldname": "cluster"
   }
  ],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Stalwart Cluster",

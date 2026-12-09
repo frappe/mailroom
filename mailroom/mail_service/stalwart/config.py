@@ -27,6 +27,7 @@ SINGLETON_TYPES = frozenset(
         "Cache",
         "TaskManager",
         "Metrics",
+        "ReportSettings",
     }
 )
 

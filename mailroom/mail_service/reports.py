@@ -1,9 +1,11 @@
-"""Reports other mail systems send about the clusters' domains, copied into Mailroom.
+"""Reports other mail systems send about the clusters' domains and mail, copied into Mailroom.
 
-Stalwart intercepts the DMARC and TLS aggregate reports mailed to ``postmaster@<domain>``,
-parses them and keeps them for a month. The hourly fetch copies the ones it has not seen into a
-DocType per kind, attributed to the tenant that holds the domain, so a tenant keeps a history longer
-than the cluster does and reads it through the tenant API without ever touching the cluster.
+Stalwart intercepts the DMARC and TLS aggregate reports mailed to ``postmaster@<domain>`` and the
+ARF feedback reports mailed there or to ``abuse@<domain>``, parses them and keeps them for a month.
+The hourly fetch copies the ones it has not seen into a DocType per kind, so Mailroom keeps a
+history longer than the cluster does. A DMARC or TLS report is attributed to the tenant that holds
+the domain, which reads it through the tenant API without ever touching the cluster; an ARF report
+is attributed to whoever sent the message it is about, and only operators read it.
 """
 
 import json
@@ -31,6 +33,7 @@ class ReceivedReports:
     child_doctypes: tuple[str, ...]
     service: str  # the StalwartClient attribute that lists the objects
     retention_key: str  # the Mailroom config key that holds the retention in days
+    date_field: str = "date_range_end"  # the moment a report's age counts from
 
     def fetch_all_clusters(self) -> None:
         """Copies the reports each active cluster holds that are not stored yet.
@@ -80,13 +83,14 @@ class ReceivedReports:
         return added
 
     def prune_expired(self) -> None:
-        """Drops reports whose period ended longer ago than the configured retention.
+        """Drops reports older than the configured retention, by the end of the period a report
+        covers or, for one about a single message, by when it was received.
 
         Only once the cluster has dropped its copy too: a report deleted here while Stalwart still
         lists it would look new to the next fetch and come straight back.
         """
 
-        expired = {"date_range_end": ["<", add_days(now_datetime(), -self.retention_days())]}
+        expired = {self.date_field: ["<", add_days(now_datetime(), -self.retention_days())]}
         names = frappe.get_all(self.doctype, {**expired, "expires_at": ["<", now_datetime()]}, pluck="name")
         names += frappe.get_all(self.doctype, {**expired, "expires_at": ["is", "not set"]}, pluck="name")
         self.delete(names)
@@ -119,28 +123,42 @@ class ReceivedReports:
 
 
 def envelope_fields(cluster_name: str, obj: dict, policy_domain: str, attributable: bool = True) -> dict:
-    """The fields every received report shares: where it came from, whose domain it is about,
-    the message that carried it and the whole object as the cluster answered it.
+    """The fields every report about a domain shares: those of the message that carried it, and
+    whose domain it is about.
 
     ``attributable`` False keeps the report from every tenant, for one whose content names more
     than one domain.
     """
 
-    recipients = [str(address) for address in as_list(obj.get("to"))]
+    return {
+        **message_fields(cluster_name, obj),
+        "policy_domain": policy_domain,
+        "tenant": report_tenant(policy_domain, recipients(obj)) if attributable else None,
+    }
+
+
+def message_fields(cluster_name: str, obj: dict) -> dict:
+    """The fields every received report shares, whatever it is about: where it came from, the
+    message that carried it and the whole object as the cluster answered it."""
+
     return {
         "cluster": cluster_name,
         "stalwart_id": obj["id"],
-        "policy_domain": policy_domain,
-        "tenant": report_tenant(policy_domain, recipients) if attributable else None,
         "subject": obj.get("subject"),
-        "sent_to": "\n".join(recipients) or None,
+        "sent_to": "\n".join(recipients(obj)) or None,
         "received_at": local_datetime(obj.get("receivedAt")),
         "expires_at": local_datetime(obj.get("expiresAt")),
         "report": json.dumps(obj),
     }
 
 
-def report_tenant(policy_domain: str, recipients: list[str]) -> str | None:
+def recipients(obj: dict) -> list[str]:
+    """The addresses in the report's To header. Stalwart keeps the header, not the envelope."""
+
+    return [str(address) for address in as_list(obj.get("to"))]
+
+
+def report_tenant(policy_domain: str, addressed_to: list[str]) -> str | None:
     """The tenant that holds the report's domain, if the report was also addressed to one of that
     tenant's domains; otherwise the report is kept for operators and shown to no tenant.
 
@@ -154,7 +172,7 @@ def report_tenant(policy_domain: str, recipients: list[str]) -> str | None:
 
     # A Mail Domain is named by its domain, so the report's own domain says who holds it.
     tenant = frappe.db.get_value("Mail Domain", policy_domain, "tenant") if policy_domain else None
-    addressed = {normalize_domain(r.rpartition("@")[2]) for r in recipients if "@" in r}
+    addressed = {normalize_domain(r.rpartition("@")[2]) for r in addressed_to if "@" in r}
     if (
         tenant
         and addressed
@@ -226,3 +244,10 @@ def normalize_domain(value) -> str:
 
 def lower(value) -> str | None:
     return str(value).lower() if value not in (None, "") else None
+
+
+def rfc_name(names: dict, value) -> str | None:
+    """Stalwart spells an RFC's values in camelCase; they are stored the way the RFC spells them.
+    A value Stalwart does not know yet is kept as it came."""
+
+    return names.get(value, value) if value else None
