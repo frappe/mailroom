@@ -10,16 +10,6 @@
   "status",
   "enabled",
   "archived_at",
-  "access_section",
-  "client",
-  "client_reference",
-  "column_break_client",
-  "allowed_ips",
-  "secret",
-  "plan_section",
-  "max_disk_gb",
-  "column_break_disk_quota",
-  "default_disk_quota_gb",
   "cluster_section",
   "stalwart_cluster",
   "column_break_cluster",
@@ -27,16 +17,23 @@
   "limits_section",
   "max_domains",
   "max_accounts",
-  "column_break_limits",
   "max_groups",
   "max_mailing_lists",
-  "raise_limits_with_age",
-  "send_limits_section",
-  "default_send_limit",
-  "column_break_send_limits",
+  "column_break_limits",
   "max_daily_send_limit",
-  "usage_section",
-  "mail_used_disk_bytes"
+  "max_disk_gb",
+  "mail_used_disk_bytes",
+  "raise_limits_with_age",
+  "defaults_section",
+  "default_send_limit",
+  "column_break_defaults",
+  "default_disk_quota_gb",
+  "access_section",
+  "client",
+  "client_reference",
+  "column_break_client",
+  "allowed_ips",
+  "secret"
  ],
  "fields": [
   {
@@ -87,71 +84,6 @@
    "read_only": 1
   },
   {
-   "fieldname": "access_section",
-   "fieldtype": "Section Break",
-   "label": "API Access"
-  },
-  {
-   "description": "Shown once after Rotate Secret.",
-   "fieldname": "secret",
-   "fieldtype": "Password",
-   "hidden": 1,
-   "label": "Secret",
-   "permlevel": 1
-  },
-  {
-   "description": "One IP or CIDR range per line. Blank allows any.",
-   "fieldname": "allowed_ips",
-   "fieldtype": "Small Text",
-   "label": "Allowed IP Addresses",
-   "permlevel": 1
-  },
-  {
-   "description": "App that manages this tenant through the client API.",
-   "fieldname": "client",
-   "fieldtype": "Link",
-   "label": "Client",
-   "options": "User",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "column_break_client",
-   "fieldtype": "Column Break"
-  },
-  {
-   "depends_on": "client",
-   "description": "The client's own ID for this tenant.",
-   "fieldname": "client_reference",
-   "fieldtype": "Data",
-   "label": "Client Reference",
-   "mandatory_depends_on": "client",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "plan_section",
-   "fieldtype": "Section Break",
-   "label": "Plan"
-  },
-  {
-   "default": "0",
-   "description": "Shared by accounts and groups. 0 means unlimited.",
-   "fieldname": "max_disk_gb",
-   "fieldtype": "Float",
-   "label": "Total Disk Quota (GB)",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "column_break_disk_quota",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "0",
-   "description": "For a new account or group. 0 means none.",
-   "fieldname": "default_disk_quota_gb",
-   "fieldtype": "Float",
-   "label": "Default Disk Quota (GB)"
-  },
-  {
    "fieldname": "cluster_section",
    "fieldtype": "Section Break",
    "label": "Cluster"
@@ -165,8 +97,8 @@
    "label": "Stalwart Cluster",
    "options": "Stalwart Cluster",
    "permlevel": 1,
-   "search_index": 1,
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "fieldname": "column_break_cluster",
@@ -202,10 +134,6 @@
    "permlevel": 1
   },
   {
-   "fieldname": "column_break_limits",
-   "fieldtype": "Column Break"
-  },
-  {
    "default": "0",
    "description": "0 means unlimited.",
    "fieldname": "max_groups",
@@ -222,28 +150,7 @@
    "permlevel": 1
   },
   {
-   "default": "1",
-   "description": "A daily job raises the limits by the Mail Tenant Limit Steps.",
-   "description": "The daily job sets the limits of this tenant to those of the Tenant Limit Steps for its age, whatever they are. Turn this off to keep limits that you set here.",
-   "fieldname": "raise_limits_with_age",
-   "fieldtype": "Check",
-   "label": "Raise Limits With Age",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "send_limits_section",
-   "fieldtype": "Section Break",
-   "label": "Sending Limits"
-  },
-  {
-   "description": "For new accounts. Blank uses the cluster default.",
-   "fieldname": "default_send_limit",
-   "fieldtype": "Link",
-   "label": "Default Send Limit",
-   "options": "Mail Send Limit"
-  },
-  {
-   "fieldname": "column_break_send_limits",
+   "fieldname": "column_break_limits",
    "fieldtype": "Column Break"
   },
   {
@@ -256,9 +163,12 @@
    "permlevel": 1
   },
   {
-   "fieldname": "usage_section",
-   "fieldtype": "Section Break",
-   "label": "Usage"
+   "default": "0",
+   "description": "Shared by accounts and groups. 0 means unlimited.",
+   "fieldname": "max_disk_gb",
+   "fieldtype": "Float",
+   "label": "Total Disk Quota (GB)",
+   "permlevel": 1
   },
   {
    "description": "Read from the cluster.",
@@ -269,6 +179,78 @@
    "options": "File Size",
    "permlevel": 1,
    "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "The daily job sets the limits of this tenant to those of the Tenant Limit Steps for its age, whatever they are. Turn this off to keep limits that you set here.",
+   "fieldname": "raise_limits_with_age",
+   "fieldtype": "Check",
+   "label": "Raise Limits With Age",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "defaults_section",
+   "fieldtype": "Section Break",
+   "label": "Defaults"
+  },
+  {
+   "description": "For new accounts. Blank uses the cluster default.",
+   "fieldname": "default_send_limit",
+   "fieldtype": "Link",
+   "label": "Default Send Limit",
+   "options": "Mail Send Limit"
+  },
+  {
+   "fieldname": "column_break_defaults",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "For a new account or group. 0 means none.",
+   "fieldname": "default_disk_quota_gb",
+   "fieldtype": "Float",
+   "label": "Default Disk Quota (GB)"
+  },
+  {
+   "fieldname": "access_section",
+   "fieldtype": "Section Break",
+   "label": "API Access"
+  },
+  {
+   "description": "App that manages this tenant through the client API.",
+   "fieldname": "client",
+   "fieldtype": "Link",
+   "label": "Client",
+   "options": "User",
+   "permlevel": 1
+  },
+  {
+   "depends_on": "client",
+   "description": "The client's own ID for this tenant.",
+   "fieldname": "client_reference",
+   "fieldtype": "Data",
+   "label": "Client Reference",
+   "mandatory_depends_on": "client",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "column_break_client",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "One IP or CIDR range per line. Blank allows any.",
+   "fieldname": "allowed_ips",
+   "fieldtype": "Small Text",
+   "label": "Allowed IP Addresses",
+   "permlevel": 1
+  },
+  {
+   "description": "Shown once after Rotate Secret.",
+   "fieldname": "secret",
+   "fieldtype": "Password",
+   "hidden": 1,
+   "label": "Secret",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -304,7 +286,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-09 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",
