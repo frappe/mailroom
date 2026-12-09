@@ -8,3 +8,4 @@ mailroom.patches.fill_mail_usage_from_telemetry
 mailroom.patches.add_default_tenant_limit_steps
 mailroom.patches.place_tenants_on_a_cluster
 mailroom.patches.delete_tenant_owner_users
+mailroom.patches.set_tenant_client_type

@@ -239,7 +239,8 @@
    "in_standard_filter": 1,
    "label": "Client Type",
    "options": "Frappe Cloud\nSuite Cloud\nOther",
-   "permlevel": 1
+   "permlevel": 1,
+   "reqd": 1
   },
   {
    "depends_on": "client",
@@ -303,7 +304,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 20:30:00.000000",
+ "modified": "2026-12-09 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

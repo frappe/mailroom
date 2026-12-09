@@ -20,6 +20,7 @@ from mailroom.mail_service.tests.fixtures import (
 )
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 from mailroom.mail_service.tests.test_tenant_api_http import API, HttpTestCase
+from mailroom.patches import set_tenant_client_type
 from mailroom.tests.fixtures import make_zone
 from mailroom.utils import clear_config_cache
 
@@ -192,6 +193,16 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         self.assertEqual(tenants.get_tenant(named["tenant"])["client_type"], "Suite Cloud")
         self.assertEqual(frappe.db.get_value("Mail Tenant", named["tenant"], "client_type"), "Suite Cloud")
         self.assertRaises(InvalidInputError, self.create, "suite-3", client_type="Frappe")
+
+    def test_the_patch_gives_a_tenant_without_a_client_type_other(self) -> None:
+        untyped, typed = self.create()["tenant"], self.create("suite-2", client_type="Suite Cloud")["tenant"]
+        frappe.db.set_value("Mail Tenant", untyped, "client_type", None)
+        set_tenant_client_type.execute()
+        types = [frappe.db.get_value("Mail Tenant", name, "client_type") for name in (untyped, typed)]
+        self.assertEqual(types, ["Other", "Suite Cloud"])
+        tenant = frappe.get_doc("Mail Tenant", untyped)
+        tenant.client_type = None
+        self.assertRaises(frappe.MandatoryError, tenant.save, ignore_permissions=True)
 
     def test_a_tenant_is_suspended_resumed_and_archived_for_good(self) -> None:
         tenant = self.create()["tenant"]
