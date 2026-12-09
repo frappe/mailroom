@@ -325,6 +325,12 @@ class TestTenantLimitSteps(NewTenantTestCase):
         first.tenant_age_days = 3
         self.assertRaises(frappe.CannotChangeConstantError, first.save)
 
+    def test_the_form_shows_the_limits_read_only_while_the_job_sets_them(self) -> None:
+        meta = frappe.get_meta("Mail Tenant")
+        for field in limit_steps.LIMITS:
+            with self.subTest(field=field):
+                self.assertEqual(meta.get_field(field).read_only_depends_on, "eval:doc.raise_limits_with_age")
+
     def test_a_tenant_reaches_the_last_limit_that_a_step_sets(self) -> None:
         set_steps([(0, 50, 1), (7, 250), (30, 500, 3)])
         reached = [limit_steps.get_step_limits(days) for days in (0, 29, 30, 9999)]

@@ -123,7 +123,8 @@
    "fieldname": "max_domains",
    "fieldtype": "Int",
    "label": "Max Domains",
-   "permlevel": 1
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "default": "0",
@@ -131,7 +132,8 @@
    "fieldname": "max_accounts",
    "fieldtype": "Int",
    "label": "Max Accounts",
-   "permlevel": 1
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "default": "0",
@@ -139,7 +141,8 @@
    "fieldname": "max_groups",
    "fieldtype": "Int",
    "label": "Max Groups",
-   "permlevel": 1
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "default": "0",
@@ -147,7 +150,8 @@
    "fieldname": "max_mailing_lists",
    "fieldtype": "Int",
    "label": "Max Mailing Lists",
-   "permlevel": 1
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "fieldname": "column_break_limits",
@@ -160,7 +164,8 @@
    "fieldtype": "Int",
    "label": "Max Daily Send Limit",
    "non_negative": 1,
-   "permlevel": 1
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "default": "0",
@@ -168,7 +173,8 @@
    "fieldname": "max_disk_gb",
    "fieldtype": "Float",
    "label": "Total Disk Quota (GB)",
-   "permlevel": 1
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "description": "Read from the cluster.",
@@ -182,7 +188,7 @@
   },
   {
    "default": "1",
-   "description": "The daily job sets the limits of this tenant to those of the Tenant Limit Steps for its age, whatever they are. Turn this off to keep limits that you set here.",
+   "description": "The daily job sets the limits of this tenant to those of the Tenant Limit Steps for its age, whatever they are. Turn this off to set the limits here.",
    "fieldname": "raise_limits_with_age",
    "fieldtype": "Check",
    "label": "Raise Limits With Age",
@@ -286,7 +292,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 14:00:00.000000",
+ "modified": "2026-12-09 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",
