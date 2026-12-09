@@ -42,12 +42,13 @@ class EmailAlias:
         }
 
 
-def roles_payload(role_ids: list[str] | None) -> dict:
-    """Custom roles replace the built-in User role, so an empty list means the default."""
+def roles_payload(role_ids: list[str] | None, default: str = "User") -> dict:
+    """Custom roles replace the built-in role, so an empty list means that one: ``User`` for an
+    account, ``Default`` for a group."""
 
     if role_ids:
         return {"@type": "Custom", "roleIds": id_set(role_ids)}
-    return {"@type": "User"}
+    return {"@type": default}
 
 
 # Stalwart's "Email: Receive emails": without it, mail for the account bounces back to its sender.

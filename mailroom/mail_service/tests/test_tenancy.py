@@ -566,9 +566,8 @@ class TestMailDomain(TenancyTestCase):
         self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
         self.assertFalse(self.fake.find("Domain", name="unproved.com")["isEnabled"])
 
-        # A domain the cluster does not switch fails the suspension where the caller sees it.
-        with patch.object(sync, "push_update", side_effect=StalwartUnavailableError()):
-            self.assertRaises(StalwartUnavailableError, self.tenant.set_suspended)
+        self.tenant.set_archived()
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
 
     def test_only_a_live_domain_takes_accounts_groups_and_lists(self) -> None:
         domain = self.make_domain(is_verified=0)

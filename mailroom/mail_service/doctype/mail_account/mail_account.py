@@ -9,12 +9,10 @@ from frappe.model.document import Document
 from frappe.utils import cint, flt
 
 from mailroom.mail_service.cluster import external, outbound_scan, quota
-from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
 from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
-from mailroom.mail_service.stalwart.errors import StalwartError
-from mailroom.mail_service.tenancy import account_credentials, quotas, send_limits, sync
+from mailroom.mail_service.tenancy import account_credentials, quotas, send_limits, status_sync, sync
 from mailroom.mail_service.tenancy.account_credentials import API_KEYS, APP_PASSWORDS
 from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
@@ -250,17 +248,13 @@ class MailAccount(QuotaHolder, Document):
             self.db_set("send_limit_key", key, update_modified=False)
 
     def push_enabled(self) -> None:
-        """Disabled accounts keep receiving mail but lose every other permission via a cluster role."""
+        """Disabled accounts keep receiving mail but lose every other permission via a cluster
+        role. Under a tenant that is not Active the account keeps that tenant's role instead."""
 
         client = sync.client_for(self)
-        if self.enabled:
-            client.accounts.set_roles(self.stalwart_id, [])
-            return
-
-        role = client.roles.find_by_description(DISABLED_ROLE_DESCRIPTION)
-        if not role:
-            raise StalwartError(f"The cluster has no {DISABLED_ROLE_DESCRIPTION} role.", "Role")
-        client.accounts.set_roles(self.stalwart_id, [role["id"]])
+        status = frappe.db.get_value("Mail Tenant", self.tenant, "status")
+        description = status_sync.get_role_description(status, bool(self.enabled))
+        client.accounts.set_roles(self.stalwart_id, status_sync.get_role_ids(client, description))
 
     # --- actions -------------------------------------------------------------------------
 

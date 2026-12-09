@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 BOOTSTRAP_PORT = 8080
 API_KEY_DESCRIPTION = "mailroom"
 DISABLED_ROLE_DESCRIPTION = "suite-disabled"
+# The role every account and group of a tenant in that status has. It grants nothing.
+STATUS_ROLES = {"Suspended": "mailroom-suspended", "Archived": "mailroom-archived"}
 FIREWALL_PORTS = (25, 465, 587, 143, 993, 110, 995, 443, 4190)
 SECRET_MARKER = "***"
 # Stalwart's default senders on the default domain: SPF, DKIM, DMARC and TLS reports, then DSNs
@@ -225,7 +227,7 @@ def cluster_plan(cluster: Document) -> list[dict]:
         }
     )
     plan.append(admin_aliases_operation(cluster))
-    plan.append(disabled_role_operation())
+    plan.append(roles_operation())
 
     plan.extend(egress_operations(cluster))
     plan.extend(quota_operations(cluster))
@@ -234,9 +236,9 @@ def cluster_plan(cluster: Document) -> list[dict]:
 
 
 def external_plan(cluster: Document) -> list[dict]:
-    """All Mailroom writes to the settings of a server it did not deploy: the role a disabled
-    account gets, and the throttles of the sending limits. Both are matched on a description of
-    Mailroom's own, so nothing the server's operator made is changed.
+    """All Mailroom writes to the settings of a server it did not deploy: the roles of a disabled
+    account and of a tenant that is not Active, and the throttles of the sending limits. All are
+    matched on a description of Mailroom's own, so nothing the server's operator made is changed.
 
     The usage WebHook stays out: it sends a token that only a server Mailroom installed has, and a
     reload that names a missing variable fails. So Stalwart enforces the limits, and Mailroom
@@ -245,23 +247,28 @@ def external_plan(cluster: Document) -> list[dict]:
 
     from mailroom.mail_service.cluster.quota import throttle_operation  # it builds on this module
 
-    return [disabled_role_operation(), throttle_operation(cluster)]
+    return [roles_operation(), throttle_operation(cluster)]
 
 
-def disabled_role_operation() -> dict:
-    """The role a disabled account is given: it keeps receiving mail and loses everything else."""
+def roles_operation() -> dict:
+    """The roles Mailroom gives an account or group in place of Stalwart's own. A disabled account
+    keeps receiving mail and loses everything else. Under a tenant that is suspended or archived
+    it loses that too: mail for it bounces."""
 
+    granted = {"disabled": (DISABLED_ROLE_DESCRIPTION, {"emailReceive": True})}
+    granted.update({status.lower(): (description, {}) for status, description in STATUS_ROLES.items()})
     return {
         "@type": "upsert",
         "object": "Role",
         "matchOn": ["description"],
         "value": {
-            "disabled": {
-                "description": DISABLED_ROLE_DESCRIPTION,
+            label: {
+                "description": description,
                 "roleIds": {},
-                "enabledPermissions": {"emailReceive": True},
+                "enabledPermissions": permissions,
                 "disabledPermissions": {},
             }
+            for label, (description, permissions) in granted.items()
         },
     }
 
