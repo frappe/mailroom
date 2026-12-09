@@ -186,7 +186,7 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         )
 
     def test_a_client_names_its_type_when_it_creates_a_tenant(self) -> None:
-        self.assertEqual(self.create()["client_type"], "Others")
+        self.assertEqual(self.create()["client_type"], "Other")
         named = self.create("suite-2", client_type="Suite Cloud")
         self.assertEqual(named["client_type"], "Suite Cloud")
         self.assertEqual(tenants.get_tenant(named["tenant"])["client_type"], "Suite Cloud")

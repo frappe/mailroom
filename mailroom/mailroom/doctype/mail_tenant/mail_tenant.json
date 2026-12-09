@@ -232,13 +232,13 @@
    "permlevel": 1
   },
   {
-   "default": "Others",
+   "default": "Other",
    "description": "The kind of app that manages this tenant. The client names it when it creates the tenant.",
    "fieldname": "client_type",
    "fieldtype": "Select",
    "in_standard_filter": 1,
    "label": "Client Type",
-   "options": "Frappe Cloud\nSuite Cloud\nOthers",
+   "options": "Frappe Cloud\nSuite Cloud\nOther",
    "permlevel": 1
   },
   {
@@ -303,7 +303,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 18:00:00.000000",
+ "modified": "2026-12-09 20:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

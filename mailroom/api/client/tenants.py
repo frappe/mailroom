@@ -44,7 +44,7 @@ def create_tenant(
 
     A limit that is not named takes that of a new tenant, and one named as 0 is unlimited.
     ``raise_limits_with_age`` says whether Mailroom raises the limits as the tenant ages; it does
-    unless told otherwise. ``client_type`` is the kind of app the client is, Others unless it says.
+    unless told otherwise. ``client_type`` is the kind of app the client is, Other unless it says.
 
     ``reference`` is the client's own id for the tenant. The same reference again returns the same
     tenant with a new secret, so a client that lost the answer can repeat the call. The other

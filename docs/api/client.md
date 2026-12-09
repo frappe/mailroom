@@ -52,7 +52,7 @@ Returns the regions that have an active cluster, as `[{"code": "bom", "title": "
 | `limits` | object | See [limits](#limits) |
 | `allowed_ips` | array | The only addresses or CIDR ranges that can use the tenant's secret, at most 100. Without them, any address can. |
 | `raise_limits_with_age` | boolean | Whether Mailroom sets the tenant's limits by its age. True unless you pass false. See [limits](#limits) |
-| `client_type` | string | The kind of app that you are: `Frappe Cloud`, `Suite Cloud` or `Others`. `Others` unless you pass one. Any other value is a 400. Operators see it on the tenant and filter by it |
+| `client_type` | string | The kind of app that you are: `Frappe Cloud`, `Suite Cloud` or `Other`. `Other` unless you pass one. Any other value is a 400. Operators see it on the tenant and filter by it |
 
 Answers 201 with the [tenant profile](tenant.md#ping), the `reference`, `client_type`, `raise_limits_with_age` and the `secret`. The app stores the `tenant` and the `secret`.
 

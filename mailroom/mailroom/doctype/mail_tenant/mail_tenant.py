@@ -36,7 +36,7 @@ class MailTenant(Document):
         archived_at: DF.Datetime | None
         client: DF.Link | None
         client_reference: DF.Data | None
-        client_type: DF.Literal["Frappe Cloud", "Suite Cloud", "Others"]
+        client_type: DF.Literal["Frappe Cloud", "Suite Cloud", "Other"]
         contact_email: DF.Data | None
         default_disk_quota_gb: DF.Float
         default_send_limit: DF.Link | None
