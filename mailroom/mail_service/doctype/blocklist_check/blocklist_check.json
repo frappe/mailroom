@@ -7,11 +7,13 @@
   "check_section",
   "target",
   "target_type",
+  "column_break_check",
   "is_listed",
   "listed_on",
   "has_errors",
-  "column_break_check",
+  "reference_section",
   "reference_doctype",
+  "column_break_reference",
   "reference_name",
   "results_section",
   "results"
@@ -43,6 +45,11 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:!doc.__islocal",
+   "fieldname": "column_break_check",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "0",
    "depends_on": "eval:!doc.__islocal",
    "description": "At least one blocklist lists the target.",
@@ -72,9 +79,9 @@
    "read_only": 1
   },
   {
-   "depends_on": "eval:!doc.__islocal",
-   "fieldname": "column_break_check",
-   "fieldtype": "Column Break"
+   "depends_on": "eval:doc.reference_doctype",
+   "fieldname": "reference_section",
+   "fieldtype": "Section Break"
   },
   {
    "description": "What the hourly or daily check took the target from. Empty for a check made by hand.",
@@ -86,6 +93,10 @@
    "read_only": 1
   },
   {
+   "fieldname": "column_break_reference",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "reference_name",
    "fieldtype": "Dynamic Link",
    "label": "Reference",
@@ -95,8 +106,7 @@
   {
    "depends_on": "eval:!doc.__islocal",
    "fieldname": "results_section",
-   "fieldtype": "Section Break",
-   "label": "Results"
+   "fieldtype": "Section Break"
   },
   {
    "fieldname": "results",
@@ -107,7 +117,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-10 00:00:00.000000",
+ "modified": "2026-12-10 00:20:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Blocklist Check",
