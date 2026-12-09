@@ -10,6 +10,7 @@ import functools
 import inspect
 import json
 import secrets
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime
@@ -183,21 +184,21 @@ def has_tenant_credentials() -> bool:
     return bool(_credentials_from_header()[0])
 
 
-def throttle(subject: str, limit: int = RATE_LIMIT) -> None:
-    """A fixed one-minute window per subject (a tenant, a node, or an address that failed to
-    authenticate)."""
+def throttle(subject: str, limit: int = RATE_LIMIT, seconds: int = 60, message: str | None = None) -> None:
+    """A fixed window of ``seconds`` per subject (a tenant, a node, or an address that failed to
+    authenticate), aligned to the clock: a one-minute window starts at each full minute."""
 
     if not getattr(frappe.local, "request", None):
         return
 
-    window = frappe.utils.now_datetime().strftime("%Y%m%d%H%M")
-    key = frappe.cache.make_key(f"mailroom:ratelimit:{subject}:{window}")
+    window = int(time.time()) // seconds
+    key = frappe.cache.make_key(f"mailroom:ratelimit:{subject}:{seconds}:{window}")
     count = frappe.cache.incr(key)
     if count == 1:
-        frappe.cache.expire(key, 90)
+        frappe.cache.expire(key, seconds + 30)
     if count > limit:
         frappe.throw(
-            _("More than {0} requests in a minute. Wait a moment and try again.").format(limit),
+            message or _("More than {0} requests in a minute. Wait a moment and try again.").format(limit),
             frappe.TooManyRequestsError,
         )
 

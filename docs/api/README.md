@@ -10,6 +10,7 @@ Mailroom exposes one REST API over Frappe's v2 method endpoint. The **client API
 | [Groups](groups.md) | Groups, their members and aliases |
 | [Mailing lists](mailing-lists.md) | Lists, their aliases and recipients |
 | [Reports](reports.md) | DMARC and TLS reports and summaries |
+| [Delivery test](delivery.md) | `check_delivery`: whether the cluster can deliver to an address, with hourly limits |
 | [Client](client.md) | Creating and managing tenants, and domains in Mailroom's own zone |
 | [Telemetry](telemetry.md) | `telemetry.webhook`, `telemetry.otlp`: the events and metrics Stalwart pushes, for the Insights dashboards |
 
@@ -82,11 +83,11 @@ An error answers `{"errors": [{"type": "<exception>", "message": "<text>"}]}` wi
 | 409 | `DuplicateEntryError` | The address or domain is already taken |
 | 422 | `ValidationError` | Mailroom refused the change: a limit, a rule, an inactive domain |
 | 422 | `ClusterRejectedError` | The mail server refused the change; the message carries its reason |
-| 429 | `TooManyRequestsError` | The tenant made more than 300 requests in the current minute |
+| 429 | `TooManyRequestsError` | The tenant made more than 300 requests in the current minute, or ran more [delivery tests](delivery.md#limits) than its hourly limit |
 | 502 | `ClusterFailedError` | The mail server failed in a way the caller cannot fix; Mailroom logged it for the operators |
 | 502 | `ClusterMisconfiguredError` | Mailroom's own credentials for the mail server were rejected; an operator problem |
 | 503 | `ClusterUnavailableError` | The mail server could not be reached; the same request can be sent again in a few minutes |
 
 ## Rate limit
 
-Each tenant may make 300 requests per minute, counted in fixed one-minute windows. Refusals count too. Failed authentication attempts are paced per source address the same way.
+Each tenant may make 300 requests per minute, counted in fixed one-minute windows. Refusals count too. Failed authentication attempts are paced per source address the same way. [Delivery tests](delivery.md#limits) have hourly limits of their own, per tenant and per client address.

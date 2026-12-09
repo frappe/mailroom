@@ -8,7 +8,7 @@ from frappe.tests import UnitTestCase
 from mailroom.api import client, send_usage, telemetry, tenant
 from mailroom.api.client import domains as client_domains
 from mailroom.api.client import tenants as client_tenants
-from mailroom.api.mail import accounts, dmarc, domains, groups, mailing_lists, meta, tls
+from mailroom.api.mail import accounts, delivery, dmarc, domains, groups, mailing_lists, meta, tls
 from mailroom.api.tenant import InvalidInputError, api_errors, as_datetime, as_list
 from mailroom.mail_service.stalwart.errors import (
     StalwartError,
@@ -17,7 +17,7 @@ from mailroom.mail_service.stalwart.errors import (
     StalwartUnavailableError,
 )
 
-MODULES = (tenant, domains, accounts, groups, mailing_lists, meta, dmarc, tls)
+MODULES = (tenant, domains, accounts, groups, mailing_lists, meta, delivery, dmarc, tls)
 CLIENT_MODULES = (client, client_tenants, client_domains)  # called by apps that manage tenants
 SERVER_MODULES = (telemetry, send_usage)  # called by Stalwart, not by tenants
 VERB_BY_PREFIX = {

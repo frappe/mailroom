@@ -3,18 +3,19 @@
 Mounted as a ``requests`` transport adapter, so the real client code runs unchanged against it.
 It models what Mailroom relies on: session discovery, Basic/Bearer/master-user auth,
 ``x:<Type>/get|set|query`` with creation and result references, JSON-pointer patches,
-server-set fields (ids, emailAddress, dnsZoneFile, credential secrets), singletons and the
-uniqueness rules Stalwart enforces on domains and addresses.
+server-set fields (ids, emailAddress, dnsZoneFile, credential secrets), singletons, the
+uniqueness rules Stalwart enforces on domains and addresses, and the Delivery Test stream.
 """
 
 import base64
+import io
 import json
 import re
 import secrets
 from collections import defaultdict
 from contextlib import contextmanager
 from unittest.mock import patch
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 from requests.adapters import BaseAdapter
@@ -77,6 +78,7 @@ SCHEMA = {
 
 
 LOOKUP_TYPES = ("MemoryLookupKey", "MemoryLookupKeyValue")
+DELIVERY_TEST_PATH = "/api/live/delivery/"
 
 
 class FakeError(Exception):
@@ -106,6 +108,7 @@ class FakeStalwart:
         self.tokens: dict[str, str] = {}
         self.calls: list[tuple[str, dict]] = []
         self.session_state = "s1"
+        self.delivery_stages: dict[str, list[dict]] = {}  # what a Delivery Test of a target reports
         self._counter = 0
         self.admin_id = self._add(
             "Account", {"@type": "User", "name": admin_user, "roles": {"@type": "Admin"}}
@@ -169,6 +172,8 @@ class FakeStalwart:
             return json_response(200, self._jmap(body, account))
         if path == "/api/schema":
             return json_response(200, SCHEMA)
+        if path.startswith(DELIVERY_TEST_PATH) and request.method == "GET":
+            return self._delivery_test(request, unquote(path.removeprefix(DELIVERY_TEST_PATH)), account)
         return json_response(404, {"status": 404, "title": "Not Found"})
 
     def _authenticate(self, header: str | None) -> str | None:
@@ -225,6 +230,25 @@ class FakeStalwart:
             "eventSourceUrl": f"{self.public_url}/jmap/eventsource",
             "state": self.session_state,
         }
+
+    def _delivery_test(
+        self, request: requests.PreparedRequest, target: str, account_id: str
+    ) -> requests.Response:
+        """The stages set for the target, or a delivery that succeeds, as Stalwart streams them:
+        one ``event`` per stage, then ``completed``. The test needs liveDeliveryTest, which an
+        administrator has."""
+
+        timeout = parse_qs(urlparse(request.url).query).get("timeout", [None])[0]
+        self.calls.append(("delivery", {"target": target, "timeout": timeout}))
+        if not self._is_admin(account_id):
+            return json_response(403, {"type": "about:blank", "title": "Forbidden", "status": 403})
+        stages = self.delivery_stages.get(target) or delivered_stages(target)
+        body = "".join(f"event: event\ndata: {json.dumps([stage])}\n\n" for stage in stages)
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "text/event-stream"
+        response.raw = io.BytesIO((body + 'event: event\ndata: [{"type":"completed"}]\n\n').encode())
+        return response
 
     # --- JMAP -------------------------------------------------------------------------
 
@@ -511,6 +535,47 @@ def dkim_key_types(management: dict | None) -> list[str]:
         return []
     algorithms = management.get("algorithms") or {"Dkim1Ed25519Sha256": True, "Dkim1RsaSha256": True}
     return ["ed25519" if "Ed25519" in a else "rsa" for a in algorithms]
+
+
+def delivered_stages(target: str) -> list[dict]:
+    """A Delivery Test that reaches the first mail server of the domain, which takes the address."""
+
+    domain = target.rpartition("@")[2]
+    stages = [
+        {"type": "mxLookupStart", "domain": domain},
+        {"type": "mxLookupSuccess", "mxs": [{"exchanges": [f"mx.{domain}"], "preference": 10}], "elapsed": 4},
+        {"type": "mtaStsFetchStart"},
+        {"type": "mtaStsNotFound", "elapsed": 2},
+        {"type": "tlsRptLookupStart"},
+        {"type": "tlsRptNotFound", "elapsed": 2},
+        {"type": "deliveryAttemptStart", "hostname": f"mx.{domain}"},
+        {"type": "ipLookupStart"},
+        {"type": "ipLookupSuccess", "remoteIps": ["192.0.2.25"], "elapsed": 3},
+        {"type": "tlsaLookupStart"},
+        {
+            "type": "tlsaNotFound",
+            "elapsed": 0,
+            "reason": "MX records are not DNSSEC signed, DANE does not apply",
+        },
+        {"type": "connectionStart", "remoteIp": "192.0.2.25"},
+        {"type": "connectionSuccess", "elapsed": 20},
+        {"type": "readGreetingStart"},
+        {"type": "readGreetingSuccess", "elapsed": 30},
+        {"type": "ehloStart"},
+        {"type": "ehloSuccess", "elapsed": 15},
+        {"type": "startTlsStart"},
+        {"type": "startTlsSuccess", "elapsed": 40},
+        {"type": "ehloStart"},
+        {"type": "ehloSuccess", "elapsed": 15},
+    ]
+    if "@" in target:
+        stages += [
+            {"type": "mailFromStart"},
+            {"type": "mailFromSuccess", "elapsed": 12},
+            {"type": "rcptToStart"},
+            {"type": "rcptToSuccess", "elapsed": 14},
+        ]
+    return [*stages, {"type": "quitStart"}, {"type": "quitCompleted", "elapsed": 5}]
 
 
 def json_response(status: int, payload: dict) -> requests.Response:
