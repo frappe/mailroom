@@ -30,6 +30,7 @@
   "default_disk_quota_gb",
   "access_section",
   "client",
+  "client_type",
   "client_reference",
   "column_break_client",
   "allowed_ips",
@@ -231,6 +232,16 @@
    "permlevel": 1
   },
   {
+   "default": "Others",
+   "description": "The kind of app that manages this tenant. The client names it when it creates the tenant.",
+   "fieldname": "client_type",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Client Type",
+   "options": "Frappe Cloud\nSuite Cloud\nOthers",
+   "permlevel": 1
+  },
+  {
    "depends_on": "client",
    "description": "The client's own ID for this tenant.",
    "fieldname": "client_reference",
@@ -292,7 +303,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 16:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

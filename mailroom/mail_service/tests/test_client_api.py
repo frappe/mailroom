@@ -185,6 +185,14 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
             tenants.update_tenant(held["tenant"], raise_limits_with_age=True)["raise_limits_with_age"]
         )
 
+    def test_a_client_names_its_type_when_it_creates_a_tenant(self) -> None:
+        self.assertEqual(self.create()["client_type"], "Others")
+        named = self.create("suite-2", client_type="Suite Cloud")
+        self.assertEqual(named["client_type"], "Suite Cloud")
+        self.assertEqual(tenants.get_tenant(named["tenant"])["client_type"], "Suite Cloud")
+        self.assertEqual(frappe.db.get_value("Mail Tenant", named["tenant"], "client_type"), "Suite Cloud")
+        self.assertRaises(InvalidInputError, self.create, "suite-3", client_type="Frappe")
+
     def test_a_tenant_is_suspended_resumed_and_archived_for_good(self) -> None:
         tenant = self.create()["tenant"]
         self.assertEqual(tenants.suspend_tenant(tenant), {"tenant": tenant, "status": "Suspended"})

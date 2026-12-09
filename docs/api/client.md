@@ -52,8 +52,9 @@ Returns the regions that have an active cluster, as `[{"code": "bom", "title": "
 | `limits` | object | See [limits](#limits) |
 | `allowed_ips` | array | The only addresses or CIDR ranges that can use the tenant's secret, at most 100. Without them, any address can. |
 | `raise_limits_with_age` | boolean | Whether Mailroom sets the tenant's limits by its age. True unless you pass false. See [limits](#limits) |
+| `client_type` | string | The kind of app that you are: `Frappe Cloud`, `Suite Cloud` or `Others`. `Others` unless you pass one. Any other value is a 400. Operators see it on the tenant and filter by it |
 
-Answers 201 with the [tenant profile](tenant.md#ping), the `reference`, `raise_limits_with_age` and the `secret`. The app stores the `tenant` and the `secret`.
+Answers 201 with the [tenant profile](tenant.md#ping), the `reference`, `client_type`, `raise_limits_with_age` and the `secret`. The app stores the `tenant` and the `secret`.
 
 Each reference gives one tenant. The same reference again answers 200 with the same tenant and a **new secret**. The old secret stops, and the other parameters are ignored. So an app that lost the answer can repeat the call. Do not repeat the call after you store the secret. Make one call at a time for each reference, or an old answer can replace the working secret.
 
@@ -68,7 +69,7 @@ Each reference gives one tenant. The same reference again answers 200 with the s
 
 `GET client.tenants.get_tenant`
 
-Takes `tenant`, or the `reference` that you gave to `create_tenant`. Returns the tenant profile with the `reference` and `raise_limits_with_age`, without the secret. Use the `reference` after a `create_tenant` call whose answer you did not get: a 404 means that no tenant was created.
+Takes `tenant`, or the `reference` that you gave to `create_tenant`. Returns the tenant profile with the `reference`, `client_type` and `raise_limits_with_age`, without the secret. Use the `reference` after a `create_tenant` call whose answer you did not get: a 404 means that no tenant was created.
 
 ## `update_tenant`
 

@@ -192,7 +192,13 @@ def assign_client() -> None:
     """Suite Cloud manages the tenants it had. Their ids are still those of its Suite Tenants."""
 
     tenant = frappe.qb.DocType(TENANT)
-    frappe.qb.update(tenant).set(tenant.client, CLIENT_USER).set(tenant.client_reference, tenant.name).run()
+    (
+        frappe.qb.update(tenant)
+        .set(tenant.client, CLIENT_USER)
+        .set(tenant.client_reference, tenant.name)
+        .set(tenant.client_type, "Suite Cloud")
+        .run()
+    )
 
 
 def copy_settings() -> None:

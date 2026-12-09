@@ -38,12 +38,13 @@ def create_tenant(
     limits: dict | None = None,
     allowed_ips: list[str] | None = None,
     raise_limits_with_age: bool | None = None,
+    client_type: str | None = None,
 ) -> dict:
     """Creates a tenant and returns its profile with its secret, which is shown only here.
 
     A limit that is not named takes that of a new tenant, and one named as 0 is unlimited.
     ``raise_limits_with_age`` says whether Mailroom raises the limits as the tenant ages; it does
-    unless told otherwise.
+    unless told otherwise. ``client_type`` is the kind of app the client is, Others unless it says.
 
     ``reference`` is the client's own id for the tenant. The same reference again returns the same
     tenant with a new secret, so a client that lost the answer can repeat the call. The other
@@ -59,6 +60,7 @@ def create_tenant(
         return reissue(frappe.get_doc("Mail Tenant", name))
 
     tenant = frappe.get_doc({"doctype": "Mail Tenant", **own, "stalwart_cluster": get_cluster(mail_region)})
+    set_client_type(tenant, client_type)
     set_profile(tenant, title, contact_email, limits, allowed_ips, raise_limits_with_age)
     tenant.flags.named_limits = set(limits or ())
     insert(tenant)
@@ -193,6 +195,15 @@ def set_profile(
     tenant.update(get_limits(limits))
 
 
+def set_client_type(tenant, client_type: str | None) -> None:
+    if client_type is None:
+        return
+    allowed = tenant.meta.get_field("client_type").options.split("\n")
+    if client_type not in allowed:
+        frappe.throw(_("client_type must be one of: {0}.").format(", ".join(allowed)), InvalidInputError)
+    tenant.client_type = client_type
+
+
 def get_required(name: str, value: str) -> str:
     if not (value := value.strip()):
         frappe.throw(_("The {0} field is required.").format(name), InvalidInputError)
@@ -220,6 +231,7 @@ def get_limits(limits: Any) -> dict:
 def to_api(tenant) -> dict:
     return {
         "reference": tenant.client_reference,
+        "client_type": tenant.client_type,
         "raise_limits_with_age": bool(tenant.raise_limits_with_age),
         **tenant.to_api(),
     }

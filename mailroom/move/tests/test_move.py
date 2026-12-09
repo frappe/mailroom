@@ -384,8 +384,8 @@ class TestSteps(MoveTestCase):
         steps.create_users()  # they can exist already
         steps.assign_client()
         self.assertEqual(
-            frappe.db.get_value(TENANT, self.tenant.name, ["client", "client_reference"]),
-            (steps.CLIENT_USER, self.tenant.name),
+            frappe.db.get_value(TENANT, self.tenant.name, ["client", "client_reference", "client_type"]),
+            (steps.CLIENT_USER, self.tenant.name, "Suite Cloud"),
         )
         roles = {row.role for row in frappe.get_doc("User", steps.CLIENT_USER).roles}
         self.assertEqual(roles, {steps.CLIENT_ROLE})
