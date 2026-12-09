@@ -12,6 +12,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils.password import get_decrypted_password, set_encrypted_password
 
 from mailroom import move
+from mailroom.install import ensure_user
 from mailroom.mail_service.tests.fixtures import configure_settings, make_cluster, make_node, make_tenant
 from mailroom.mail_telemetry.warehouse import DATA_SOURCE
 from mailroom.move import insights, names, preflight, snapshot, steps
@@ -134,10 +135,14 @@ class TestOtherTenants(IntegrationTestCase):
     @contextmanager
     def site(self, doctypes, tables, columns=("name", "tenant_name", "cluster"), users=()):
         def exists(doctype, name=None, **kwargs):
-            return name in {"DocType": doctypes, "User": users}[doctype]
+            return name in doctypes
+
+        def get_value(doctype, filters, *args, **kwargs):
+            return filters["email"] if filters["email"] in users else None
 
         with (
             patch.object(frappe.db, "exists", exists),
+            patch.object(frappe.db, "get_value", get_value),
             patch.object(frappe.db, "table_exists", lambda doctype, cached=True: doctype in tables),
             patch.object(frappe.db, "describe", lambda doctype: [[column] for column in columns]),
         ):
@@ -380,15 +385,21 @@ class TestSteps(MoveTestCase):
         self.assertTrue(frappe.db.exists("DNS Record", "move-node"))
 
     def test_tenants_go_to_the_client_under_their_own_ids(self) -> None:
+        old_telemetry = ensure_user(names.OLD_TELEMETRY_USER, "Stalwart")
         steps.create_users()
         steps.create_users()  # they can exist already
+        client = names.get_client_user()
+        roles = {row.role for row in frappe.get_doc("User", client).roles}
+        self.assertEqual(roles, {steps.CLIENT_ROLE})
+        self.assertEqual(frappe.db.get_value("User", old_telemetry, "enabled"), 0)
+
+        # A newer Frappe gives a user an ID that is not its email.
+        frappe.db.set_value("User", client, "name", "move-client-id")
         steps.assign_client()
         self.assertEqual(
             frappe.db.get_value(TENANT, self.tenant.name, ["client", "client_reference", "client_type"]),
-            (steps.CLIENT_USER, self.tenant.name, "Suite Cloud"),
+            ("move-client-id", self.tenant.name, "Suite Cloud"),
         )
-        roles = {row.role for row in frappe.get_doc("User", steps.CLIENT_USER).roles}
-        self.assertEqual(roles, {steps.CLIENT_ROLE})
 
     def test_renames_leave_the_app_s_files_alone(self) -> None:
         self.addCleanup(frappe.flags.__setitem__, "in_patch", frappe.flags.in_patch)

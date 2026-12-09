@@ -49,6 +49,12 @@ def has_table(doctype: str) -> bool:
     return frappe.db.table_exists(doctype, cached=False)
 
 
+def get_client_user() -> str | None:
+    """The ID of the move's client user, found by its email: a newer Frappe does not make that its ID."""
+
+    return frappe.db.get_value("User", {"email": CLIENT_USER})
+
+
 def is_other_tenant_table() -> bool:
     """Whether the Mail Tenant table is one that another app left behind. Frappe keeps the table of a
     DocType that it removes, and Frappe Mail had this one.
@@ -57,7 +63,7 @@ def is_other_tenant_table() -> bool:
     tenants: it has their columns, and the move added its user first.
     """
 
-    if not has_table(TENANT) or frappe.db.exists("DocType", TENANT) or frappe.db.exists("User", CLIENT_USER):
+    if not has_table(TENANT) or frappe.db.exists("DocType", TENANT) or get_client_user():
         return False
     return TENANT_COLUMNS.isdisjoint(row[0] for row in frappe.db.describe(TENANT))
 

@@ -35,6 +35,7 @@ from mailroom.move.names import (
     SHARED_MODULE,
     TENANT,
     TOKEN_FIELDS,
+    get_client_user,
     get_doctypes,
     is_other_tenant_table,
 )
@@ -133,7 +134,7 @@ def create_users() -> None:
     ensure_role(CLIENT_ROLE, 0)
     ensure_user(CLIENT_USER, "Suite Cloud", (CLIENT_ROLE,))
     ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
-    frappe.db.set_value("User", OLD_TELEMETRY_USER, "enabled", 0, update_modified=False)
+    frappe.db.set_value("User", {"email": OLD_TELEMETRY_USER}, "enabled", 0, update_modified=False)
 
 
 def rename_tenants() -> None:
@@ -194,7 +195,7 @@ def assign_client() -> None:
     tenant = frappe.qb.DocType(TENANT)
     (
         frappe.qb.update(tenant)
-        .set(tenant.client, CLIENT_USER)
+        .set(tenant.client, get_client_user())
         .set(tenant.client_reference, tenant.name)
         .set(tenant.client_type, "Suite Cloud")
         .run()
