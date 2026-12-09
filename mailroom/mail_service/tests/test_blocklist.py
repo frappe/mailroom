@@ -21,6 +21,7 @@ from mailroom.mail_telemetry.alerts import BLOCKLISTED, Alerts
 IP = "203.0.113.7"
 IPV6 = "2001:db8::7"
 IP_LIST, IPV6_LIST, DOMAIN_LIST = "ip.blocklist.test", "ipv6.blocklist.test", "dbl.blocklist.test"
+IPV6_ZONE = "v6.ipv6.blocklist.test"  # where the IPv6 list takes IPv6 addresses
 LISTED = {f"7.113.0.203.{IP_LIST}": "127.0.0.2|Listed, see https://blocklist.test/7"}
 
 
@@ -88,23 +89,17 @@ class TestBlocklistLookup(UnitTestCase):
 
 
 def add_test_blocklists() -> None:
-    """Replaces the site's blocklists with an IPv4 list, an IPv6 list and a domain list."""
+    """Replaces the site's blocklists with an IPv4 list, a list with an IPv6 zone of its own and a
+    domain list."""
 
     frappe.db.delete("Blocklist")
-    for title, zone, target_type, supports_ipv6 in (
-        ("IP List", IP_LIST, "IP Address", 0),
-        ("IPv6 List", IPV6_LIST, "IP Address", 1),
-        ("Domain List", DOMAIN_LIST, "Domain", 0),
+    for title, zone, target_type, ipv6_zone in (
+        ("IP List", IP_LIST, "IP Address", None),
+        ("IPv6 List", IPV6_LIST, "IP Address", IPV6_ZONE),
+        ("Domain List", DOMAIN_LIST, "Domain", None),
     ):
-        frappe.get_doc(
-            {
-                "doctype": "Blocklist",
-                "title": title,
-                "zone": zone,
-                "target_type": target_type,
-                "supports_ipv6": supports_ipv6,
-            }
-        ).insert()
+        blocklist = {"title": title, "zone": zone, "target_type": target_type, "ipv6_zone": ipv6_zone}
+        frappe.get_doc({"doctype": "Blocklist", **blocklist}).insert()
 
 
 class TestBlocklistCheck(IntegrationTestCase):
@@ -131,12 +126,13 @@ class TestBlocklistCheck(IntegrationTestCase):
         )
         self.assertEqual((check.is_listed, check.listed_on, check.has_errors), (1, "IPv6 List", 1))
 
-    def test_an_ipv6_address_is_asked_only_of_lists_that_take_ipv6(self) -> None:
-        with fake_blocklists({}):
+    def test_an_ipv6_address_is_asked_only_of_lists_that_take_ipv6_under_their_ipv6_zone(self) -> None:
+        label = blocklist.get_query_label(IPV6)
+        answers = {f"{label}.{IPV6_ZONE}": "127.0.0.2", f"{label}.{IPV6_LIST}": "127.0.0.3"}
+        with fake_blocklists(answers):
             check = self.check(IPV6.upper().replace("::", ":0:0::"))
         self.assertEqual(check.target, IPV6)
-        self.assertEqual([row.blocklist for row in check.results], [IPV6_LIST])
-        self.assertEqual((check.is_listed, check.has_errors), (0, 0))
+        self.assertEqual([(row.blocklist, row.codes) for row in check.results], [(IPV6_LIST, "127.0.0.2")])
 
     def test_a_domain_is_asked_of_domain_lists(self) -> None:
         with fake_blocklists({f"acme.test.{DOMAIN_LIST}": "127.0.1.2"}):
@@ -244,6 +240,21 @@ class TestBlocklistCheck(IntegrationTestCase):
         add_default_blocklists()
         add_default_blocklists()
         self.assertEqual(frappe.db.count("Blocklist"), len(DEFAULT_BLOCKLISTS))
+        frappe.db.set_value("Blocklist", "bl.spamcop.net", "title", "SpamCop, renamed")
+        frappe.delete_doc("Blocklist", "bl.blocklist.de")
+        add_default_blocklists()  # adds what is missing, changes nothing else
+        self.assertEqual(frappe.db.count("Blocklist"), len(DEFAULT_BLOCKLISTS))
+        self.assertEqual(frappe.db.get_value("Blocklist", "bl.spamcop.net", "title"), "SpamCop, renamed")
+        ipv6_zones = dict(
+            frappe.get_all("Blocklist", {"ipv6_zone": ["is", "set"]}, ["name", "ipv6_zone"], as_list=True)
+        )
+        self.assertEqual(
+            ipv6_zones,
+            {
+                "zen.spamhaus.org": "zen.spamhaus.org",
+                "bl.spameatingmonkey.net": "bl.ipv6.spameatingmonkey.net",
+            },
+        )
         dqs_zones = dict(
             frappe.get_all("Blocklist", {"dqs_zone": ["is", "set"]}, ["name", "dqs_zone"], as_list=True)
         )

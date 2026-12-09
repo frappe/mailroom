@@ -10,7 +10,7 @@
   "dqs_zone",
   "column_break_main",
   "target_type",
-  "supports_ipv6",
+  "ipv6_zone",
   "enabled"
  ],
  "fields": [
@@ -51,12 +51,11 @@
    "reqd": 1
   },
   {
-   "default": "0",
    "depends_on": "eval:doc.target_type == 'IP Address'",
-   "description": "The blocklist lists IPv6 addresses too. Others are asked about IPv4 addresses only.",
-   "fieldname": "supports_ipv6",
-   "fieldtype": "Check",
-   "label": "Supports IPv6"
+   "description": "DNS zone IPv6 addresses are asked under: the Zone itself for a list that takes both, such as zen.spamhaus.org, or a zone of their own. Empty: the blocklist is asked about IPv4 addresses only.",
+   "fieldname": "ipv6_zone",
+   "fieldtype": "Data",
+   "label": "IPv6 Zone"
   },
   {
    "default": "1",
@@ -68,7 +67,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-10 00:30:00.000000",
+ "modified": "2026-12-10 00:45:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Blocklist",

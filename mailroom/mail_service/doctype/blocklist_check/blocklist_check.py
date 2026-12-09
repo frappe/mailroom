@@ -50,7 +50,7 @@ class BlocklistCheck(Document):
             frappe.throw(_("No enabled blocklist lists {0}.").format(self.target))
 
         dqs_key = get_spamhaus_dqs_key()
-        zones = [get_query_zone(blocklist, dqs_key) for blocklist in blocklists]
+        zones = [get_query_zone(b, self.target_type, self.target, dqs_key) for b in blocklists]
         answers = lookup_all(self.target, zones, get_nameservers())
         key_spellings = secret_spellings([dqs_key])  # a DNS error may quote the name it asked
         for blocklist, answer in zip(blocklists, answers, strict=True):
