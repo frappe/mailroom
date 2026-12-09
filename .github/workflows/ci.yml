@@ -31,8 +31,6 @@ jobs:
             tests: mailroom/mail_service/tests
           - name: Telemetry
             tests: mailroom/mail_telemetry/tests
-          - name: Move
-            tests: mailroom/move/tests
 
     services:
       redis-cache:

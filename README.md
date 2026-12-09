@@ -208,9 +208,9 @@ passwords stay on the cluster and keep working.
 
 ### Moving a cluster from Suite Cloud
 
-Mailroom uses new names for the objects and files that Suite Cloud made on its servers. Stalwart matches objects by name, so each push deletes the old ones. Do these steps in order after you [move the data](docs/move.md). Do them on one cluster first.
+Mailroom uses new names for the objects and files that Suite Cloud made on its servers. Stalwart matches objects by name, so each push deletes the old ones. Do these steps in order on each cluster that came from Suite Cloud. Do them on one cluster first.
 
-1. Make sure that **Mailroom Token Installed** is clear on each node and gateway. The move clears it.
+1. Make sure that **Mailroom Token Installed** is clear on each node and gateway.
 2. Set **Public URL** in Mailroom Settings.
 3. Click **Sync Config** on the cluster, then on each of its gateways. This deletes the old WebHooks. It also copies the keys for send limits and trusted accounts before the reload, and deletes the old keys after it.
 4. Click **Install Mailroom Tokens**. Stalwart restarts on all the servers of the cluster at the same time. Usage and telemetry stay off until every server has its token.
@@ -316,8 +316,7 @@ bench --site yoursite run-tests --app mailroom --test-category all
 ```
 
 Tests live next to their module: `mailroom/tests` for the generic app (settings, fixtures)
-`mailroom/mail_telemetry/tests` for telemetry, `mailroom/move/tests` for the move from Suite Cloud,
-and `mailroom/mail_service/tests` for mail, including the fake Stalwart
+`mailroom/mail_telemetry/tests` for telemetry, and `mailroom/mail_service/tests` for mail, including the fake Stalwart
 (`mailroom/mail_service/tests/fake_stalwart.py`), an in-process JMAP management server the real
 client talks to unchanged. Nothing reaches a real server or a real DNS provider. Tests that create
 tenants use names under `.frappe.test` and clean up only those, so they can run on a site that also
@@ -330,7 +329,7 @@ a local sink as its only way out. `test_external_stalwart` registers such a Stal
 in and gets its mail. Both need a `stalwart` on `PATH` of the version new clusters install and are
 skipped without one; CI installs it.
 
-CI (`.github/workflows/ci.yml`) runs one job per module folder (Core, Mail, Telemetry, Move) plus
+CI (`.github/workflows/ci.yml`) runs one job per module folder (Core, Mail, Telemetry) plus
 Ruff, so a future product adds a matrix entry rather than a workflow.
 
 The bootstrap path has been run end to end against a real single-node cluster on Stalwart

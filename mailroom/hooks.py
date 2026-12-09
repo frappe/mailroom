@@ -12,12 +12,11 @@ use_json_request_body = True
 # ============================================================================
 # Lifecycle
 # ============================================================================
-before_install = ["mailroom.move.before_install", "mailroom.install.before_install"]
-# The moved settings come before the defaults of the others.
-after_install = ["mailroom.move.after_install", "mailroom.install.after_install"]
+before_install = "mailroom.install.before_install"
+after_install = "mailroom.install.after_install"
 after_migrate = "mailroom.install.after_migrate"
 after_app_install = "mailroom.install.after_app_install"
-before_app_uninstall = ["mailroom.move.before_app_uninstall", "mailroom.install.before_app_uninstall"]
+before_app_uninstall = "mailroom.install.before_app_uninstall"
 after_request = ["mailroom.api.tenant.trim_errors"]
 auth_hooks = ["mailroom.api.tenant.authenticate", "mailroom.api.telemetry.authenticate"]
 
