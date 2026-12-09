@@ -17,7 +17,7 @@ The app sends the keys on every request:
 Authorization: token <api key>:<api secret>
 ```
 
-The role has no DocType permissions, so the key works only on this API. A client reaches only the tenants that name it as their **Client**. Any other tenant is a 404. Tenant credentials get a 403 here, even when the owner of the tenant also has the client role.
+The role has no DocType permissions, so the key works only on this API. A client reaches only the tenants that name it as their **Client**. Any other tenant is a 404. Tenant credentials get a 403 here.
 
 Each client can make 300 requests per minute.
 
@@ -51,11 +51,10 @@ Returns the regions that have an active cluster, as `[{"code": "bom", "title": "
 | `mail_region` | string | A code from `list_mail_regions`. Without one, or when the region has no active cluster, the tenant goes to the default cluster. |
 | `limits` | object | See [limits](#limits) |
 | `allowed_ips` | array | The only addresses or CIDR ranges that can use the tenant's secret, at most 100. Without them, any address can. |
-| `custom_send_limits` | boolean | Lets the tenant set the [send limit](accounts.md#send-limits) of its accounts and its own default. Without it, only an operator can. |
+| `raise_limits_with_age` | boolean | Whether Mailroom sets the tenant's limits by its age. True unless you pass false. See [limits](#limits) |
+| `client_type` | string | The kind of app that you are: `Frappe Cloud`, `Suite Cloud` or `Other`. `Other` unless you pass one. Any other value is a 400. Operators see it on the tenant and filter by it |
 
-Answers 201 with the [tenant profile](tenant.md#ping), the `reference` and the `secret`. The app stores the `tenant` and the `secret`.
-
-Each tenant gets an internal user as its owner. The contact email never becomes the owner, because the secret signs in the owner, and the address could belong to an operator.
+Answers 201 with the [tenant profile](tenant.md#ping), the `reference`, `client_type`, `raise_limits_with_age` and the `secret`. The app stores the `tenant` and the `secret`.
 
 Each reference gives one tenant. The same reference again answers 200 with the same tenant and a **new secret**. The old secret stops, and the other parameters are ignored. So an app that lost the answer can repeat the call. Do not repeat the call after you store the secret. Make one call at a time for each reference, or an old answer can replace the working secret.
 
@@ -70,21 +69,34 @@ Each reference gives one tenant. The same reference again answers 200 with the s
 
 `GET client.tenants.get_tenant`
 
-Takes `tenant`, or the `reference` that you gave to `create_tenant`. Returns the tenant profile with the `reference`, without the secret. Use the `reference` after a `create_tenant` call whose answer you did not get: a 404 means that no tenant was created.
+Takes `tenant`, or the `reference` that you gave to `create_tenant`. Returns the tenant profile with the `reference`, `client_type` and `raise_limits_with_age`, without the secret. Use the `reference` after a `create_tenant` call whose answer you did not get: a 404 means that no tenant was created.
 
 ## `update_tenant`
 
 `PATCH client.tenants.update_tenant`
 
-Takes `tenant`, and any of `title`, `contact_email`, `limits`, `allowed_ips` and `custom_send_limits`. It changes only what you pass. An empty `allowed_ips` array allows any address. The title and the contact email cannot be empty. Returns the profile as `get_tenant` does.
+Takes `tenant`, and any of `title`, `contact_email`, `limits`, `allowed_ips` and `raise_limits_with_age`. It changes only what you pass. An empty `allowed_ips` array allows any address. The title and the contact email cannot be empty. Returns the profile as `get_tenant` does.
 
 ### Limits
 
-`limits` is an object with any of `max_domains`, `max_accounts`, `max_groups`, `max_mailing_lists`, `max_disk_gb` and `default_disk_quota_gb`. Limits that you do not name stay as they are. On a new tenant, they get their defaults.
+`limits` is an object with any of `max_domains`, `max_accounts`, `max_groups`, `max_mailing_lists`, `default_disk_quota_gb` and `max_daily_send_limit`. Limits that you do not name stay as they are.
 
-Each value is a number from 0 to 2147483647, and only `max_disk_gb` and `default_disk_quota_gb` can have a fraction. **0 means unlimited.** Any other value, such as text or `null`, is a 400.
+Each value is a number from 0 to 2147483647, and only `default_disk_quota_gb` can have a fraction. **0 means unlimited.** Any other value, such as text or `null`, is a 400, and so is a limit with another name.
 
-`max_disk_gb` is the disk that the accounts and groups of the tenant can have together. Only a client or an operator sets it; the tenant cannot. With a `max_disk_gb`, each account and group must have a [disk quota](accounts.md#quotas). A new or changed `max_disk_gb` is a 422 while an account or group has no disk quota, or while their quotas together are above it. To lower it, lower the quotas first. `default_disk_quota_gb` is the disk quota of a new account or group that names none, and the tenant can also set it.
+On `create_tenant`, a limit that is not named takes that of a new tenant, which the operators set: by default 1 domain, 10 accounts, 5 groups, 5 mailing lists and 50 recipients a day for each account. A limit that the operators set no start for is unlimited, and so is one that you name as 0. Each day, Mailroom then sets the limits to those of the tenant's age, whatever they were. A limit that you named, on create or on update, therefore holds only until the next day, and so does one of 0. To keep the limits of a plan, pass `raise_limits_with_age` as false; you then raise them yourself. See [new tenants](../sending-limits.md#new-tenants).
+
+`max_disk_gb` in the profile is the disk that the accounts and groups of the tenant can have together. A client cannot set it, and neither can the tenant: a new tenant gets that of a new tenant, by default 15 GB, Mailroom raises it with the tenant's age, and an operator can change it. With a `max_disk_gb`, each account and group must have a [disk quota](accounts.md#quotas), and their quotas together cannot be above it. `default_disk_quota_gb` is the disk quota of a new account or group that names none. 0 gives it none, and it cannot be above `max_disk_gb`. The tenant can also set it. A client whose tenants do not name a disk quota with each account and group passes a `default_disk_quota_gb` on `create_tenant`.
+
+`max_daily_send_limit` is the highest [send limit](accounts.md#send-limits) an account of the tenant may have, in recipients per UTC day. It does not have to be one of the tenant's `send_limits`: an account at the limit gets the highest of them within it. 0 means none.
+
+| Change | Effect |
+| --- | --- |
+| A higher value | The accounts that were at the old limit take the new one, and so does `default_daily_send_limit` when it was there. The mail server applies it shortly after, in the background |
+| 0 | No limit. The accounts keep theirs. With `raise_limits_with_age` true, Mailroom sets the limit back the next day |
+| A lower value, or a value on a tenant that had 0 | A 422 while `default_daily_send_limit` or an account is above it |
+| A value below the lowest of the cluster's limits | A 422 |
+
+No limit counts the recipients of a tenant together. A tenant sends at most `max_accounts` times `max_daily_send_limit` in a day.
 
 ## `rotate_secret`
 

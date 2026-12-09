@@ -136,7 +136,7 @@ class MailDomain(Document):
             return
         # Proof of control comes first: only someone who controls the domain's DNS learns
         # whether another tenant already holds it.
-        if ownership.required(tenant):
+        if ownership.required():
             ownership.assert_ownership(tenant, self.domain_name)
         assert_domain_available(self.domain_name, self.tenant)
 

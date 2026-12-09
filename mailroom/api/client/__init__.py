@@ -19,7 +19,7 @@ from mailroom.utils import get_config
 def client_api(fn: Callable) -> Callable:
     """Refuses everyone but a client, throttles, and turns refusals into REST-shaped errors.
 
-    Tenant credentials sign in the tenant's owner. They are refused even when that user also has
+    Tenant credentials sign in the Tenant User. They are refused even when that user also has
     the client role."""
 
     @functools.wraps(fn)

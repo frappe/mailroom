@@ -65,7 +65,7 @@ A tenant with a `max_disk_gb` shares it out among its accounts and groups. Each 
 
 ### Send limits
 
-`daily_send_limit` caps the recipients the account may send to per UTC day; a message to 50 recipients counts as 50. It is one of the limits an operator set up for the tenant's cluster, which the [tenant object](tenant.md) lists as `send_limits`. Any other value is a 422 naming them. The mail server enforces it: over the limit, it refuses each recipient that does not fit with `452 4.4.5 Rate limit exceeded, try again later.` and sends the message to the rest, until the UTC day ends. A change applies at once. `send_usage` is what the account sent today and this month, in recipients of the messages the mail server accepted, up to about a minute old. There is no monthly limit. A new account starts at the tenant's default limit unless `create_account` sets one; `update_account` leaves it as it is when not given. A tenant passes a limit, or sets its default with [`update_tenant_profile`](tenant.md#update_tenant_profile), only when an operator or the tenant's [client](client.md#create_tenant) allowed it, `custom_send_limits` in the tenant object; otherwise the call is a 403.
+`daily_send_limit` caps the recipients the account may send to per UTC day; a message to 50 recipients counts as 50. It is one of the limits an operator set up for the tenant's cluster, up to the tenant's `max_daily_send_limit`. The [tenant object](tenant.md) lists them as `send_limits`. Any other value is a 422 naming them. The mail server enforces it: over the limit, it refuses each recipient that does not fit with `452 4.4.5 Rate limit exceeded, try again later.` and sends the message to the rest, until the UTC day ends. A change applies at once. `send_usage` is what the account sent today and this month, in recipients of the messages the mail server accepted, up to about a minute old. There is no monthly limit. A new account starts at the tenant's default limit unless `create_account` sets one; `update_account` leaves it as it is when not given. A tenant sets its default with [`update_tenant_profile`](tenant.md#update_tenant_profile).
 
 ### Aliases
 
@@ -130,13 +130,13 @@ Answers the account's history, newest first, as far back as Mailroom keeps it (t
 | `locale` | string | `en-US` | One of `get_account_options` |
 | `time_zone` | string | | One of `get_account_options` |
 | `disable_receiving` | boolean | `false` | Send-only: the account logs in and sends, and mail addressed to it bounces |
-| `daily_send_limit` | integer | the tenant's default | Recipients per UTC day, one of the tenant object's `send_limits`. Needs `custom_send_limits`. See send limits |
+| `daily_send_limit` | integer | the tenant's default | Recipients per UTC day, one of the tenant object's `send_limits`. See send limits |
 
 Answers 201 with the account object. The account has no app password and no API key: `rotate_app_password` or `create_app_password` makes one when the tenant asks. Mailroom does not store the account's own password. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
 
 ## `update_account`
 
-Takes `email` and any of `display_name`, `description`, `disk_quota_gb`, `quotas`, `daily_send_limit`, `locale`, `time_zone` and `disable_receiving`. Only the fields passed change. A send limit needs `custom_send_limits`. Returns the account object.
+Takes `email` and any of `display_name`, `description`, `disk_quota_gb`, `quotas`, `daily_send_limit`, `locale`, `time_zone` and `disable_receiving`. Only the fields passed change. Returns the account object.
 
 ## `set_account_enabled`
 

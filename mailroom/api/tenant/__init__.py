@@ -1,9 +1,9 @@
 """Tenant-facing API: what a tenant may do with its own slice of the directory.
 
 The tenant sends ``Authorization: Tenant <id>:<secret>``; the ``authenticate`` auth hook checks
-the secret and runs the request as the tenant's owner. Every endpoint then resolves the calling
-tenant from the id in the header and only ever touches documents owned by that tenant. Objects
-of other tenants are reported as missing, never as forbidden.
+the secret and runs the request as the Tenant User of Mailroom Settings. Every endpoint then
+resolves the calling tenant from the id in the header and only ever touches documents owned by
+that tenant. Objects of other tenants are reported as missing, never as forbidden.
 """
 
 import functools
@@ -30,6 +30,7 @@ from mailroom.mail_service.stalwart.errors import (
     StalwartUnavailableError,
 )
 from mailroom.mail_service.tenancy.addresses import NOUNS
+from mailroom.mail_service.tenancy.permissions import get_tenant_user
 
 API_PATHS = ("/api/v2/method/mailroom.api.", "/api/method/mailroom.api.")
 ERROR_KEYS = ("type", "message", "exception")
@@ -54,10 +55,6 @@ class TenantSuspendedError(frappe.PermissionError):
 
 class TenantAddressError(frappe.PermissionError):
     """The secret is valid but the request did not come from one of the tenant's allowed addresses."""
-
-
-class SendLimitsNotAllowedError(frappe.PermissionError):
-    """The call carries a send limit, which an operator has not allowed this tenant to set."""
 
 
 class InvalidInputError(frappe.ValidationError):
@@ -102,10 +99,10 @@ def current_tenant():
 
 
 def authenticate() -> None:
-    """Frappe auth hook: ``Authorization: Tenant <id>:<secret>`` signs in the tenant's owner.
+    """Frappe auth hook: ``Authorization: Tenant <id>:<secret>`` signs in the Tenant User.
 
     Only for the tenant API: every endpoint there resolves the tenant and checks its state and
-    address first. Anywhere else the owner's roles would be reachable with the secret alone.
+    address first. Anywhere else the user's roles would be reachable with the secret alone.
     """
 
     name, secret = _credentials_from_header()
@@ -115,24 +112,26 @@ def authenticate() -> None:
         raise frappe.AuthenticationError(_("Tenant credentials are accepted only by the tenant API."))
 
     stored = None
-    tenant = frappe.db.get_value("Mail Tenant", name, ["enabled", "user"], as_dict=True)
-    if tenant and tenant.enabled:
+    if frappe.db.get_value("Mail Tenant", name, "enabled"):
         stored = get_decrypted_password("Mail Tenant", name, "secret", raise_exception=False)
     if not stored or not secrets.compare_digest(stored, secret):
         request_ip = getattr(frappe.local, "request_ip", None)
         throttle(f"address:{request_ip or 'unknown'}")  # guessing secrets is paced like everything else
         raise frappe.AuthenticationError(_("Tenant authentication failed."))
 
+    user = get_tenant_user()
+    if not user:
+        frappe.throw(_("Mailroom Settings has no Tenant User."))
     form_dict = frappe.local.form_dict
-    frappe.set_user(tenant.user)
+    frappe.set_user(user)
     frappe.local.form_dict = form_dict  # set_user clears the request body Frappe already parsed
 
 
 def _tenant_from_secret() -> str | None:
-    """The tenant whose secret signed this request in: the auth hook ran it as the tenant's owner."""
+    """The tenant whose secret signed this request in: the auth hook ran it as the Tenant User."""
 
     name = _credentials_from_header()[0]
-    if name and frappe.session.user == frappe.db.get_value("Mail Tenant", name, "user"):
+    if name and frappe.session.user == get_tenant_user():
         return name
     return None
 
@@ -236,26 +235,13 @@ def tenant_api(fn: Callable) -> Callable:
     return wrapper
 
 
-def mail_api(fn: Callable) -> Callable:
-    """A ``tenant_api`` for the mail endpoints: a tenant without a Stalwart cluster has no mail to act on."""
-
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        current_tenant().assert_mail_configured()
-        return fn(*args, **kwargs)
-
-    return tenant_api(wrapper)
-
-
 def get_send_limit(tenant, cluster: str, daily: int | None) -> str | None:
-    """The cluster's Mail Send Limit of ``daily`` recipients. A limit the tenant may not set is
-    refused rather than ignored, so the tenant learns of the setting."""
+    """The cluster's Mail Send Limit of ``daily`` recipients, one within the tenant's Max Daily
+    Send Limit."""
 
     if daily is None:
         return None
-    if not tenant.allow_custom_send_limits:
-        raise SendLimitsNotAllowedError(_("This tenant may not set send limits."))
-    return find_send_limit(cluster, daily, _("Daily Send Limit"))
+    return find_send_limit(cluster, daily, _("Daily Send Limit"), cint(tenant.max_daily_send_limit))
 
 
 def assert_arguments(fn: Callable, args: tuple, kwargs: dict) -> None:
@@ -477,7 +463,7 @@ def get_disk_usage(fresh: bool = False) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-@mail_api
+@tenant_api
 def get_send_usage(months: int = 12) -> dict:
     """The recipients the tenant's accounts sent per UTC month, newest first, for the last
     ``months`` (at most 24), this month included; only as far back as the Mail Usage Retention
@@ -506,15 +492,14 @@ def update_tenant_profile(
 ) -> dict:
     """What the tenant says about itself: its workspace name as the title, and where to reach it.
 
-    Only the fields passed change; an empty string puts the contact back to the owner's email. The
-    title cannot be empty. ``default_daily_send_limit`` is the limit a new account starts at, one
-    of the tenant's ``send_limits``; the accounts that exist keep theirs. ``default_disk_quota_gb``
-    is the disk quota of a new account or group that names none, and 0 gives it none.
+    Only the fields passed change; an empty string clears the contact. The title cannot be empty.
+    ``default_daily_send_limit`` is the limit a new account starts at, one of the tenant's
+    ``send_limits``; the accounts that exist keep theirs. ``default_disk_quota_gb`` is the disk
+    quota of a new account or group that names none, and 0 gives it none.
     """
 
     tenant = current_tenant()
     if default_daily_send_limit is not None:
-        tenant.assert_mail_configured()
         tenant.default_send_limit = get_send_limit(tenant, tenant.stalwart_cluster, default_daily_send_limit)
     if title is not None:
         tenant.title = title.strip()
@@ -522,6 +507,5 @@ def update_tenant_profile(
         tenant.contact_email = contact_email.strip() or None
     if default_disk_quota_gb is not None:
         tenant.default_disk_quota_gb = default_disk_quota_gb
-    # The default is an operator's field, which the tenant may write once it may set send limits.
-    tenant.save(ignore_permissions=default_daily_send_limit is not None)
+    tenant.save()
     return tenant.to_api()

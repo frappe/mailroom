@@ -8,6 +8,7 @@ from mailroom.mail_service.doctype.egress_ip_pool.egress_ip_pool import verify_a
 from mailroom.mail_service.stalwart import forget_sessions
 from mailroom.mail_service.stalwart.errors import StalwartError
 from mailroom.mail_service.stalwart.service import ManagementService
+from mailroom.mail_service.tenancy.permissions import get_tenant_user
 from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
 from mailroom.mail_service.tests.fixtures import (
     ROOT_DOMAIN,
@@ -16,7 +17,6 @@ from mailroom.mail_service.tests.fixtures import (
     configure_settings,
     make_cluster,
     make_node,
-    make_owner,
     make_tenant,
     remove_cluster,
 )
@@ -151,7 +151,7 @@ class TestEgress(IntegrationTestCase):
 
     def test_only_managers_can_reset_host_keys(self) -> None:
         # Dropping the pin lets the next Verify SSH trust any server, so other users are refused.
-        with user_context(make_owner()), self.assertRaises(frappe.PermissionError):
+        with user_context(get_tenant_user()), self.assertRaises(frappe.PermissionError):
             self.gateway.reset_ssh_host_keys()
         pinned = frappe.db.get_value("Egress Gateway", self.gateway.name, "ssh_host_keys")
         self.assertEqual(pinned, self.gateway.ssh_host_keys)
@@ -791,14 +791,6 @@ class TestEgress(IntegrationTestCase):
             }
         )
         self.assertRaisesRegex(frappe.ValidationError, "another cluster", domain.insert)
-
-    def test_a_tenant_without_a_cluster_keeps_no_pool(self) -> None:
-        pool = self.make_pool()
-        tenant = make_tenant(self.cluster, "other.frappe.test", egress_pool=pool.name)
-        self.addCleanup(frappe.db.delete, "Mail Tenant", {"name": tenant.name})
-        tenant.stalwart_cluster = None
-        tenant.save()
-        self.assertIsNone(tenant.egress_pool)
 
     def test_pool_deletion_is_blocked_while_used(self) -> None:
         pool = self.make_pool()

@@ -6,11 +6,12 @@ from frappe.utils import sbool
 
 from mailroom.api.client import client_api, owned_tenant
 from mailroom.api.tenant import InvalidInputError, as_list
-from mailroom.mail_service.tenancy.permissions import create_tenant_user
 from mailroom.mail_service.tenancy.placement import pick_cluster
 
 COUNT_LIMITS = ("max_domains", "max_accounts", "max_groups", "max_mailing_lists")
-LIMITS = (*COUNT_LIMITS, "max_disk_gb", "default_disk_quota_gb")
+WHOLE_LIMITS = (*COUNT_LIMITS, "max_daily_send_limit")
+# Not the Total Disk Quota: only the steps and an operator set it.
+LIMITS = (*COUNT_LIMITS, "default_disk_quota_gb", "max_daily_send_limit")
 LIMIT_CAP = 2**31 - 1  # what an Int column holds
 ALLOWED_IPS_CAP = 100
 
@@ -36,11 +37,14 @@ def create_tenant(
     mail_region: str | None = None,
     limits: dict | None = None,
     allowed_ips: list[str] | None = None,
-    custom_send_limits: bool | None = None,
+    raise_limits_with_age: bool | None = None,
+    client_type: str | None = None,
 ) -> dict:
     """Creates a tenant and returns its profile with its secret, which is shown only here.
 
-    ``custom_send_limits`` lets the tenant choose the daily send limits of its accounts.
+    A limit that is not named takes that of a new tenant, and one named as 0 is unlimited.
+    ``raise_limits_with_age`` says whether Mailroom raises the limits as the tenant ages; it does
+    unless told otherwise. ``client_type`` is the kind of app the client is, Other unless it says.
 
     ``reference`` is the client's own id for the tenant. The same reference again returns the same
     tenant with a new secret, so a client that lost the answer can repeat the call. The other
@@ -55,15 +59,10 @@ def create_tenant(
     if name := frappe.db.get_value("Mail Tenant", own):
         return reissue(frappe.get_doc("Mail Tenant", name))
 
-    tenant = frappe.get_doc(
-        {
-            "doctype": "Mail Tenant",
-            **own,
-            "stalwart_cluster": get_cluster(mail_region),
-            "user": create_tenant_user(),
-        }
-    )
-    set_profile(tenant, title, contact_email, limits, allowed_ips, custom_send_limits)
+    tenant = frappe.get_doc({"doctype": "Mail Tenant", **own, "stalwart_cluster": get_cluster(mail_region)})
+    set_client_type(tenant, client_type)
+    set_profile(tenant, title, contact_email, limits, allowed_ips, raise_limits_with_age)
+    tenant.flags.named_limits = set(limits or ())
     insert(tenant)
     frappe.local.response["http_status_code"] = 201
     return {**to_api(tenant), "secret": tenant.new_secret}
@@ -94,13 +93,13 @@ def update_tenant(
     contact_email: str | None = None,
     limits: dict | None = None,
     allowed_ips: list[str] | None = None,
-    custom_send_limits: bool | None = None,
+    raise_limits_with_age: bool | None = None,
 ) -> dict:
     """Changes only the fields passed, and only the limits named. An empty ``allowed_ips`` allows
     any address."""
 
     doc = owned_tenant(tenant)
-    set_profile(doc, title, contact_email, limits, allowed_ips, custom_send_limits)
+    set_profile(doc, title, contact_email, limits, allowed_ips, raise_limits_with_age)
     doc.save(ignore_permissions=True)
     return to_api(doc)
 
@@ -183,7 +182,7 @@ def set_profile(
     contact_email: str | None,
     limits: Any,
     allowed_ips: Any,
-    custom_send_limits: bool | None,
+    raise_limits_with_age: bool | None,
 ) -> None:
     if title is not None:
         tenant.title = get_required("title", title)
@@ -191,9 +190,18 @@ def set_profile(
         tenant.contact_email = get_required("contact_email", contact_email)
     if allowed_ips is not None:
         tenant.allowed_ips = "\n".join(as_list(allowed_ips, ALLOWED_IPS_CAP))
-    if custom_send_limits is not None:
-        tenant.allow_custom_send_limits = int(sbool(custom_send_limits))
+    if raise_limits_with_age is not None:
+        tenant.raise_limits_with_age = int(sbool(raise_limits_with_age))
     tenant.update(get_limits(limits))
+
+
+def set_client_type(tenant, client_type: str | None) -> None:
+    if client_type is None:
+        return
+    allowed = tenant.meta.get_field("client_type").options.split("\n")
+    if client_type not in allowed:
+        frappe.throw(_("client_type must be one of: {0}.").format(", ".join(allowed)), InvalidInputError)
+    tenant.client_type = client_type
 
 
 def get_required(name: str, value: str) -> str:
@@ -212,7 +220,7 @@ def get_limits(limits: Any) -> dict:
             _("Send limits as an object with any of: {0}.").format(", ".join(LIMITS)), InvalidInputError
         )
     for name, value in limits.items():
-        allowed = (int,) if name in COUNT_LIMITS else (int, float)
+        allowed = (int,) if name in WHOLE_LIMITS else (int, float)
         if type(value) not in allowed or not 0 <= value <= LIMIT_CAP:
             frappe.throw(
                 _("The {0} limit must be a number from 0 to {1}.").format(name, LIMIT_CAP), InvalidInputError
@@ -221,4 +229,9 @@ def get_limits(limits: Any) -> dict:
 
 
 def to_api(tenant) -> dict:
-    return {"reference": tenant.client_reference, **tenant.to_api()}
+    return {
+        "reference": tenant.client_reference,
+        "client_type": tenant.client_type,
+        "raise_limits_with_age": bool(tenant.raise_limits_with_age),
+        **tenant.to_api(),
+    }

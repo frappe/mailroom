@@ -1,93 +1,83 @@
-"""What a tenant owner may reach.
+"""What a tenant's requests may reach.
 
-A user with the Mail Tenant role owns one or more Mail Tenants and the tenant API runs as that
-user. The role's DocType permissions open the tenant-owned DocTypes; the hooks here narrow every
-read and write to the rows of the tenants the user owns. System Managers are the operators and
-see everything.
+Every request of the tenant API runs as the Tenant User of Mailroom Settings, which holds the Mail
+Tenant role. The role's DocType permissions open the tenant-owned DocTypes; the hooks here narrow
+every read and write to the rows of the tenant whose secret signed the request in. System Managers
+are the operators and see everything.
 """
 
 import frappe
 from frappe import _
 
+from mailroom.utils import get_config
+
 TENANT_ROLE = "Mail Tenant"
 CLIENT_ROLE = "Mailroom Client"  # an app that manages its tenants through mailroom.api.client
-TENANT_USER_DOMAIN = "tenants.mailroom.internal"
+TENANT_USER = "tenant@mailroom.internal"  # the Tenant User a new site starts with
+TENANT_USER_NAME = "Mail Tenant"
 
 
 def is_operator(user: str) -> bool:
     return user == "Administrator" or "System Manager" in frappe.get_roles(user)
 
 
-def owned_tenants(user: str) -> list[str]:
-    return frappe.get_all("Mail Tenant", {"user": user}, pluck="name")
+def get_tenant_user() -> str | None:
+    return get_config("tenant_user")
+
+
+def get_request_tenant(user: str) -> str | None:
+    """The tenant this request acts for, when ``user`` is the one its requests run as. Outside
+    the tenant API there is none."""
+
+    tenant = getattr(frappe.local, "mail_tenant", None)
+    return tenant.name if tenant and user == get_tenant_user() else None
 
 
 def tenant_query_conditions(user: str | None = None) -> str:
-    """Mail Tenant list: the tenants the user owns."""
+    """Mail Tenant list: the tenant of the request."""
 
     user = user or frappe.session.user
     if is_operator(user):
         return ""
-    return f"`tabMail Tenant`.`user` = {frappe.db.escape(user)}"
+    tenant = get_request_tenant(user)
+    return f"`tabMail Tenant`.`name` = {frappe.db.escape(tenant)}" if tenant else "1=0"
 
 
 def tenant_document_query_conditions(user: str | None = None, doctype: str | None = None) -> str:
-    """Lists of a tenant-owned DocType: the rows of the tenants the user owns."""
+    """Lists of a tenant-owned DocType: the rows of the tenant of the request."""
 
     user = user or frappe.session.user
     if is_operator(user):
         return ""
-    tenants = owned_tenants(user)
-    if not tenants:
-        return "1=0"
-    names = ", ".join(frappe.db.escape(name) for name in tenants)
-    return f"`tab{doctype}`.`tenant` in ({names})"
+    tenant = get_request_tenant(user)
+    return f"`tab{doctype}`.`tenant` = {frappe.db.escape(tenant)}" if tenant else "1=0"
 
 
 def has_tenant_permission(doc, ptype: str | None = None, user: str | None = None) -> bool:
-    """A Mail Tenant is its owner's, besides the operators'."""
+    """A Mail Tenant is its own requests', besides the operators'."""
 
     user = user or frappe.session.user
-    return is_operator(user) or doc.user == user
+    return is_operator(user) or doc.name == get_request_tenant(user)
 
 
 def has_tenant_document_permission(doc, ptype: str | None = None, user: str | None = None) -> bool:
-    """A tenant-owned document belongs to whoever owns its tenant, besides the operators."""
+    """A tenant-owned document is for the requests of its tenant, besides the operators."""
 
     user = user or frappe.session.user
-    return is_operator(user) or doc.tenant in owned_tenants(user)
+    return is_operator(user) or (bool(doc.tenant) and doc.tenant == get_request_tenant(user))
 
 
-def create_tenant_user() -> str:
-    """The owner of one tenant that a client creates. It cannot be the customer's own user: that
-    may be an operator, and the tenant's secret signs its owner in."""
+def assert_can_be_tenant_user(user: str) -> None:
+    """A tenant's secret signs this user in, so it has the tenant role and nothing of an operator."""
 
-    user = frappe.get_doc(
-        {
-            "doctype": "User",
-            "email": f"{frappe.generate_hash(length=20)}@{TENANT_USER_DOMAIN}",
-            "first_name": TENANT_ROLE,
-            "user_type": "Website User",
-            "send_welcome_email": 0,
-            "roles": [{"role": TENANT_ROLE}],
-        }
-    )
-    return user.insert(ignore_permissions=True).name
-
-
-def is_tenant_user(email: str | None) -> bool:
-    return (email or "").endswith(f"@{TENANT_USER_DOMAIN}")
-
-
-def assert_can_own(user: str) -> None:
+    if is_operator(user):
+        frappe.throw(_("{0} is an operator and cannot be the Tenant User.").format(user))
     if not frappe.db.exists("Has Role", {"parent": user, "role": TENANT_ROLE}):
-        frappe.throw(_("{0} needs the {1} role to own a tenant.").format(user, TENANT_ROLE))
+        frappe.throw(_("{0} needs the {1} role to be the Tenant User.").format(user, TENANT_ROLE))
 
 
-def keep_owner_role(doc, method: str | None = None) -> None:
-    """User hook: whoever owns a tenant keeps the role, since the tenant's API requests run as them."""
+def keep_tenant_role(doc, method: str | None = None) -> None:
+    """User hook: the Tenant User keeps the role, since every tenant request runs as it."""
 
-    if TENANT_ROLE in {row.role for row in doc.roles}:
-        return
-    if frappe.db.exists("Mail Tenant", {"user": doc.name}):
-        frappe.throw(_("{0} owns a Mail Tenant and must keep the {1} role.").format(doc.name, TENANT_ROLE))
+    if doc.name == get_tenant_user() and TENANT_ROLE not in {row.role for row in doc.roles}:
+        frappe.throw(_("{0} is the Tenant User and must keep the {1} role.").format(doc.name, TENANT_ROLE))

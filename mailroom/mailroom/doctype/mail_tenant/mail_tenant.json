@@ -5,24 +5,11 @@
  "engine": "InnoDB",
  "field_order": [
   "title",
-  "user",
   "contact_email",
   "column_break_main",
   "status",
   "enabled",
   "archived_at",
-  "access_section",
-  "secret",
-  "allowed_ips",
-  "client_section",
-  "client",
-  "column_break_client",
-  "client_reference",
-  "plan_section",
-  "max_disk_gb",
-  "column_break_disk_quota",
-  "default_disk_quota_gb",
-  "mail_tab",
   "cluster_section",
   "stalwart_cluster",
   "column_break_cluster",
@@ -30,15 +17,24 @@
   "limits_section",
   "max_domains",
   "max_accounts",
-  "column_break_limits",
   "max_groups",
   "max_mailing_lists",
-  "send_limits_section",
+  "column_break_limits",
+  "max_daily_send_limit",
+  "max_disk_gb",
+  "mail_used_disk_bytes",
+  "raise_limits_with_age",
+  "defaults_section",
   "default_send_limit",
-  "column_break_send_limits",
-  "allow_custom_send_limits",
-  "usage_section",
-  "mail_used_disk_bytes"
+  "column_break_defaults",
+  "default_disk_quota_gb",
+  "access_section",
+  "client",
+  "client_type",
+  "client_reference",
+  "column_break_client",
+  "allowed_ips",
+  "secret"
  ],
  "fields": [
   {
@@ -50,19 +46,7 @@
    "reqd": 1
   },
   {
-   "description": "Owner of the tenant. Requests with the tenant secret run as this user.",
-   "fieldname": "user",
-   "fieldtype": "Link",
-   "label": "User",
-   "options": "User",
-   "permlevel": 1,
-   "reqd": 1,
-   "search_index": 1
-  },
-  {
-   "description": "Gets tenant notices. Blank uses the owner email.",
-   "fetch_from": "user.email",
-   "fetch_if_empty": 1,
+   "description": "Gets tenant notices.",
    "fieldname": "contact_email",
    "fieldtype": "Data",
    "label": "Contact Email",
@@ -74,7 +58,7 @@
   },
   {
    "default": "Active",
-   "description": "Active: the API works. Suspended: requests get a 403. Archived: final, required before deletion.",
+   "description": "Only an Active tenant can use the API.",
    "fieldname": "status",
    "fieldtype": "Select",
    "in_list_view": 1,
@@ -93,7 +77,7 @@
    "permlevel": 1
   },
   {
-   "description": "The tenant cannot be resumed after this.",
+   "description": "An archived tenant cannot be resumed.",
    "fieldname": "archived_at",
    "fieldtype": "Datetime",
    "label": "Archived At",
@@ -101,87 +85,12 @@
    "read_only": 1
   },
   {
-   "fieldname": "access_section",
-   "fieldtype": "Section Break",
-   "label": "API Access"
-  },
-  {
-   "description": "Shown once after Rotate Secret. Rotating it stops the old secret at once.",
-   "fieldname": "secret",
-   "fieldtype": "Password",
-   "hidden": 1,
-   "label": "Secret",
-   "permlevel": 1
-  },
-  {
-   "description": "One IP or CIDR range per line. Only these addresses can use the secret. Blank allows any.",
-   "fieldname": "allowed_ips",
-   "fieldtype": "Small Text",
-   "label": "Allowed IP Addresses",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "client_section",
-   "fieldtype": "Section Break",
-   "label": "Client"
-  },
-  {
-   "description": "App that manages this tenant through the client API, for example Suite Cloud. Blank for a tenant only operators manage.",
-   "fieldname": "client",
-   "fieldtype": "Link",
-   "label": "Client",
-   "options": "User",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "column_break_client",
-   "fieldtype": "Column Break"
-  },
-  {
-   "depends_on": "client",
-   "description": "The client's own ID for this tenant. A client can use each ID once.",
-   "fieldname": "client_reference",
-   "fieldtype": "Data",
-   "label": "Client Reference",
-   "mandatory_depends_on": "client",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "plan_section",
-   "fieldtype": "Section Break",
-   "label": "Plan"
-  },
-  {
-   "default": "0",
-   "description": "Disk the tenant's accounts and groups can have together. 0 means unlimited. With a quota, each account and group needs its own disk quota.",
-   "fieldname": "max_disk_gb",
-   "fieldtype": "Float",
-   "label": "Total Disk Quota (GB)",
-   "permlevel": 1
-  },
-  {
-   "fieldname": "column_break_disk_quota",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "0",
-   "description": "Disk quota of a new account or group that names none. 0 gives it none. The tenant can change it.",
-   "fieldname": "default_disk_quota_gb",
-   "fieldtype": "Float",
-   "label": "Default Disk Quota (GB)"
-  },
-  {
-   "fieldname": "mail_tab",
-   "fieldtype": "Tab Break",
-   "label": "Mail"
-  },
-  {
    "fieldname": "cluster_section",
    "fieldtype": "Section Break",
    "label": "Cluster"
   },
   {
-   "description": "Cluster for the tenant's mail. Blank means mail is off. Cannot be changed after mail data exists.",
+   "description": "Cannot be changed once mail data exists.",
    "fieldname": "stalwart_cluster",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -189,6 +98,7 @@
    "label": "Stalwart Cluster",
    "options": "Stalwart Cluster",
    "permlevel": 1,
+   "reqd": 1,
    "search_index": 1
   },
   {
@@ -196,13 +106,12 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Pool for this tenant's outbound mail. Overrides the cluster default.",
+   "description": "Overrides the cluster's pool.",
    "fieldname": "egress_pool",
    "fieldtype": "Link",
    "label": "Egress Pool",
    "options": "Egress IP Pool",
-   "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster"
+   "permlevel": 1
   },
   {
    "fieldname": "limits_section",
@@ -210,80 +119,66 @@
    "label": "Limits"
   },
   {
-   "default": "10",
+   "default": "0",
    "description": "0 means unlimited.",
    "fieldname": "max_domains",
    "fieldtype": "Int",
    "label": "Max Domains",
    "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster"
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
-   "default": "500",
+   "default": "0",
    "description": "0 means unlimited.",
    "fieldname": "max_accounts",
    "fieldtype": "Int",
    "label": "Max Accounts",
    "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster"
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
+  },
+  {
+   "default": "0",
+   "description": "0 means unlimited.",
+   "fieldname": "max_groups",
+   "fieldtype": "Int",
+   "label": "Max Groups",
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
+  },
+  {
+   "default": "0",
+   "description": "0 means unlimited.",
+   "fieldname": "max_mailing_lists",
+   "fieldtype": "Int",
+   "label": "Max Mailing Lists",
+   "permlevel": 1,
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "fieldname": "column_break_limits",
    "fieldtype": "Column Break"
   },
   {
-   "default": "50",
-   "description": "0 means unlimited.",
-   "fieldname": "max_groups",
+   "default": "0",
+   "description": "Highest daily limit of an account. 0 means none.",
+   "fieldname": "max_daily_send_limit",
    "fieldtype": "Int",
-   "label": "Max Groups",
+   "label": "Max Daily Send Limit",
+   "non_negative": 1,
    "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster"
-  },
-  {
-   "default": "50",
-   "description": "0 means unlimited.",
-   "fieldname": "max_mailing_lists",
-   "fieldtype": "Int",
-   "label": "Max Mailing Lists",
-   "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster"
-  },
-  {
-   "fieldname": "send_limits_section",
-   "fieldtype": "Section Break",
-   "label": "Sending Limits"
-  },
-  {
-   "description": "Send Limit for new accounts. Blank uses the cluster default.",
-   "fieldname": "default_send_limit",
-   "fieldtype": "Link",
-   "label": "Default Send Limit",
-   "options": "Mail Send Limit",
-   "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster",
-   "mandatory_depends_on": "eval:doc.stalwart_cluster"
-  },
-  {
-   "fieldname": "column_break_send_limits",
-   "fieldtype": "Column Break"
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
    "default": "0",
-   "description": "Lets the tenant set an account's send limit through the API.",
-   "fieldname": "allow_custom_send_limits",
-   "fieldtype": "Check",
-   "label": "Tenant May Set Send Limits",
+   "description": "Shared by accounts and groups. 0 means unlimited.",
+   "fieldname": "max_disk_gb",
+   "fieldtype": "Float",
+   "label": "Total Disk Quota (GB)",
    "permlevel": 1,
-   "read_only_depends_on": "eval:!doc.stalwart_cluster"
+   "read_only_depends_on": "eval:doc.raise_limits_with_age"
   },
   {
-   "fieldname": "usage_section",
-   "fieldtype": "Section Break",
-   "label": "Usage"
-  },
-  {
-   "description": "Disk used by mail accounts and groups, read from the cluster.",
+   "description": "Read from the cluster.",
    "fieldname": "mail_used_disk_bytes",
    "fieldtype": "Int",
    "is_virtual": 1,
@@ -291,6 +186,89 @@
    "options": "File Size",
    "permlevel": 1,
    "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "The daily job sets the limits of this tenant to those of the Tenant Limit Steps for its age, whatever they are. Turn this off to set the limits here.",
+   "fieldname": "raise_limits_with_age",
+   "fieldtype": "Check",
+   "label": "Raise Limits With Age",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "defaults_section",
+   "fieldtype": "Section Break",
+   "label": "Defaults"
+  },
+  {
+   "description": "For new accounts. Blank uses the cluster default.",
+   "fieldname": "default_send_limit",
+   "fieldtype": "Link",
+   "label": "Default Send Limit",
+   "options": "Mail Send Limit"
+  },
+  {
+   "fieldname": "column_break_defaults",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "For a new account or group. 0 means none.",
+   "fieldname": "default_disk_quota_gb",
+   "fieldtype": "Float",
+   "label": "Default Disk Quota (GB)"
+  },
+  {
+   "fieldname": "access_section",
+   "fieldtype": "Section Break",
+   "label": "API Access"
+  },
+  {
+   "description": "App that manages this tenant through the client API.",
+   "fieldname": "client",
+   "fieldtype": "Link",
+   "label": "Client",
+   "options": "User",
+   "permlevel": 1
+  },
+  {
+   "default": "Other",
+   "description": "The kind of app that manages this tenant. The client names it when it creates the tenant.",
+   "fieldname": "client_type",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Client Type",
+   "options": "Frappe Cloud\nSuite Cloud\nOther",
+   "permlevel": 1,
+   "reqd": 1
+  },
+  {
+   "depends_on": "client",
+   "description": "The client's own ID for this tenant.",
+   "fieldname": "client_reference",
+   "fieldtype": "Data",
+   "label": "Client Reference",
+   "mandatory_depends_on": "client",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "column_break_client",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "One IP or CIDR range per line. Blank allows any.",
+   "fieldname": "allowed_ips",
+   "fieldtype": "Small Text",
+   "label": "Allowed IP Addresses",
+   "permlevel": 1
+  },
+  {
+   "description": "Shown once after Rotate Secret.",
+   "fieldname": "secret",
+   "fieldtype": "Password",
+   "hidden": 1,
+   "label": "Secret",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -326,7 +304,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-09 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

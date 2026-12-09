@@ -14,7 +14,7 @@ from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
 from mailroom.mail_service.stalwart.errors import StalwartError
-from mailroom.mail_service.tenancy import account_credentials, quotas, sync
+from mailroom.mail_service.tenancy import account_credentials, quotas, send_limits, sync
 from mailroom.mail_service.tenancy.account_credentials import API_KEYS, APP_PASSWORDS
 from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
@@ -126,7 +126,8 @@ class MailAccount(QuotaHolder, Document):
 
     def validate_send_limit(self, tenant: Document) -> None:
         """Every account has one of its cluster's Mail Send Limits, since Stalwart has a throttle
-        only for those: where none is set, its tenant's default."""
+        only for those: where none is set, its tenant's default. A new or changed one is within
+        the tenant's Max Daily Send Limit."""
 
         self.send_limit = self.send_limit or tenant.default_send_limit
         if not self.send_limit:
@@ -137,6 +138,8 @@ class MailAccount(QuotaHolder, Document):
         if cluster != self.cluster:
             frappe.throw(_("Send Limit {0} belongs to another cluster.").format(self.send_limit))
         self.daily_send_limit = daily_limit
+        if self.is_new() or self.has_value_changed("send_limit"):
+            send_limits.assert_account_within(tenant, self)
 
     def validate_groups(self) -> None:
         seen = set()

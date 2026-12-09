@@ -6,7 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.core.doctype.error_log.error_log import ErrorLog
 
-from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE
+from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, get_tenant_user
 from mailroom.tests.fixtures import (
     ROOT_DOMAIN,
     clear_request_cache,
@@ -15,6 +15,7 @@ from mailroom.tests.fixtures import (
     make_zone,
     no_dns_provider,
 )
+from mailroom.utils import user_context
 
 
 def make_store(kind: str, type: str, title: str | None = None, **fields):
@@ -135,24 +136,16 @@ def activate_cluster(cluster, token: str = "test-token"):
     return cluster
 
 
-TENANT_OWNER = "owner@frappe.test"
+@contextmanager
+def tenant_request(tenant):
+    """Runs as the Tenant User for ``tenant``, as a request that its secret signed in."""
 
-
-def make_owner(email: str = TENANT_OWNER, with_role: bool = True) -> str:
-    """A user holding the Mail Tenant role, as a tenant's owner must; nothing else."""
-
-    roles = [{"role": "Mail Tenant"}] if with_role else []
-    if not frappe.db.exists("User", email):
-        frappe.get_doc(
-            {
-                "doctype": "User",
-                "email": email,
-                "first_name": "Owner",
-                "send_welcome_email": 0,
-                "roles": roles,
-            }
-        ).insert(ignore_permissions=True)
-    return email
+    frappe.local.mail_tenant = tenant
+    try:
+        with user_context(get_tenant_user()):
+            yield
+    finally:
+        frappe.local.mail_tenant = None
 
 
 def make_client(email: str = "client@frappe.test") -> str:
@@ -173,7 +166,6 @@ def make_client(email: str = "client@frappe.test") -> str:
 
 def make_tenant(cluster, title: str = "acme.frappe.test", **fields):
     frappe.db.delete("Mail Tenant", {"title": title})
-    fields.setdefault("user", make_owner())
     tenant = frappe.get_doc(
         {"doctype": "Mail Tenant", "title": title, "stalwart_cluster": cluster.name, **fields}
     )

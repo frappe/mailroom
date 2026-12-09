@@ -10,16 +10,17 @@ from mailroom.api.client import domains, tenants
 from mailroom.api.mail import domains as tenant_domains
 from mailroom.api.tenant import InvalidInputError, authenticate
 from mailroom.mail_service.tenancy.hosted_domain import HostedObjectError
-from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, TENANT_ROLE, is_tenant_user
+from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, get_tenant_user
 from mailroom.mail_service.tests.fixtures import (
-    TENANT_OWNER,
     make_client,
     make_tenant,
     no_dns_provider,
     resolved_domain_records,
+    tenant_request,
 )
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 from mailroom.mail_service.tests.test_tenant_api_http import API, HttpTestCase
+from mailroom.patches import set_tenant_client_type
 from mailroom.tests.fixtures import make_zone
 from mailroom.utils import clear_config_cache
 
@@ -61,15 +62,16 @@ class ClientFixtures:
 
 class TestClientTenants(ClientFixtures, TenantApiTestCase):
     def test_a_created_tenant_can_use_its_secret(self) -> None:
-        created = self.create(limits={"max_accounts": 25, "max_disk_gb": 1.5}, allowed_ips=["203.0.113.9"])
+        limits = {"max_accounts": 25, "default_disk_quota_gb": 1.5}
+        created = self.create(limits=limits, allowed_ips=["203.0.113.9"])
         self.assertEqual(frappe.local.response["http_status_code"], 201)
         self.assertEqual(
             (created["reference"], created["title"], created["contact_email"], created["cluster"]),
             ("suite-1", "new.frappe.test", "ann@acme.example", self.cluster.name),
         )
         self.assertEqual(created["jmap_url"], self.cluster.base_url)
-        self.assertEqual((created["limits"]["max_accounts"], created["limits"]["max_disk_gb"]), (25, 1.5))
-        self.assertEqual(created["limits"]["max_domains"], 10)  # the default of one not named
+        self.assertLessEqual(limits.items(), created["limits"].items())
+        self.assertEqual(created["limits"]["max_domains"], 0)  # one not named, and no step sets it
         self.assertEqual(created["allowed_ips"], ["203.0.113.9/32"])
         self.assertNotIn("secret", tenants.get_tenant(created["tenant"]))
 
@@ -77,40 +79,7 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         headers = {"Authorization": f"Tenant {created['tenant']}:{created['secret']}"}
         frappe.utils.set_request(path=f"{API}tenant.ping", headers=headers)
         authenticate()
-        owner = frappe.get_doc("User", frappe.session.user)
-        self.assertTrue(is_tenant_user(owner.name))
-        self.assertEqual((owner.user_type, [r.role for r in owner.roles]), ("Website User", [TENANT_ROLE]))
-
-    def test_an_operator_s_email_never_becomes_the_owner(self) -> None:
-        # The tenant's secret signs in its owner, so an operator there would hand out their access.
-        frappe.set_user("Administrator")
-        operator = frappe.get_doc(
-            {
-                "doctype": "User",
-                "email": "operator@frappe.test",
-                "first_name": "Operator",
-                "send_welcome_email": 0,
-                "roles": [{"role": "System Manager"}],
-            }
-        ).insert()
-        self.act_as_client()
-        created = self.create(contact_email=operator.name)
-        self.assertNotEqual(frappe.db.get_value("Mail Tenant", created["tenant"], "user"), operator.name)
-        self.assertNotIn(TENANT_ROLE, frappe.get_roles(operator.name))
-
-    def test_each_tenant_has_its_own_owner(self) -> None:
-        owners = {
-            frappe.db.get_value("Mail Tenant", self.create(reference)["tenant"], "user")
-            for reference in ("suite-1", "suite-2")
-        }
-        self.assertEqual(len(owners), 2)
-
-    def test_the_owner_s_internal_address_is_never_the_contact(self) -> None:
-        tenant = frappe.get_doc("Mail Tenant", self.create()["tenant"])
-        tenant.contact_email = None
-        tenant.save(ignore_permissions=True)
-        self.assertIsNone(tenant.contact_email)
-        self.assertIsNone(tenants.get_tenant(tenant.name)["contact_email"])
+        self.assertEqual(frappe.session.user, get_tenant_user())
 
     def test_a_repeated_create_returns_the_tenant_with_a_new_secret(self) -> None:
         first = self.create()
@@ -180,8 +149,10 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
             {"max_accounts": 2.5},
             {"max_accounts": -1},
             {"max_accounts": 2**31},
-            {"max_disk_gb": float("nan")},
-            {"max_disk_gb": float("inf")},
+            {"default_disk_quota_gb": float("nan")},
+            {"default_disk_quota_gb": float("inf")},
+            {"max_disk_gb": 100},  # only the steps and an operator set the Total Disk Quota
+            {"max_disk_gb": 0},
             {"user": "Administrator"},
             {"stalwart_cluster": "x"},
         ):
@@ -199,20 +170,39 @@ class TestClientTenants(ClientFixtures, TenantApiTestCase):
         self.assertEqual((updated["limits"]["max_accounts"], updated["limits"]["max_groups"]), (25, 0))
         self.assertEqual(updated["allowed_ips"], ["203.0.113.9/32"])
         self.assertEqual(tenants.update_tenant(tenant, allowed_ips=[])["allowed_ips"], [])
-        quota = {"max_disk_gb": 100, "default_disk_quota_gb": 2.5}
+        quota = {"default_disk_quota_gb": 2.5}
         self.assertLessEqual(quota.items(), tenants.update_tenant(tenant, limits=quota)["limits"].items())
         for field in ("title", "contact_email"):
             self.assertRaises(InvalidInputError, tenants.update_tenant, tenant, **{field: " "})
         self.assertRaises(frappe.ValidationError, tenants.update_tenant, tenant, allowed_ips=["nonsense"])
 
-    def test_a_client_lets_a_tenant_set_its_send_limits(self) -> None:
-        self.assertFalse(self.create()["limits"]["custom_send_limits"])
-        allowed = self.create("suite-2", custom_send_limits=True)
-        self.assertTrue(allowed["limits"]["custom_send_limits"])
-        kept = tenants.update_tenant(allowed["tenant"], title="next.frappe.test")
-        self.assertTrue(kept["limits"]["custom_send_limits"])
-        withdrawn = tenants.update_tenant(allowed["tenant"], custom_send_limits=False)
-        self.assertFalse(withdrawn["limits"]["custom_send_limits"])
+    def test_a_client_says_whether_its_tenant_s_limits_rise_with_age(self) -> None:
+        self.assertTrue(self.create()["raise_limits_with_age"])
+        held = self.create("suite-2", raise_limits_with_age=False)
+        self.assertFalse(held["raise_limits_with_age"])
+        kept = tenants.update_tenant(held["tenant"], title="next.frappe.test")
+        self.assertFalse(kept["raise_limits_with_age"])
+        self.assertTrue(
+            tenants.update_tenant(held["tenant"], raise_limits_with_age=True)["raise_limits_with_age"]
+        )
+
+    def test_a_client_names_its_type_when_it_creates_a_tenant(self) -> None:
+        self.assertEqual(self.create()["client_type"], "Other")
+        named = self.create("suite-2", client_type="Suite Cloud")
+        self.assertEqual(named["client_type"], "Suite Cloud")
+        self.assertEqual(tenants.get_tenant(named["tenant"])["client_type"], "Suite Cloud")
+        self.assertEqual(frappe.db.get_value("Mail Tenant", named["tenant"], "client_type"), "Suite Cloud")
+        self.assertRaises(InvalidInputError, self.create, "suite-3", client_type="Frappe")
+
+    def test_the_patch_gives_a_tenant_without_a_client_type_other(self) -> None:
+        untyped, typed = self.create()["tenant"], self.create("suite-2", client_type="Suite Cloud")["tenant"]
+        frappe.db.set_value("Mail Tenant", untyped, "client_type", None)
+        set_tenant_client_type.execute()
+        types = [frappe.db.get_value("Mail Tenant", name, "client_type") for name in (untyped, typed)]
+        self.assertEqual(types, ["Other", "Suite Cloud"])
+        tenant = frappe.get_doc("Mail Tenant", untyped)
+        tenant.client_type = None
+        self.assertRaises(frappe.MandatoryError, tenant.save, ignore_permissions=True)
 
     def test_a_tenant_is_suspended_resumed_and_archived_for_good(self) -> None:
         tenant = self.create()["tenant"]
@@ -265,7 +255,7 @@ class TestClientAccess(ClientFixtures, TenantApiTestCase):
 
     def test_only_the_client_role_gets_in(self) -> None:
         tenant = self.create()["tenant"]
-        for user in (TENANT_OWNER, "Guest", frappe.db.get_value("Mail Tenant", tenant, "user")):
+        for user in (get_tenant_user(), "Guest"):
             self.act_as_client(user)
             for index, call in enumerate([*self.calls(tenant), self.create, client_api.ping]):
                 with self.subTest(user=user, call=index):
@@ -273,11 +263,11 @@ class TestClientAccess(ClientFixtures, TenantApiTestCase):
 
     def test_tenant_credentials_are_refused_even_for_a_user_with_the_client_role(self) -> None:
         frappe.set_user("Administrator")
-        owner = frappe.get_doc("User", TENANT_OWNER)
-        owner.append("roles", {"role": CLIENT_ROLE})
-        owner.save()
+        user = frappe.get_doc("User", get_tenant_user())
+        user.append("roles", {"role": CLIENT_ROLE})
+        user.save()
         headers = {"Authorization": f"Tenant {self.tenant.name}:secret"}
-        self.act_as_client(TENANT_OWNER, headers)
+        self.act_as_client(user.name, headers)
         self.assertRaises(frappe.PermissionError, client_api.ping)
         self.assertRaises(frappe.PermissionError, self.create)
 
@@ -285,8 +275,7 @@ class TestClientAccess(ClientFixtures, TenantApiTestCase):
         # Frappe builds a document from the request, so its client field may be anything.
         tenant = self.create()["tenant"]
         tenants.suspend_tenant(tenant)
-        owner = frappe.db.get_value("Mail Tenant", tenant, "user")
-        for user in (owner, self.client):
+        for user in (get_tenant_user(), self.client):
             self.act_as_client(user)
             forged = frappe.get_doc("Mail Tenant", tenant)
             forged.client = user
@@ -297,11 +286,11 @@ class TestClientAccess(ClientFixtures, TenantApiTestCase):
             self.assertNotIn(getattr(type(forged), method), frappe.whitelisted)
         self.assertEqual(frappe.db.get_value("Mail Tenant", tenant, "status"), "Suspended")
 
-    def test_an_owner_cannot_hand_its_tenant_to_a_client(self) -> None:
+    def test_a_tenant_cannot_hand_itself_to_a_client(self) -> None:
         tenant = frappe.get_doc("Mail Tenant", self.create()["tenant"])
-        frappe.set_user(tenant.user)
-        tenant.client, tenant.client_reference = self.rival, "stolen"
-        tenant.save()
+        with tenant_request(tenant):
+            tenant.client, tenant.client_reference = self.rival, "stolen"
+            tenant.save()
         self.assertEqual(
             frappe.db.get_value("Mail Tenant", tenant.name, ["client", "client_reference"]),
             (self.client, "suite-1"),

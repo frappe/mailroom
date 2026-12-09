@@ -7,13 +7,13 @@ from frappe.tests import IntegrationTestCase
 
 from mailroom.mail_service.cluster import dns, plan
 from mailroom.mail_service.stalwart.errors import StalwartUnavailableError
+from mailroom.mail_service.tenancy.permissions import get_tenant_user
 from mailroom.mail_service.tests.fixtures import (
     ROOT_DOMAIN,
     configure_settings,
     make_cluster,
     make_mail_region,
     make_node,
-    make_owner,
     make_store,
     make_zone,
     no_dns_provider,
@@ -168,7 +168,7 @@ class TestStalwartCluster(IntegrationTestCase):
         node = make_node(cluster, "203.0.113.1")
 
         # Dropping the pin lets the next Verify SSH trust any server, so other users are refused.
-        with user_context(make_owner()), self.assertRaises(frappe.PermissionError):
+        with user_context(get_tenant_user()), self.assertRaises(frappe.PermissionError):
             node.reset_ssh_host_keys()
         self.assertEqual(frappe.db.get_value("Stalwart Node", node.name, "ssh_host_keys"), node.ssh_host_keys)
 

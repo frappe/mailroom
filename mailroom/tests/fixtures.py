@@ -17,6 +17,7 @@ def configure_settings(**overrides) -> None:
     for key, value in overrides.items():
         settings.set(key, value)
     settings.save()
+    frappe.db.delete("Mail Tenant Limit Step")  # a new tenant has no limits unless a test adds steps
     frappe.clear_document_cache("Mailroom Settings", "Mailroom Settings")
     # The live bench shares Redis and can cache the committed settings again before this test reads
     # them. This process's own cache comes first, so the test keeps the settings it saved; the live

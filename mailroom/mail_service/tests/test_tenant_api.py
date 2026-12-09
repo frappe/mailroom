@@ -26,19 +26,17 @@ from mailroom.mail_service.tenancy.ownership import (
     DomainNotVerifiedError,
     OwnershipLookupError,
 )
+from mailroom.mail_service.tenancy.permissions import get_tenant_user
 from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
 from mailroom.mail_service.tests.fixtures import (
     activate_cluster,
     clear_request_cache,
     configure_settings,
     make_cluster,
-    make_owner,
     make_tenant,
-    no_cluster_to_place_on,
     resolved_domain_records,
     verified_ownership,
 )
-from mailroom.mailroom.doctype.mail_tenant.mail_tenant import MailNotConfiguredError
 
 MAIL_DOMAIN = "mailroom.mail_service.doctype.mail_domain.mail_domain"
 MAIL_TENANT = "mailroom.mailroom.doctype.mail_tenant.mail_tenant"
@@ -88,7 +86,7 @@ class TenantApiTestCase(IntegrationTestCase):
         """Simulates a request the auth hook already signed in for the tenant."""
 
         frappe.local.mail_tenant = None
-        frappe.set_user(tenant.user)
+        frappe.set_user(get_tenant_user())
         frappe.utils.set_request(headers={"Authorization": f"Tenant {tenant.name}:{secret}"})
         frappe.local.form_dict = frappe._dict()
 
@@ -150,9 +148,9 @@ class TestTenantResolution(TenantApiTestCase):
         profile = update_tenant_profile(title="  Acme Corp ", contact_email="Ops@Acme.test")
         self.assertEqual((profile["title"], profile["contact_email"]), ("Acme Corp", "ops@acme.test"))
         self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "title"), "Acme Corp")
-        # Only the fields passed change; a blank puts the contact back to the owner's email.
+        # Only the fields passed change; a blank clears the contact.
         profile = update_tenant_profile(contact_email="")
-        self.assertEqual((profile["title"], profile["contact_email"]), ("Acme Corp", self.tenant.user))
+        self.assertEqual((profile["title"], profile["contact_email"]), ("Acme Corp", None))
         # A notice address follows the general email rules, not the mail server's local-part rules.
         self.assertEqual(
             update_tenant_profile(contact_email="ops/team@acme.test")["contact_email"], "ops/team@acme.test"
@@ -211,7 +209,7 @@ class TestTenantResolution(TenantApiTestCase):
             self.assertRaisesRegex(frappe.AuthenticationError, "authentication failed", authenticate)
             self.assertEqual(frappe.session.user, "Guest")
 
-        # A valid secret is worth nothing outside the tenant API, whatever roles the owner holds.
+        # A valid secret is worth nothing outside the tenant API, whatever roles the Tenant User holds.
         frappe.utils.set_request(
             path="/api/method/frappe.client.get_list",
             headers={"Authorization": f"Tenant {self.tenant.name}:{secret}"},
@@ -223,32 +221,15 @@ class TestTenantResolution(TenantApiTestCase):
             path=ping_path, headers={"Authorization": f"Tenant {self.tenant.name}:{secret}"}
         )
         authenticate()
-        self.assertEqual(frappe.session.user, self.tenant.user)
+        self.assertEqual(frappe.session.user, get_tenant_user())
 
         self.tenant.db_set("enabled", 0)
         frappe.set_user("Guest")
         self.assertRaises(frappe.AuthenticationError, authenticate)
 
-    def test_mail_endpoints_wait_for_a_cluster(self) -> None:
-        # setUp left the session as the fixture owner, who may not create tenants.
-        tenant = frappe.get_doc(
-            {
-                "doctype": "Mail Tenant",
-                "title": "new.frappe.test",
-                "user": make_owner(),
-            }
-        )
-        with no_cluster_to_place_on():
-            tenant.insert(ignore_permissions=True)
-        self.act_as(tenant)
-        self.assertIsNone(ping()["cluster"])
-        with self.assertRaises(MailNotConfiguredError) as ctx:
-            domains.list_domains()
-        self.assertEqual(ctx.exception.http_status_code, 422)
-
     def test_requests_must_come_from_an_allowed_address_when_set(self) -> None:
         self.tenant.allowed_ips = "203.0.113.10\n2001:db8::/32\n 10.0.0.0/8 "
-        self.tenant.save(ignore_permissions=True)  # the fixture request runs as the tenant's owner
+        self.tenant.save(ignore_permissions=True)  # the fixture request runs as the Tenant User
         self.assertEqual(self.tenant.allowed_ips, "203.0.113.10/32\n2001:db8::/32\n10.0.0.0/8")
         self.assertIn("allowed_ips", self.tenant.to_api())
 

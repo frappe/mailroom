@@ -21,7 +21,7 @@ from mailroom.mail_service.cluster import (
 from mailroom.mail_service.stalwart.errors import StalwartError
 from mailroom.mail_service.stalwart.service import ManagementService
 from mailroom.mail_service.tests import fake_stalwart
-from mailroom.mail_service.tests.fixtures import make_node, make_store
+from mailroom.mail_service.tests.fixtures import make_node, make_store, tenant_request
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 from mailroom.provisioning.ansible import playbook_task_names
 from mailroom.tests.fixtures import configure_settings
@@ -166,10 +166,11 @@ class TestTrustedAccounts(OutboundScanTestCase):
         self.assertEqual(self.exempt_keys(), ["bob@acme.com"])
 
     def test_a_tenant_cannot_trust_its_own_account(self) -> None:
+        with tenant_request(self.tenant):
+            account = frappe.get_doc("Mail Account", TRUSTED)
+            account.skip_outbound_scan = 1
+            account.save()
         self.act_as(self.tenant)
-        account = frappe.get_doc("Mail Account", TRUSTED)
-        account.skip_outbound_scan = 1
-        account.save()
         self.assertEqual(frappe.db.get_value("Mail Account", TRUSTED, "skip_outbound_scan"), 0)
         self.assertEqual(self.exempt_keys(), [])
         self.assertNotIn("skip_outbound_scan", accounts.get_account(TRUSTED))

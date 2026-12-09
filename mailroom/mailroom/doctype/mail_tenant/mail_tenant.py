@@ -9,12 +9,11 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, get_first_day, now, now_datetime, today
 
-from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_daily_limits, get_default_limit
+from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import get_daily_limits
 from mailroom.mail_service.stalwart import get_client
 from mailroom.mail_service.stalwart.directory import GB
 from mailroom.mail_service.stalwart.errors import StalwartError
-from mailroom.mail_service.tenancy import quotas, sync
-from mailroom.mail_service.tenancy.permissions import TENANT_ROLE, assert_can_own, is_tenant_user
+from mailroom.mail_service.tenancy import limit_steps, quotas, send_limits, sync
 from mailroom.mail_service.tenancy.placement import pick_cluster
 from mailroom.mail_service.tenancy.usage import USAGE_PROPERTIES
 from mailroom.utils import get_config, utc_iso
@@ -23,12 +22,6 @@ DIRECTORY_DOCTYPES = ("Mail Account", "Mail Group", "Mailing List", "Mail Domain
 REPORT_DOCTYPES = ("DMARC Report", "TLS Report")
 MAILBOX_DOCTYPES = ("Mail Account", "Mail Group")  # the documents whose disk usage the tenant sums
 DISK_USAGE_CACHE_TTL = 300  # seconds a tenant's summed disk usage is served without asking the cluster
-
-
-class MailNotConfiguredError(frappe.ValidationError):
-    """The tenant has no Stalwart cluster yet, so there is no mail to act on."""
-
-    http_status_code = 422
 
 
 class MailTenant(Document):
@@ -40,23 +33,24 @@ class MailTenant(Document):
     if TYPE_CHECKING:
         from frappe.types import DF
 
-        allow_custom_send_limits: DF.Check
         archived_at: DF.Datetime | None
         client: DF.Link | None
         client_reference: DF.Data | None
+        client_type: DF.Literal["Frappe Cloud", "Suite Cloud", "Other"]
         contact_email: DF.Data | None
         default_disk_quota_gb: DF.Float
         default_send_limit: DF.Link | None
         egress_pool: DF.Link | None
         enabled: DF.Check
         max_accounts: DF.Int
+        max_daily_send_limit: DF.Int
         max_disk_gb: DF.Float
         max_domains: DF.Int
         max_groups: DF.Int
         max_mailing_lists: DF.Int
-        user: DF.Link
+        raise_limits_with_age: DF.Check
         secret: DF.Password | None
-        stalwart_cluster: DF.Link | None
+        stalwart_cluster: DF.Link
         title: DF.Data
         status: DF.Literal["Active", "Suspended", "Archived"]
         mail_used_disk_bytes: DF.Int
@@ -71,6 +65,7 @@ class MailTenant(Document):
         self.status = "Active"
         self.new_secret = self.generate_secret()
         self.place_on_cluster()
+        limit_steps.set_new_tenant_limits(self)
 
     def place_on_cluster(self) -> None:
         """A tenant without a cluster goes to the default one."""
@@ -83,16 +78,13 @@ class MailTenant(Document):
             self.contact_email = self.contact_email.strip().lower()
             if not frappe.utils.validate_email_address(self.contact_email):
                 frappe.throw(_("{0} is not a valid email address.").format(self.contact_email))
-        if is_tenant_user(self.contact_email):
-            self.contact_email = None  # fetched from the owner, but nobody reads that address
         self.allowed_ips = "\n".join(str(n) for n in parse_networks(self.allowed_ips))
         self.validate_client()
-        if self.user and (self.is_new() or self.has_value_changed("user")):
-            assert_can_own(self.user)  # a missing owner is the mandatory check's to report
         self.validate_limits()
         self.validate_disk_quota()
-        self.validate_stalwart_cluster()
-        self.validate_send_limits()
+        if self.stalwart_cluster:  # a missing one is the mandatory check's to report
+            self.validate_stalwart_cluster()
+            self.validate_send_limits()
 
     def validate_client(self) -> None:
         """Blank as NULL, which the unique index allows on any number of tenants."""
@@ -103,7 +95,7 @@ class MailTenant(Document):
             frappe.throw(_("Set both the Client and the Client Reference, or neither."))
 
     def validate_stalwart_cluster(self) -> None:
-        """The cluster may be set, changed or cleared only while nothing of the tenant lives on it."""
+        """The cluster may be changed only while nothing of the tenant lives on it."""
 
         if not self.is_new() and self.has_value_changed("stalwart_cluster") and self.has_mail_data():
             # Ids, mailboxes and reports live on the old cluster; moving them is a migration.
@@ -112,9 +104,6 @@ class MailTenant(Document):
                     self.name, self.get_doc_before_save().stalwart_cluster
                 )
             )
-        if not self.stalwart_cluster:
-            self.egress_pool = None
-            return
         if self.has_value_changed("stalwart_cluster"):
             cluster = self.get_cluster()
             if not cluster.enabled or cluster.status != "Active":
@@ -132,6 +121,8 @@ class MailTenant(Document):
 
             for name in {before.stalwart_cluster, self.stalwart_cluster} - {None}:
                 push.resync_cluster_after_commit(name)
+        send_limits.move_accounts(self)
+        send_limits.lower_accounts(self)
 
     def on_trash(self) -> None:
         if self.status != "Archived":
@@ -298,14 +289,13 @@ class MailTenant(Document):
             )
 
     def validate_send_limits(self) -> None:
-        """A tenant with a cluster always has a default, one of the cluster's limits: left blank,
-        the cluster's own default."""
+        """A tenant always has a default, one of its cluster's limits: left blank, the cluster's
+        own default, or the highest within the Max Daily Send Limit when that is lower."""
 
-        if not self.stalwart_cluster:
-            self.default_send_limit = None
-            return
+        if cint(self.max_daily_send_limit) < 0:
+            frappe.throw(_("Max Daily Send Limit cannot be negative; 0 means none."))
         if not self.default_send_limit:
-            self.default_send_limit = get_default_limit(self.stalwart_cluster)
+            self.default_send_limit = send_limits.get_default_send_limit(self)
         if (
             frappe.db.get_value("Mail Send Limit", self.default_send_limit, "cluster")
             != self.stalwart_cluster
@@ -313,9 +303,16 @@ class MailTenant(Document):
             frappe.throw(
                 _("Default Send Limit {0} belongs to another cluster.").format(self.default_send_limit)
             )
+        send_limits.validate_ceiling(self)
 
     def get_default_daily_send_limit(self) -> int:
         return cint(frappe.db.get_value("Mail Send Limit", self.default_send_limit, "daily_limit"))
+
+    def get_send_limits(self) -> list[int]:
+        """The daily limits an account of the tenant may have: its cluster's, up to the Max Daily
+        Send Limit."""
+
+        return get_daily_limits(self.stalwart_cluster, cint(self.max_daily_send_limit))
 
     def domain_count(self) -> int:
         return frappe.db.count("Mail Domain", {"tenant": self.name})
@@ -411,14 +408,7 @@ class MailTenant(Document):
 
     # --- helpers ----------------------------------------------------------------
 
-    def assert_mail_configured(self) -> None:
-        if not self.stalwart_cluster:
-            frappe.throw(
-                _("Tenant {0} is not set up for Mail yet.").format(self.name), MailNotConfiguredError
-            )
-
     def get_cluster(self) -> Document:
-        self.assert_mail_configured()
         return frappe.get_cached_doc("Stalwart Cluster", self.stalwart_cluster)
 
     def allows_ip(self, ip: str | None) -> bool:
@@ -434,7 +424,7 @@ class MailTenant(Document):
         return any(address in network for network in networks)
 
     def to_api(self) -> dict:
-        cluster = self.get_cluster() if self.stalwart_cluster else None
+        cluster = self.get_cluster()
         return {
             "tenant": self.name,
             "cluster": self.stalwart_cluster,
@@ -443,8 +433,8 @@ class MailTenant(Document):
             "contact_email": self.contact_email,
             "enabled": bool(self.enabled),
             "allowed_ips": self.allowed_ips.split("\n") if self.allowed_ips else [],
-            "jmap_url": cluster.base_url if cluster else None,
-            "mail_hostname": cluster.hostname if cluster else None,
+            "jmap_url": cluster.base_url,
+            "mail_hostname": cluster.hostname,
             "limits": {
                 "max_domains": self.max_domains,
                 "max_accounts": self.max_accounts,
@@ -452,9 +442,9 @@ class MailTenant(Document):
                 "max_mailing_lists": self.max_mailing_lists,
                 "max_disk_gb": self.max_disk_gb,
                 "default_disk_quota_gb": self.default_disk_quota_gb,
-                "default_daily_send_limit": self.get_default_daily_send_limit() if cluster else None,
-                "send_limits": get_daily_limits(cluster.name) if cluster else [],
-                "custom_send_limits": bool(self.allow_custom_send_limits),
+                "default_daily_send_limit": self.get_default_daily_send_limit(),
+                "max_daily_send_limit": cint(self.max_daily_send_limit),
+                "send_limits": self.get_send_limits(),
             },
             "usage": {
                 "domains": self.domain_count(),
@@ -481,28 +471,6 @@ def on_doctype_update() -> None:
     """A client's repeated create finds its tenant instead of making a second one."""
 
     frappe.db.add_unique("Mail Tenant", ["client", "client_reference"])
-
-
-@frappe.whitelist()
-@frappe.validate_and_sanitize_search_inputs
-def owner_query(
-    doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None
-) -> list:
-    """Link search for the owner: enabled users holding the Mail Tenant role. Operators only:
-    the list names every tenant owner."""
-
-    frappe.only_for("System Manager")
-    return frappe.get_all(
-        "User",
-        filters=[["Has Role", "role", "=", TENANT_ROLE], ["User", "enabled", "=", 1]],
-        or_filters=[["User", "name", "like", f"%{txt}%"], ["User", "full_name", "like", f"%{txt}%"]],
-        fields=["name", "full_name"],
-        order_by="name",
-        start=start,
-        page_length=page_len,
-        as_list=True,
-        distinct=True,
-    )
 
 
 def parse_networks(text: str | None) -> list:

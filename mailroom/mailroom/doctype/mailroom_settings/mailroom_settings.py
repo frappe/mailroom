@@ -6,6 +6,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
+from mailroom.mail_service.tenancy.permissions import assert_can_be_tenant_user
 from mailroom.utils import clear_config_cache, validate_version
 
 TELEMETRY_LIMITS = (
@@ -56,6 +57,7 @@ class MailroomSettings(Document):
         telemetry_retention_days: DF.Int
         telemetry_silence_minutes: DF.Int
         tenant_mail_zone: DF.Link | None
+        tenant_user: DF.Link
         tls_report_retention_days: DF.Int
         verify_stalwart_tls: DF.Check
     # end: auto-generated types
@@ -72,6 +74,8 @@ class MailroomSettings(Document):
         self.validate_outbound_scan()
         self.validate_telemetry()
         self.validate_tenant_mail_zone()
+        if self.tenant_user and self.has_value_changed("tenant_user"):
+            assert_can_be_tenant_user(self.tenant_user)  # a missing one is the mandatory check's to report
 
     def on_update(self) -> None:
         clear_config_cache()

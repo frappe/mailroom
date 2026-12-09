@@ -2,12 +2,18 @@ import frappe
 from frappe import _
 from frappe.installer import install_app
 
-from mailroom.mail_service.tenancy.permissions import CLIENT_ROLE, TENANT_ROLE
+from mailroom.mail_service.tenancy import limit_steps
+from mailroom.mail_service.tenancy.permissions import (
+    CLIENT_ROLE,
+    TENANT_ROLE,
+    TENANT_USER,
+    TENANT_USER_NAME,
+)
 from mailroom.mail_telemetry import TELEMETRY_USER, TELEMETRY_USER_NAME
 from mailroom.mail_telemetry.install import DEPLOYED
 from mailroom.mail_telemetry.warehouse import INSIGHTS, Warehouse, is_insights_installed
 
-# None has the desk. A tenant owner reaches only what its tenants own (see
+# None has the desk. The Tenant User reaches only what the tenant of its request owns (see
 # mailroom.mail_service.tenancy.permissions). A client has no DocType permissions: it reaches only
 # the client API. Operators are System Managers.
 ROLES = ((TENANT_ROLE, 0), (CLIENT_ROLE, 0))
@@ -25,7 +31,11 @@ def before_install() -> None:
 
 
 def after_install() -> None:
+    """A patch does not run on a new site, so the install adds the default Mail Tenant Limit
+    Steps itself; ``add_default_tenant_limit_steps`` adds them to a site that predates them."""
+
     setup()
+    limit_steps.add_default_steps()
 
 
 def after_app_install(app: str) -> None:
@@ -49,14 +59,15 @@ def after_migrate() -> None:
 
 
 def setup() -> None:
-    """Creates the roles, the telemetry user and, where Insights is installed, its data source, and
-    fills new settings defaults; safe to run on every migrate."""
+    """Creates the roles, the telemetry and tenant users and, where Insights is installed, its data
+    source, and fills new settings defaults; safe to run on every migrate."""
 
     for role_name, desk_access in ROLES:
         ensure_role(role_name, desk_access)
 
     ensure_user(TELEMETRY_USER, TELEMETRY_USER_NAME)
     ensure_setting_defaults()
+    ensure_tenant_user()
     if is_insights_installed():
         Warehouse().ensure_data_source()
 
@@ -70,14 +81,14 @@ def ensure_role(role_name: str, desk_access: int) -> None:
         frappe.db.set_value("Role", role_name, "desk_access", desk_access)
 
 
-def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> None:
+def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> str:
     """A Website User without DocType permissions: it can reach nothing but the API its credential
-    is for."""
+    is for. Returns its ID, which a newer Frappe no longer makes its email."""
 
-    if frappe.db.exists("User", email):
-        ensure_first_name(email, first_name)
-        return
-    frappe.get_doc(
+    if name := frappe.db.get_value("User", {"email": email}):
+        ensure_first_name(name, first_name)
+        return name
+    user = frappe.get_doc(
         {
             "doctype": "User",
             "email": email,
@@ -87,11 +98,23 @@ def ensure_user(email: str, first_name: str, roles: tuple[str, ...] = ()) -> Non
             "roles": [{"role": role} for role in roles],
         }
     ).insert(ignore_permissions=True)
+    return user.name
 
 
-def ensure_first_name(email: str, first_name: str) -> None:
-    if frappe.db.get_value("User", email, "first_name") != first_name:
-        user = frappe.get_doc("User", email)
+def ensure_tenant_user() -> None:
+    """Mailroom Settings gets a Tenant User, which every tenant request runs as, where it has none."""
+
+    settings = frappe.get_single("Mailroom Settings")
+    if settings.tenant_user:
+        return
+    settings.tenant_user = ensure_user(TENANT_USER, TENANT_USER_NAME, roles=(TENANT_ROLE,))
+    settings.flags.ignore_mandatory = True
+    settings.save(ignore_permissions=True)
+
+
+def ensure_first_name(name: str, first_name: str) -> None:
+    if frappe.db.get_value("User", name, "first_name") != first_name:
+        user = frappe.get_doc("User", name)
         user.first_name = first_name
         user.save(ignore_permissions=True)
 

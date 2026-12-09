@@ -5,7 +5,14 @@ frappe.ui.form.on('Mail Tenant', {
 	setup(frm) {
 		frm.set_query('egress_pool', () => ({ filters: { cluster: frm.doc.stalwart_cluster || '' } }))
 		frm.set_query('default_send_limit', () => ({ filters: { cluster: frm.doc.stalwart_cluster || '' } }))
-		frm.set_query('user', () => ({ query: 'mailroom.mailroom.doctype.mail_tenant.mail_tenant.owner_query' }))
+	},
+
+	onload(frm) {
+		// A new tenant goes to the default cluster unless the operator picks another.
+		if (!frm.is_new() || frm.doc.stalwart_cluster) return
+		frappe.db
+			.get_value('Stalwart Cluster', { is_default: 1, status: 'Active', enabled: 1 }, 'name')
+			.then(({ message }) => message?.name && frm.set_value('stalwart_cluster', message.name))
 	},
 
 	client(frm) {
@@ -15,7 +22,7 @@ frappe.ui.form.on('Mail Tenant', {
 	refresh(frm) {
 		if (frm.is_new()) return
 		frm.add_custom_button(__('Rotate Secret'), () => rotate_secret(frm), __('Actions'))
-		if (frm.doc.status !== 'Active' || !frm.doc.stalwart_cluster) return
+		if (frm.doc.status !== 'Active') return
 		frm.add_custom_button(__('Adopt Directory'), () => adopt_directory(frm), __('Actions'))
 	},
 

@@ -56,7 +56,8 @@ The tenant API has two parts: `mailroom.api.tenant` (authentication, `ping`, the
 | **Mail Domain, Mail Account, Mail Group, Mailing List** | The mail directory of a tenant. Saving one of these pushes it to the cluster in the same step, so the records and the cluster never drift apart. Each carries the id Stalwart gave it. |
 | **DMARC Report** | One DMARC aggregate report another receiver sent about a domain, copied hourly from the cluster that intercepted it (Stalwart parses reports mailed to `postmaster@`). Attributed to the tenant that holds the domain, and only when the report was addressed to one of that tenant's domains; kept for the configured retention, and read by tenants through the API. |
 | **TLS Report** | One TLS aggregate report (RFC 8460) a sending server made about delivering to a domain: sessions that negotiated TLS as the domain's MTA-STS or DANE policy asks, sessions that failed and why. Copied, attributed, kept and served the same way as DMARC reports, with its own retention; a report whose policies name more than one domain is shown to no tenant. |
-| **Mailroom Settings** | Defaults: DNS time-to-live, Stalwart version and download URLs, certificate settings, the public URL of this Mailroom, job timeout, and the telemetry switch, retention, request limit, metrics interval, webhook discard time, and alert thresholds and recipients. |
+| **Mail Tenant Limit Step** | The limits of a tenant from an age on: its send limit, domains, accounts, groups, mailing lists and total disk quota. A new tenant starts at the step for 0 days, and a daily job holds it to the step of its age while its **Raise Limits With Age** is on. See [new tenants](docs/sending-limits.md#new-tenants). |
+| **Mailroom Settings** | Defaults: DNS time-to-live, Stalwart version and download URLs, certificate settings, the public URL of this Mailroom, job timeout, the Tenant User, and the telemetry switch, retention, request limit, metrics interval, webhook discard time, and alert thresholds and recipients. |
 | **Telemetry** | Not a record but a store: the events and metrics Stalwart on each node and gateway pushes to the [telemetry API](docs/api/telemetry.md), kept as the `events` and `metrics` tables of the `mailroom_telemetry` data source in Frappe Insights, which a deployed cluster needs, beside `current_metrics`, the newest gauge readings of each server, and `nodes` and `mail_domains` copies of the Stalwart Node, Egress Gateway (a node with the role `gateway`) and Mail Domain records so a dashboard can group by cluster or tenant. Every batch is staged as a parquet file under the site's private files and loaded every five minutes; rows older than the retention are deleted daily. The shipped **Stalwart Mail** Insights workbook holds the dashboards: Overview, Network, Delivery, Deliverability, Authentication, Spam, SMTP, Security, Ingest, Performance, Node Health, Tenants, Clusters, Sending Usage, and DMARC and TLS, which read the stored DMARC and TLS reports through Insights' Site DB source. |
 | **Server Alert** | One condition the five-minute check found on a server: Metrics Silent (metrics pushed in the last day, but none for the configured minutes), Outbound Scan Silent (a node's scan shipper stopped checking in), or Error Rate (at least the configured number of error events in the last hour). Resolved by the check when the condition clears, or by hand for a server taken out of service; the configured recipients are mailed on both. |
 
@@ -77,12 +78,14 @@ only needs an SSH client (`apt install openssh-client`; Frappe Cloud installs it
 
 Operators are System Managers. Installing creates two roles without desk access. **Mailroom Client**
 is for an app that creates and manages tenants. It has no DocType permissions, so it reaches only the
-[client API](docs/api/client.md). **Mail Tenant** is for tenant owners:
-every Mail Tenant names an owner, a User holding that role, and requests signed with the tenant's
-secret run as that owner. A tenant that a client creates gets an owner of its own. The role opens the tenant-owned DocTypes (domains, accounts, groups,
-lists, reports) and the owner's own Mail Tenant, and the app narrows each of them to the rows of
-the tenants the user owns. On the Mail Tenant itself an owner may change only the title and the
-contact email; everything else sits at permission level 1, for System Managers.
+[client API](docs/api/client.md). **Mail Tenant** is for the **Tenant User** of Mailroom Settings:
+a request signed with a tenant's id and secret runs as that user, whichever tenant it is. Installing
+creates the user, and an operator may name another that holds the role and is no System Manager.
+The role opens the tenant-owned DocTypes (domains, accounts, groups, lists, reports) and the Mail
+Tenant, and the app narrows each of them to the rows of the tenant whose secret signed the request
+in; outside such a request the user reaches nothing. On the Mail Tenant itself a tenant may change
+only the title, the contact email and its defaults; everything else sits at permission level 1, for
+System Managers.
 
 ## Setting up a cluster, step by step
 
@@ -205,9 +208,9 @@ passwords stay on the cluster and keep working.
 
 ### Moving a cluster from Suite Cloud
 
-Mailroom uses new names for the objects and files that Suite Cloud made on its servers. Stalwart matches objects by name, so each push deletes the old ones. Do these steps in order after you [move the data](docs/move.md). Do them on one cluster first.
+Mailroom uses new names for the objects and files that Suite Cloud made on its servers. Stalwart matches objects by name, so each push deletes the old ones. Do these steps in order on each cluster that came from Suite Cloud. Do them on one cluster first.
 
-1. Make sure that **Mailroom Token Installed** is clear on each node and gateway. The move clears it.
+1. Make sure that **Mailroom Token Installed** is clear on each node and gateway.
 2. Set **Public URL** in Mailroom Settings.
 3. Click **Sync Config** on the cluster, then on each of its gateways. This deletes the old WebHooks. It also copies the keys for send limits and trusted accounts before the reload, and deletes the old keys after it.
 4. Click **Install Mailroom Tokens**. Stalwart restarts on all the servers of the cluster at the same time. Usage and telemetry stay off until every server has its token.
@@ -313,8 +316,7 @@ bench --site yoursite run-tests --app mailroom --test-category all
 ```
 
 Tests live next to their module: `mailroom/tests` for the generic app (settings, fixtures)
-`mailroom/mail_telemetry/tests` for telemetry, `mailroom/move/tests` for the move from Suite Cloud,
-and `mailroom/mail_service/tests` for mail, including the fake Stalwart
+`mailroom/mail_telemetry/tests` for telemetry, and `mailroom/mail_service/tests` for mail, including the fake Stalwart
 (`mailroom/mail_service/tests/fake_stalwart.py`), an in-process JMAP management server the real
 client talks to unchanged. Nothing reaches a real server or a real DNS provider. Tests that create
 tenants use names under `.frappe.test` and clean up only those, so they can run on a site that also
@@ -327,7 +329,7 @@ a local sink as its only way out. `test_external_stalwart` registers such a Stal
 in and gets its mail. Both need a `stalwart` on `PATH` of the version new clusters install and are
 skipped without one; CI installs it.
 
-CI (`.github/workflows/ci.yml`) runs one job per module folder (Core, Mail, Telemetry, Move) plus
+CI (`.github/workflows/ci.yml`) runs one job per module folder (Core, Mail, Telemetry) plus
 Ruff, so a future product adds a matrix entry rather than a workflow.
 
 The bootstrap path has been run end to end against a real single-node cluster on Stalwart
