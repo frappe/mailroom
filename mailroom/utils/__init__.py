@@ -33,6 +33,7 @@ CONFIG_KEYS = (
     "mail_usage_retention_days",
     "delivery_tests_per_tenant_per_hour",
     "delivery_tests_per_ip_per_hour",
+    "delivery_test_retention_days",
     "enable_telemetry",
     "telemetry_retention_days",
     "server_requests_per_minute",

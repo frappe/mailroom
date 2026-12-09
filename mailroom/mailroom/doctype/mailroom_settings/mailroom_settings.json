@@ -19,6 +19,7 @@
   "column_break_retention",
   "arf_report_retention_days",
   "mail_usage_retention_days",
+  "delivery_test_retention_days",
   "delivery_test_section",
   "delivery_tests_per_tenant_per_hour",
   "column_break_delivery_test",
@@ -159,6 +160,14 @@
    "fieldname": "mail_usage_retention_days",
    "fieldtype": "Int",
    "label": "Mail Usage Retention (Days)",
+   "reqd": 1
+  },
+  {
+   "default": "30",
+   "description": "Days to keep the record of each delivery test a tenant ran.",
+   "fieldname": "delivery_test_retention_days",
+   "fieldtype": "Int",
+   "label": "Delivery Test Retention (Days)",
    "reqd": 1
   },
   {
@@ -426,7 +435,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 21:00:00.000000",
+ "modified": "2026-12-09 21:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

@@ -37,6 +37,7 @@ class MailroomSettings(Document):
         acme_contact_email: DF.Data
         acme_directory_url: DF.Data
         default_dns_ttl: DF.Int
+        delivery_test_retention_days: DF.Int
         delivery_tests_per_ip_per_hour: DF.Int
         delivery_tests_per_tenant_per_hour: DF.Int
         arf_report_retention_days: DF.Int
@@ -129,6 +130,7 @@ class MailroomSettings(Document):
             "tls_report_retention_days",
             "arf_report_retention_days",
             "mail_usage_retention_days",
+            "delivery_test_retention_days",
             "telemetry_retention_days",
         ):
             if cint(self.get(field)) < 1:

@@ -1,10 +1,15 @@
 import frappe
 
-FIELDS = ("delivery_tests_per_tenant_per_hour", "delivery_tests_per_ip_per_hour")
+FIELDS = (
+    "delivery_tests_per_tenant_per_hour",
+    "delivery_tests_per_ip_per_hour",
+    "delivery_test_retention_days",
+)
 
 
 def execute() -> None:
-    """The delivery test limits are mandatory. A site that predates them gets their defaults."""
+    """The delivery test limits and retention are mandatory. A site that predates them gets their
+    defaults."""
 
     meta = frappe.get_meta("Mailroom Settings")
     for field in FIELDS:

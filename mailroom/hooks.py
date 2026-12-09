@@ -72,15 +72,16 @@ scheduler_events = {
         "mailroom.mail_service.doctype.dmarc_report.dmarc_report.prune_expired_reports",
         "mailroom.mail_service.doctype.tls_report.tls_report.prune_expired_reports",
         "mailroom.mail_service.doctype.arf_report.arf_report.prune_expired_reports",
+        "mailroom.mail_service.doctype.mail_delivery_test.mail_delivery_test.prune_expired_tests",
         "mailroom.mail_telemetry.warehouse.prune_expired_rows",
         "mailroom.mail_service.doctype.mail_usage.mail_usage.prune_usage_job",
         "mailroom.mail_service.tenancy.limit_steps.raise_aged_tenants",
     ],
 }
 
-# Execution history points back at its server, and billing history and complaints at their account
-# and tenant; none may block deleting what it points at, nor go with it.
-ignore_links_on_delete = ["Server Job", "Mail Usage", "ARF Report"]
+# Execution history points back at its server, billing history and complaints at their account and
+# tenant, and delivery tests at their tenant; none may block deleting what it points at, nor go with it.
+ignore_links_on_delete = ["Server Job", "Mail Usage", "ARF Report", "Mail Delivery Test"]
 
 # Frappe v17 gives a new user a random ID. The tests still create users by email and use it as the ID.
 email_as_user_id_in_tests = True

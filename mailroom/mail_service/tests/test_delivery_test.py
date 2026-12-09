@@ -2,9 +2,11 @@ import secrets
 from unittest.mock import patch
 
 import frappe
+from frappe.utils import add_days, now_datetime
 
 from mailroom.api.mail.delivery import check_delivery
 from mailroom.api.tenant import ClusterUnavailableError
+from mailroom.mail_service.doctype.mail_delivery_test.mail_delivery_test import prune_expired_tests
 from mailroom.mail_service.tenancy import delivery_test
 from mailroom.mail_service.tests.fake_stalwart import json_response
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
@@ -116,6 +118,40 @@ class TestDeliveryTest(DeliveryTestCase):
             check_delivery("jane@example.com")
 
 
+class TestDeliveryTestRecord(DeliveryTestCase):
+    def records(self) -> list[dict]:
+        fields = ["name", "target", "deliverable", "completed", "tenant", "cluster", "request_ip", "stages"]
+        return frappe.get_all("Mail Delivery Test", {"tenant": self.tenant.name}, fields)
+
+    def test_each_test_that_runs_is_kept(self) -> None:
+        self.fake.delivery_stages["nobody@example.com"] = refused_recipient("nobody@example.com")
+        result = check_delivery("nobody@example.com")
+        [record] = self.records()
+        self.assertEqual(record.target, "nobody@example.com")
+        self.assertEqual((record.deliverable, record.completed), (0, 1))
+        self.assertEqual((record.tenant, record.cluster), (self.tenant.name, self.cluster.name))
+        self.assertEqual(record.request_ip, frappe.local.request_ip)
+        self.assertEqual(frappe.parse_json(record.stages), result["stages"])
+
+    def test_a_refused_or_invalid_test_is_not_kept(self) -> None:
+        self.set_limits(per_tenant=1)
+        check_delivery("jane@example.com")
+        with self.assertRaises(frappe.TooManyRequestsError):
+            check_delivery("jane@example.com")
+        with self.assertRaises(frappe.ValidationError):
+            check_delivery("jane@")
+        self.assertEqual(len(self.records()), 1)
+
+    def test_tests_older_than_the_retention_are_dropped(self) -> None:
+        save_settings(delivery_test_retention_days=30)
+        check_delivery("old@example.com")
+        check_delivery("new@example.com")
+        old = next(r.name for r in self.records() if r.target == "old@example.com")
+        frappe.db.set_value("Mail Delivery Test", old, "creation", add_days(now_datetime(), -31))
+        prune_expired_tests()
+        self.assertEqual([r.target for r in self.records()], ["new@example.com"])
+
+
 class TestDeliveryTestLimits(DeliveryTestCase):
     def test_a_tenant_over_its_hourly_limit_is_refused_before_the_cluster(self) -> None:
         self.set_limits(per_tenant=2)
@@ -156,7 +192,11 @@ class TestDeliveryTestLimits(DeliveryTestCase):
         check_delivery("jane@example.com")
 
     def test_the_limits_must_be_at_least_one(self) -> None:
-        for field in ("delivery_tests_per_tenant_per_hour", "delivery_tests_per_ip_per_hour"):
+        for field in (
+            "delivery_tests_per_tenant_per_hour",
+            "delivery_tests_per_ip_per_hour",
+            "delivery_test_retention_days",
+        ):
             with self.subTest(field), self.assertRaises(frappe.ValidationError):
                 save_settings(**{field: 0})
 

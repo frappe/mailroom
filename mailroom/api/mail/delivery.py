@@ -22,8 +22,9 @@ def check_delivery(address: str) -> dict:
 
     target = validate_email_address(address) if "@" in address else validate_domain_name(address)
     tenant = current_tenant()
-    throttle_delivery_tests(tenant.name, getattr(frappe.local, "request_ip", None))
-    return get_delivery_test(tenant.get_cluster(), target)
+    request_ip = getattr(frappe.local, "request_ip", None)
+    throttle_delivery_tests(tenant.name, request_ip)
+    return get_delivery_test(tenant, target, request_ip)
 
 
 def throttle_delivery_tests(tenant: str, request_ip: str | None) -> None:

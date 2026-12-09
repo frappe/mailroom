@@ -55,6 +55,10 @@ The test connects from the cluster's addresses to other mail servers and asks th
 
 An operator changes them in Mailroom Settings. A test over a limit gets a 429 with the type `TooManyRequestsError`. The message says which limit it hit and the time in UTC when the next hour starts, for example `Tenant <id> has run its 20 delivery tests for this hour. Try again after 15:00 UTC.` The tenant's limit is checked first, so a test the tenant's limit refused does not count against the address. An address that is not valid gets a 422 and counts against neither. Every test also counts toward the tenant's [300 requests per minute](README.md#rate-limit).
 
+### Record
+
+Each test that runs is kept as a **Mail Delivery Test** for operators, under Delivery Tests in the desk: the tenant, the cluster, the target, the IP address of the request, the outcome and the stages. A test that a limit refused, or whose address was not valid, is not kept. Tenants cannot read the records. They are deleted once older than the Delivery Test Retention in Mailroom Settings, 30 days by default.
+
 ### Errors
 
 | Status | Type | Meaning |
