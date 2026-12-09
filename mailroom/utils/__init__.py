@@ -29,6 +29,7 @@ CONFIG_KEYS = (
     "verify_stalwart_tls",
     "dmarc_report_retention_days",
     "tls_report_retention_days",
+    "arf_report_retention_days",
     "mail_usage_retention_days",
     "enable_telemetry",
     "telemetry_retention_days",

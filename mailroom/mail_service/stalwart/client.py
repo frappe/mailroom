@@ -12,6 +12,7 @@ from mailroom.mail_service.stalwart.connection import JMAPConnection
 from mailroom.mail_service.stalwart.credentials import ApiKeyService, AppPasswordService
 from mailroom.mail_service.stalwart.directory import (
     AccountService,
+    ArfReportService,
     DkimSignatureService,
     DmarcReportService,
     DomainService,
@@ -32,6 +33,10 @@ class StalwartClient:
     @cached_property
     def accounts(self) -> AccountService:
         return AccountService(self.connection)
+
+    @cached_property
+    def arf_reports(self) -> ArfReportService:
+        return ArfReportService(self.connection)
 
     @cached_property
     def groups(self) -> GroupService:

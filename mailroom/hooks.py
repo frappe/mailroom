@@ -62,6 +62,7 @@ scheduler_events = {
         "mailroom.mail_service.doctype.mail_domain.mail_domain.verify_unverified_domains",
         "mailroom.mail_service.doctype.dmarc_report.dmarc_report.fetch_all_clusters",
         "mailroom.mail_service.doctype.tls_report.tls_report.fetch_all_clusters",
+        "mailroom.mail_service.doctype.arf_report.arf_report.fetch_all_clusters",
     ],
     "daily": [
         "mailroom.mailroom.doctype.dns_record.dns_record.verify_all_dns_records",
@@ -70,15 +71,16 @@ scheduler_events = {
         "mailroom.mail_service.doctype.egress_ip_pool.egress_ip_pool.verify_all_ptr_records",
         "mailroom.mail_service.doctype.dmarc_report.dmarc_report.prune_expired_reports",
         "mailroom.mail_service.doctype.tls_report.tls_report.prune_expired_reports",
+        "mailroom.mail_service.doctype.arf_report.arf_report.prune_expired_reports",
         "mailroom.mail_telemetry.warehouse.prune_expired_rows",
         "mailroom.mail_service.doctype.mail_usage.mail_usage.prune_usage_job",
         "mailroom.mail_service.tenancy.limit_steps.raise_aged_tenants",
     ],
 }
 
-# Execution history points back at its server, and billing history at its account and tenant; neither
-# may block deleting what it points at, nor go with it.
-ignore_links_on_delete = ["Server Job", "Mail Usage"]
+# Execution history points back at its server, and billing history and complaints at their account
+# and tenant; none may block deleting what it points at, nor go with it.
+ignore_links_on_delete = ["Server Job", "Mail Usage", "ARF Report"]
 
 # Frappe v17 gives a new user a random ID. The tests still create users by email and use it as the ID.
 email_as_user_id_in_tests = True

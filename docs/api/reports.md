@@ -2,6 +2,8 @@
 
 Modules `mailroom.api.mail.dmarc` and `mailroom.api.mail.tls`. The conventions are in the [overview](README.md). The cluster receives DMARC aggregate reports and SMTP TLS reports for the tenant's domains; Mailroom copies them hourly and drops them after their retention. The tenant sees the reports of its own domains.
 
+The cluster also receives ARF feedback reports, such as a recipient's spam complaint about a message a tenant's account sent. Mailroom copies them the same way, as **ARF Report** records. No method serves them: a complaint names the recipient who made it, and only operators read it.
+
 | Method | Verb | Purpose |
 | --- | --- | --- |
 | `mail.dmarc.list_dmarc_reports` | GET | A page of DMARC reports, newest period first |

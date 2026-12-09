@@ -478,3 +478,15 @@ class TlsReportService(ManagementService):
     """
 
     type = "TlsExternalReport"
+
+
+class ArfReportService(ManagementService):
+    """ARF feedback reports (RFC 5965): a recipient's spam complaint, a message that failed
+    authentication, and the other kinds a mailbox provider reports about mail it received.
+
+    Intercepted at the same addresses, parsed and kept the same way as the DMARC reports. Only the
+    report's machine-readable part is parsed, so ``report.message`` and ``report.headers``, the
+    reported message, come back null.
+    """
+
+    type = "ArfExternalReport"

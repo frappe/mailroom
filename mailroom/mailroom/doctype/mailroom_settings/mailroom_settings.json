@@ -17,6 +17,7 @@
   "dmarc_report_retention_days",
   "tls_report_retention_days",
   "column_break_retention",
+  "arf_report_retention_days",
   "mail_usage_retention_days",
   "stalwart_tab",
   "versions_section",
@@ -139,6 +140,14 @@
   {
    "fieldname": "column_break_retention",
    "fieldtype": "Column Break"
+  },
+  {
+   "default": "90",
+   "description": "Days to keep ARF feedback reports, such as spam complaints. Stalwart deletes its copy after 30 days.",
+   "fieldname": "arf_report_retention_days",
+   "fieldtype": "Int",
+   "label": "ARF Report Retention (Days)",
+   "reqd": 1
   },
   {
    "default": "90",
@@ -384,7 +393,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-08 21:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

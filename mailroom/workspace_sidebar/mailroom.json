@@ -92,6 +92,18 @@
   },
   {
    "child": 0,
+   "collapsible": 1,
+   "icon": "flag",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "ARF Reports",
+   "link_to": "ARF Report",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
    "collapsible": 0,
    "indent": 0,
    "keep_closed": 0,
@@ -241,7 +253,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-08 21:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom",

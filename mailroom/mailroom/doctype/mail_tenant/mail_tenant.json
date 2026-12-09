@@ -301,9 +301,14 @@
    "group": "Reports",
    "link_doctype": "TLS Report",
    "link_fieldname": "tenant"
+  },
+  {
+   "group": "Reports",
+   "link_doctype": "ARF Report",
+   "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 23:30:00.000000",
+ "modified": "2026-12-09 23:45:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",

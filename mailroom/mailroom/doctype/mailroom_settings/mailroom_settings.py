@@ -36,6 +36,7 @@ class MailroomSettings(Document):
         acme_contact_email: DF.Data
         acme_directory_url: DF.Data
         default_dns_ttl: DF.Int
+        arf_report_retention_days: DF.Int
         dmarc_report_retention_days: DF.Int
         enable_telemetry: DF.Check
         mail_service_tenant: DF.Link | None
@@ -122,6 +123,7 @@ class MailroomSettings(Document):
         for field in (
             "dmarc_report_retention_days",
             "tls_report_retention_days",
+            "arf_report_retention_days",
             "mail_usage_retention_days",
             "telemetry_retention_days",
         ):

@@ -1,0 +1,367 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "report_tab",
+  "complaint_section",
+  "feedback_type",
+  "sender",
+  "sender_domain",
+  "column_break_complaint",
+  "tenant",
+  "account_type",
+  "account",
+  "message_section",
+  "original_recipient",
+  "arrival_date",
+  "incidents",
+  "column_break_message",
+  "source_ip",
+  "reported_domains",
+  "reported_uris",
+  "authentication_section",
+  "authentication_results",
+  "auth_failure",
+  "delivery_result",
+  "column_break_authentication",
+  "identity_alignment",
+  "dkim_domain",
+  "dkim_selector",
+  "dkim_identity",
+  "source_tab",
+  "reporter_section",
+  "reporter",
+  "reporting_mta",
+  "column_break_reporter",
+  "user_agent",
+  "carrier_section",
+  "subject",
+  "column_break_carrier",
+  "sent_to",
+  "cluster_section",
+  "cluster",
+  "stalwart_id",
+  "column_break_cluster",
+  "received_at",
+  "expires_at",
+  "stalwart_section",
+  "report"
+ ],
+ "fields": [
+  {
+   "fieldname": "report_tab",
+   "fieldtype": "Tab Break",
+   "label": "Report"
+  },
+  {
+   "fieldname": "complaint_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "feedback_type",
+   "fieldtype": "Data",
+   "label": "Feedback Type",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "read_only": 1,
+   "description": "abuse, auth-failure, fraud, not-spam, virus or other. A recipient who marks a message as spam makes an abuse report."
+  },
+  {
+   "fieldname": "sender",
+   "fieldtype": "Data",
+   "label": "Sender",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1,
+   "description": "Envelope sender of the reported message, as the reporter gave it."
+  },
+  {
+   "fieldname": "sender_domain",
+   "fieldtype": "Data",
+   "label": "Domain",
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1,
+   "description": "Domain the report is about: the sender's, else the DKIM domain, else a domain the report names."
+  },
+  {
+   "fieldname": "column_break_complaint",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tenant",
+   "fieldtype": "Link",
+   "label": "Tenant",
+   "options": "Mail Tenant",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Tenant of the account, group or domain when the report was fetched. Kept after they are deleted."
+  },
+  {
+   "fieldname": "account_type",
+   "fieldtype": "Select",
+   "label": "Account Type",
+   "options": "\nMail Account\nMail Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "account",
+   "fieldtype": "Dynamic Link",
+   "label": "Account",
+   "options": "account_type",
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Account or group whose address sent the message. Empty when no mailbox of the cluster matches, and for auth-failure reports."
+  },
+  {
+   "fieldname": "message_section",
+   "fieldtype": "Section Break",
+   "label": "Reported Message"
+  },
+  {
+   "fieldname": "original_recipient",
+   "fieldtype": "Data",
+   "label": "Recipient",
+   "read_only": 1,
+   "description": "Address the reported message was sent to. Many reporters leave it out or hide it."
+  },
+  {
+   "fieldname": "arrival_date",
+   "fieldtype": "Datetime",
+   "label": "Arrived At",
+   "read_only": 1,
+   "description": "When the reporter received the message."
+  },
+  {
+   "fieldname": "incidents",
+   "fieldtype": "Int",
+   "label": "Incidents",
+   "read_only": 1,
+   "description": "Messages this report stands for."
+  },
+  {
+   "fieldname": "column_break_message",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "source_ip",
+   "fieldtype": "Data",
+   "label": "Source IP",
+   "read_only": 1,
+   "description": "Address the reporter received the message from."
+  },
+  {
+   "fieldname": "reported_domains",
+   "fieldtype": "Small Text",
+   "label": "Reported Domains",
+   "read_only": 1,
+   "description": "One per line."
+  },
+  {
+   "fieldname": "reported_uris",
+   "fieldtype": "Small Text",
+   "label": "Reported URIs",
+   "read_only": 1,
+   "description": "One per line."
+  },
+  {
+   "fieldname": "authentication_section",
+   "fieldtype": "Section Break",
+   "label": "Authentication",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.auth_failure"
+  },
+  {
+   "fieldname": "authentication_results",
+   "fieldtype": "Small Text",
+   "label": "Authentication Results",
+   "read_only": 1,
+   "description": "What the reporter's checks found, one result per line."
+  },
+  {
+   "fieldname": "auth_failure",
+   "fieldtype": "Data",
+   "label": "Auth Failure",
+   "read_only": 1,
+   "description": "adsp, bodyhash, revoked, signature, spf or dmarc. Set on auth-failure reports."
+  },
+  {
+   "fieldname": "delivery_result",
+   "fieldtype": "Data",
+   "label": "Delivery Result",
+   "read_only": 1,
+   "description": "What the reporter did with the message: delivered, spam, policy, reject or other."
+  },
+  {
+   "fieldname": "column_break_authentication",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "identity_alignment",
+   "fieldtype": "Data",
+   "label": "Identity Alignment",
+   "read_only": 1,
+   "description": "Checks that passed for the domain in From: none, spf, dkim or both."
+  },
+  {
+   "fieldname": "dkim_domain",
+   "fieldtype": "Data",
+   "label": "DKIM Domain",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dkim_selector",
+   "fieldtype": "Data",
+   "label": "DKIM Selector",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dkim_identity",
+   "fieldtype": "Data",
+   "label": "DKIM Identity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_tab",
+   "fieldtype": "Tab Break",
+   "label": "Source"
+  },
+  {
+   "fieldname": "reporter_section",
+   "fieldtype": "Section Break",
+   "label": "Reporter"
+  },
+  {
+   "fieldname": "reporter",
+   "fieldtype": "Data",
+   "label": "Reporter",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Address that sent the report."
+  },
+  {
+   "fieldname": "reporting_mta",
+   "fieldtype": "Data",
+   "label": "Reporting MTA",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_reporter",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "user_agent",
+   "fieldtype": "Data",
+   "label": "User Agent",
+   "read_only": 1,
+   "description": "Software that made the report."
+  },
+  {
+   "fieldname": "carrier_section",
+   "fieldtype": "Section Break",
+   "label": "Message"
+  },
+  {
+   "fieldname": "subject",
+   "fieldtype": "Small Text",
+   "label": "Subject",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_carrier",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sent_to",
+   "fieldtype": "Small Text",
+   "label": "Sent To",
+   "read_only": 1,
+   "description": "Addresses the report was sent to, one per line."
+  },
+  {
+   "fieldname": "cluster_section",
+   "fieldtype": "Section Break",
+   "label": "Cluster"
+  },
+  {
+   "fieldname": "cluster",
+   "fieldtype": "Link",
+   "label": "Stalwart Cluster",
+   "options": "Stalwart Cluster",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Cluster that received the report."
+  },
+  {
+   "fieldname": "stalwart_id",
+   "fieldtype": "Data",
+   "label": "Stalwart ID",
+   "reqd": 1,
+   "read_only": 1,
+   "description": "ID of the report on the cluster."
+  },
+  {
+   "fieldname": "column_break_cluster",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_at",
+   "fieldtype": "Datetime",
+   "label": "Received At",
+   "in_list_view": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Datetime",
+   "label": "Expires On Cluster",
+   "read_only": 1,
+   "description": "When Stalwart deletes its copy. The report stays here for the retention set in Mailroom Settings."
+  },
+  {
+   "fieldname": "stalwart_section",
+   "fieldtype": "Section Break",
+   "label": "Stalwart Object",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "report",
+   "fieldtype": "JSON",
+   "label": "Stalwart Object",
+   "read_only": 1,
+   "description": "Report object from the cluster, without the reported message's headers and body."
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-09 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Mail Service",
+ "name": "ARF Report",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "role": "System Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "feedback_type,sender,tenant,reporter",
+ "sort_field": "received_at",
+ "sort_order": "DESC",
+ "states": []
+}
