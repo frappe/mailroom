@@ -140,6 +140,22 @@ class TestBlocklistCheck(IntegrationTestCase):
             (check.target, check.target_type, check.listed_on), ("acme.test", "Domain", "Domain List")
         )
 
+    def test_an_operator_can_fill_in_the_target_of_a_new_check(self) -> None:
+        # The desk shows every field read-only, and hides the empty ones, without write permission.
+        self.assertTrue(frappe.has_permission("Blocklist Check", "create", user="Administrator"))
+        self.assertTrue(frappe.has_permission("Blocklist Check", "write", user="Administrator"))
+        meta = frappe.get_meta("Blocklist Check")
+        self.assertFalse(meta.get_field("target").read_only)
+        self.assertTrue(meta.get_field("target").set_only_once)
+
+    def test_a_new_check_shows_only_its_target_and_leaves_the_type_to_the_save(self) -> None:
+        self.assertFalse(frappe.new_doc("Blocklist Check").target_type)
+        meta = frappe.get_meta("Blocklist Check")
+        for fieldname in ("target_type", "is_listed", "has_errors", "results_section"):
+            self.assertEqual(meta.get_field(fieldname).depends_on, "eval:!doc.__islocal", fieldname)
+        with fake_blocklists({}):
+            self.assertEqual(self.check("acme.test").target_type, "Domain")
+
     def test_a_target_nothing_lists_is_refused(self) -> None:
         with self.assertRaises(frappe.ValidationError):
             self.check("not a domain")
