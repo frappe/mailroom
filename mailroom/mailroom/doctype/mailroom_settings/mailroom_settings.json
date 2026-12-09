@@ -19,6 +19,10 @@
   "column_break_retention",
   "arf_report_retention_days",
   "mail_usage_retention_days",
+  "delivery_test_section",
+  "delivery_tests_per_tenant_per_hour",
+  "column_break_delivery_test",
+  "delivery_tests_per_ip_per_hour",
   "stalwart_tab",
   "versions_section",
   "stalwart_version",
@@ -155,6 +159,35 @@
    "fieldname": "mail_usage_retention_days",
    "fieldtype": "Int",
    "label": "Mail Usage Retention (Days)",
+   "reqd": 1
+  },
+  {
+   "collapsible": 1,
+   "description": "A tenant's delivery test connects from the cluster to the recipient's mail server and asks whether it accepts the address. These limits keep the test from being used to probe addresses in bulk.",
+   "fieldname": "delivery_test_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery Test"
+  },
+  {
+   "default": "20",
+   "description": "Delivery tests each tenant may run in a clock hour.",
+   "fieldname": "delivery_tests_per_tenant_per_hour",
+   "fieldtype": "Int",
+   "label": "Delivery Tests per Tenant per Hour",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_delivery_test",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "100",
+   "description": "Delivery tests the requests from one IP address may run in a clock hour, across every tenant that calls from it.",
+   "fieldname": "delivery_tests_per_ip_per_hour",
+   "fieldtype": "Int",
+   "label": "Delivery Tests per IP Address per Hour",
+   "non_negative": 1,
    "reqd": 1
   },
   {
@@ -393,7 +426,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 18:00:00.000000",
+ "modified": "2026-12-09 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

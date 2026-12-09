@@ -16,6 +16,7 @@ TELEMETRY_LIMITS = (
     "metrics_push_interval_seconds",
     "webhook_discard_after_minutes",
 )
+DELIVERY_TEST_LIMITS = ("delivery_tests_per_tenant_per_hour", "delivery_tests_per_ip_per_hour")
 # What Stalwart is given for its pushes, and how many of them a server may make.
 TELEMETRY_RANGES = {
     "server_requests_per_minute": (1, 100000),
@@ -36,6 +37,8 @@ class MailroomSettings(Document):
         acme_contact_email: DF.Data
         acme_directory_url: DF.Data
         default_dns_ttl: DF.Int
+        delivery_tests_per_ip_per_hour: DF.Int
+        delivery_tests_per_tenant_per_hour: DF.Int
         arf_report_retention_days: DF.Int
         dmarc_report_retention_days: DF.Int
         enable_telemetry: DF.Check
@@ -73,6 +76,7 @@ class MailroomSettings(Document):
         )
         self.validate_report_retention()
         self.validate_outbound_scan()
+        self.validate_at_least_one(DELIVERY_TEST_LIMITS)
         self.validate_telemetry()
         self.validate_tenant_mail_zone()
         if self.tenant_user and self.has_value_changed("tenant_user"):
@@ -130,10 +134,13 @@ class MailroomSettings(Document):
             if cint(self.get(field)) < 1:
                 frappe.throw(_("{0} must be at least one day.").format(_(self.meta.get_label(field))))
 
-    def validate_telemetry(self) -> None:
-        for field in TELEMETRY_LIMITS:
+    def validate_at_least_one(self, fields: tuple[str, ...]) -> None:
+        for field in fields:
             if cint(self.get(field)) < 1:
                 frappe.throw(_("{0} must be at least 1.").format(_(self.meta.get_label(field))))
+
+    def validate_telemetry(self) -> None:
+        self.validate_at_least_one(TELEMETRY_LIMITS)
         for field, (low, high) in TELEMETRY_RANGES.items():
             if not low <= cint(self.get(field)) <= high:
                 frappe.throw(

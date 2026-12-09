@@ -1,5 +1,6 @@
+import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -14,6 +15,12 @@ from mailroom.mail_service.stalwart.errors import (
 
 # Gateway statuses a load balancer returns when the JMAP server behind it is down or overloaded.
 UNAVAILABLE_STATUS_CODES = (502, 503, 504)
+# What breaks a stream of events once it is open, besides the failures of any request.
+STREAM_ERRORS = (
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+)
 
 
 @dataclass
@@ -143,6 +150,25 @@ class JMAPConnection:
 
         raise_for_status(response)
         return response.json() if return_json else response.content
+
+    def get_events(
+        self, url: str, params: dict | None = None, deadline: float | None = None
+    ) -> Iterator[Any]:
+        """The JSON data of each server-sent event at ``url``, until the stream ends or ``deadline``
+        (a ``time.monotonic`` value) passes. Closing the stream early stops the server's work."""
+
+        try:
+            with self._http.get(url, params=params, stream=True, timeout=self.info.timeout) as response:
+                raise_for_status(response)
+                response.encoding = "utf-8"
+                for line in response.iter_lines(decode_unicode=True):
+                    if not line.startswith("data:"):
+                        continue
+                    yield json.loads(line.removeprefix("data:"))
+                    if deadline is not None and time.monotonic() > deadline:
+                        return
+        except STREAM_ERRORS as e:
+            raise StalwartUnavailableError(f"GET {url}: {e}") from e
 
 
 def raise_for_status(response: requests.Response) -> None:

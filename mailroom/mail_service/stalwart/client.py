@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
+from urllib.parse import quote, urljoin
 
 from mailroom.mail_service.stalwart.config import (
     SINGLETON_TYPES,
@@ -110,6 +111,15 @@ class StalwartClient:
         ReloadSettings leaves them. It reaches the cluster's other nodes too."""
 
         self.actions.run("ReloadTlsCertificates")
+
+    def get_delivery_stages(self, target: str, timeout: int, deadline: float) -> list[dict]:
+        """Stalwart's Delivery Test of an address or a domain: each stage it reports, in order, the
+        last being ``completed``. ``timeout`` bounds each step on the server, in seconds; when
+        ``deadline`` passes first, the list stops short of ``completed``."""
+
+        url = urljoin(self.connection.info.url, f"/api/live/delivery/{quote(target, safe='@')}")
+        events = self.connection.get_events(url, {"timeout": timeout}, deadline)
+        return [stage for batch in events for stage in batch]
 
     def apply(self, plan: list[dict]) -> ApplyResult:
         return PlanApplier(self).apply(plan)
