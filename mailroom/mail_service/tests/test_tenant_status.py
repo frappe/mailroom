@@ -8,6 +8,7 @@ import frappe
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION, STATUS_ROLES
 from mailroom.mail_service.tenancy import status_sync
 from mailroom.mail_service.tests.test_tenancy import TenancyTestCase
+from mailroom.patches import suspend_disabled_tenants
 
 RECIPIENTS = {"alice@acme.com": True, "reader@example.net": True}
 
@@ -70,13 +71,13 @@ class TestTenantStatus(TenancyTestCase):
         tenant.status = "Suspended"
         tenant.save()
         self.assertEqual(self.roles(self.alice), self.role(STATUS_ROLES["Suspended"]))
-        self.assertEqual(tenant.enabled, 1)  # the secret still signs in, to be told of the suspension
+        self.assertTrue(tenant.to_api()["enabled"])  # the secret still signs in, to be told of the suspension
 
         tenant.status = "Archived"
         tenant.save()
         self.assertEqual(self.roles(self.alice), self.role(STATUS_ROLES["Archived"]))
         self.assertEqual(self.roles(self.team), self.role(STATUS_ROLES["Archived"]))
-        self.assertEqual((tenant.enabled, bool(tenant.archived_at)), (0, True))
+        self.assertEqual((tenant.to_api()["enabled"], bool(tenant.archived_at)), (False, True))
         self.assertEqual(self.cluster_status(), "Archived")
 
         for status in ("Active", "Suspended"):
@@ -124,5 +125,22 @@ class TestTenantStatus(TenancyTestCase):
         synced = [call.args[0] for call in sync_tenant.call_args_list]
         self.assertIn(self.tenant.name, synced)
         self.assertNotIn(other.name, synced)  # Active, and the cluster was never told otherwise
+        self.assertEqual(self.roles(self.alice), self.role(STATUS_ROLES["Suspended"]))
+        self.assertEqual(self.cluster_status(), "Suspended")
+
+    def test_the_patch_suspends_an_active_tenant_that_was_disabled(self) -> None:
+        if not frappe.db.has_column("Mail Tenant", "enabled"):
+            self.skipTest("a site made after the field went has no column for the patch to read")
+        other = frappe.get_doc(
+            {"doctype": "Mail Tenant", "title": "calm.frappe.test", "stalwart_cluster": self.cluster.name}
+        ).insert()
+        frappe.db.sql("update `tabMail Tenant` set enabled = 0 where name = %s", self.tenant.name)
+        suspend_disabled_tenants.execute()
+        statuses = [
+            frappe.db.get_value("Mail Tenant", name, "status") for name in (self.tenant.name, other.name)
+        ]
+        self.assertEqual(statuses, ["Suspended", "Active"])
+
+        status_sync.sync_pending_tenants()
         self.assertEqual(self.roles(self.alice), self.role(STATUS_ROLES["Suspended"]))
         self.assertEqual(self.cluster_status(), "Suspended")

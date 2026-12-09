@@ -112,7 +112,7 @@ def authenticate() -> None:
         raise frappe.AuthenticationError(_("Tenant credentials are accepted only by the tenant API."))
 
     stored = None
-    if frappe.db.get_value("Mail Tenant", name, "enabled"):
+    if frappe.db.get_value("Mail Tenant", name, "status") in ("Active", "Suspended"):
         stored = get_decrypted_password("Mail Tenant", name, "secret", raise_exception=False)
     if not stored or not secrets.compare_digest(stored, secret):
         request_ip = getattr(frappe.local, "request_ip", None)
@@ -155,7 +155,7 @@ def _resolve_tenant():
 
     tenant = frappe.get_cached_doc("Mail Tenant", name)
     throttle(f"tenant:{tenant.name}")  # counted before any refusal, so refusals cannot be free
-    if not tenant.enabled or tenant.status != "Active":
+    if tenant.status != "Active":
         frappe.throw(
             _("Tenant {0} is {1} and cannot use the API.").format(tenant.name, tenant.status.lower()),
             TenantSuspendedError,

@@ -42,7 +42,6 @@ class MailTenant(Document):
         default_disk_quota_gb: DF.Float
         default_send_limit: DF.Link | None
         egress_pool: DF.Link | None
-        enabled: DF.Check
         max_accounts: DF.Int
         max_daily_send_limit: DF.Int
         max_disk_gb: DF.Float
@@ -97,16 +96,14 @@ class MailTenant(Document):
             frappe.throw(_("Set both the Client and the Client Reference, or neither."))
 
     def validate_status(self) -> None:
-        """Archived is final, and takes the secret with it. The cluster follows in a job."""
+        """Archived is final. The cluster follows in a job."""
 
         if self.is_new() or not self.has_value_changed("status"):
             return
         if self.get_doc_before_save().status == "Archived":
             frappe.throw(_("An archived tenant cannot be resumed or suspended."))
         if self.status == "Archived":
-            self.enabled, self.archived_at = 0, now()
-        elif self.status == "Active":
-            self.enabled = 1
+            self.archived_at = now()
 
     def validate_stalwart_cluster(self) -> None:
         """The cluster may be changed only while nothing of the tenant lives on it."""
@@ -447,7 +444,7 @@ class MailTenant(Document):
             "status": self.status,
             "title": self.title,
             "contact_email": self.contact_email,
-            "enabled": bool(self.enabled),
+            "enabled": self.status != "Archived",
             "allowed_ips": self.allowed_ips.split("\n") if self.allowed_ips else [],
             "jmap_url": cluster.base_url,
             "mail_hostname": cluster.hostname,

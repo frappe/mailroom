@@ -200,9 +200,7 @@ class TestMailTenant(TenancyTestCase):
         self.assertEqual(self.tenant.get_password("secret"), new)
 
         self.tenant.suspend()
-        self.assertEqual(
-            frappe.db.get_value("Mail Tenant", self.tenant.name, ["enabled", "status"]), (1, "Suspended")
-        )
+        self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "status"), "Suspended")
         self.tenant.resume()
         self.assertEqual(frappe.db.get_value("Mail Tenant", self.tenant.name, "status"), "Active")
 

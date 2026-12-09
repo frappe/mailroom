@@ -9,7 +9,6 @@
   "column_break_main",
   "status",
   "cluster_status",
-  "enabled",
   "archived_at",
   "cluster_section",
   "stalwart_cluster",
@@ -75,14 +74,6 @@
    "label": "Status on Cluster",
    "permlevel": 1,
    "read_only": 1
-  },
-  {
-   "default": "1",
-   "description": "Clear to stop the secret from working.",
-   "fieldname": "enabled",
-   "fieldtype": "Check",
-   "label": "Enabled",
-   "permlevel": 1
   },
   {
    "description": "An archived tenant cannot be resumed.",
@@ -312,7 +303,7 @@
    "link_fieldname": "tenant"
   }
  ],
- "modified": "2026-12-09 23:00:00.000000",
+ "modified": "2026-12-09 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mail Tenant",
