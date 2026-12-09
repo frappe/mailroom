@@ -2,6 +2,7 @@ import frappe
 from frappe import _
 from frappe.installer import install_app
 
+from mailroom.mail_service.doctype.blocklist.blocklist import add_default_blocklists
 from mailroom.mail_service.tenancy import limit_steps
 from mailroom.mail_service.tenancy.permissions import (
     CLIENT_ROLE,
@@ -32,10 +33,11 @@ def before_install() -> None:
 
 def after_install() -> None:
     """A patch does not run on a new site, so the install adds the default Mail Tenant Limit
-    Steps itself; ``add_default_tenant_limit_steps`` adds them to a site that predates them."""
+    Steps and Blocklists itself; patches of the same names add them to a site that predates them."""
 
     setup()
     limit_steps.add_default_steps()
+    add_default_blocklists()
 
 
 def after_app_install(app: str) -> None:

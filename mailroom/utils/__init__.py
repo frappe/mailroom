@@ -34,6 +34,8 @@ CONFIG_KEYS = (
     "delivery_tests_per_tenant_per_hour",
     "delivery_tests_per_ip_per_hour",
     "delivery_test_retention_days",
+    "blocklist_nameservers",
+    "blocklist_check_retention_days",
     "enable_telemetry",
     "telemetry_retention_days",
     "server_requests_per_minute",

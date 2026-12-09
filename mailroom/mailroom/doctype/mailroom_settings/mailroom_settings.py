@@ -1,6 +1,8 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import ipaddress
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -41,6 +43,8 @@ class MailroomSettings(Document):
         delivery_tests_per_ip_per_hour: DF.Int
         delivery_tests_per_tenant_per_hour: DF.Int
         arf_report_retention_days: DF.Int
+        blocklist_check_retention_days: DF.Int
+        blocklist_nameservers: DF.SmallText | None
         dmarc_report_retention_days: DF.Int
         enable_telemetry: DF.Check
         mail_service_tenant: DF.Link | None
@@ -78,6 +82,7 @@ class MailroomSettings(Document):
         self.validate_report_retention()
         self.validate_outbound_scan()
         self.validate_at_least_one(DELIVERY_TEST_LIMITS)
+        self.validate_blocklist_nameservers()
         self.validate_telemetry()
         self.validate_tenant_mail_zone()
         if self.tenant_user and self.has_value_changed("tenant_user"):
@@ -131,6 +136,7 @@ class MailroomSettings(Document):
             "arf_report_retention_days",
             "mail_usage_retention_days",
             "delivery_test_retention_days",
+            "blocklist_check_retention_days",
             "telemetry_retention_days",
         ):
             if cint(self.get(field)) < 1:
@@ -140,6 +146,15 @@ class MailroomSettings(Document):
         for field in fields:
             if cint(self.get(field)) < 1:
                 frappe.throw(_("{0} must be at least 1.").format(_(self.meta.get_label(field))))
+
+    def validate_blocklist_nameservers(self) -> None:
+        nameservers = (self.blocklist_nameservers or "").split()
+        for nameserver in nameservers:
+            try:
+                ipaddress.ip_address(nameserver)
+            except ValueError:
+                frappe.throw(_("Blocklist Nameserver {0} is not an IP address.").format(nameserver))
+        self.blocklist_nameservers = "\n".join(nameservers)
 
     def validate_telemetry(self) -> None:
         self.validate_at_least_one(TELEMETRY_LIMITS)
