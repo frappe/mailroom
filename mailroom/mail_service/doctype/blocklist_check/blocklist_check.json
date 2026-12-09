@@ -77,7 +77,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "What the daily check took the target from. Empty for a check made by hand.",
+   "description": "What the hourly or daily check took the target from. Empty for a check made by hand.",
    "fieldname": "reference_doctype",
    "fieldtype": "Link",
    "in_standard_filter": 1,
@@ -107,7 +107,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-09 23:45:00.000000",
+ "modified": "2026-12-10 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Blocklist Check",
