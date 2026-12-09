@@ -227,6 +227,12 @@ class RealStalwart:
         with smtplib.SMTP("127.0.0.1", self.smtp_port, timeout=30) as smtp:
             smtp.send_message(message, sender, [recipient])
 
+    def send_data(self, sender: str, recipient: str, data: str) -> None:
+        """Sends a message a test wrote out itself, as another server would: without signing in."""
+
+        with smtplib.SMTP("127.0.0.1", self.smtp_port, timeout=30) as smtp:
+            smtp.sendmail(sender, [recipient], data.encode())
+
     def settle(self) -> None:
         """Waits for the queue to empty: every message was then delivered here, handed to the
         sink, or bounced with a notice that went the same ways."""

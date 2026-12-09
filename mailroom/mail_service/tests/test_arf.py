@@ -5,6 +5,7 @@ import frappe
 from frappe.utils import add_days
 
 from mailroom.api.mail import accounts, domains, groups
+from mailroom.mail_service.cluster import plan
 from mailroom.mail_service.doctype.arf_report import arf_report
 from mailroom.mail_service.doctype.arf_report.arf_report import ARF_REPORTS
 from mailroom.mail_service.tests.fixtures import error_log_count, latest_error_log_method
@@ -319,3 +320,18 @@ class TestArfReports(TenantApiTestCase):
         settings = frappe.get_doc("Mailroom Settings")
         settings.arf_report_retention_days = 0
         self.assertRaises(frappe.ValidationError, settings.save, ignore_permissions=True)
+
+    def test_the_cluster_is_told_to_read_reports_mailed_to_abuse_as_well(self) -> None:
+        frappe.set_user("Administrator")
+        operation = plan.report_settings_operation()
+        self.assertIn(operation, plan.cluster_plan(self.cluster))
+        self.assertEqual(
+            operation["value"], {"inboundReportAddresses": {"postmaster@*": True, "abuse@*": True}}
+        )
+        # Stalwart's own default is postmaster@ alone, so a cluster set up before shows as drifted
+        # until the next push writes the setting.
+        self.fake.singletons["ReportSettings"] = {"inboundReportAddresses": {"postmaster@*": True}}
+        drifted = [d for d in self.cluster.check_drift()["differences"] if d["object"] == "ReportSettings"]
+        self.assertEqual(drifted, [{"object": "ReportSettings", "property": "inboundReportAddresses"}])
+        self.fake.singletons["ReportSettings"] = operation["value"]
+        self.assertNotIn("ReportSettings", [d["object"] for d in self.cluster.check_drift()["differences"]])

@@ -75,6 +75,14 @@ The tenant mail zone must not be a cluster's zone. Set it in **Mailroom Settings
 
 No tenant can add a zone or a name under it as a mail domain. Blocklists such as Spamhaus want a contact address on the domain in the servers' PTR records, which is the cluster's zone. To get `postmaster@` and `abuse@` there, set **Mail Service Tenant** in Mailroom Settings to the operator's own tenant. That tenant can then add the zone apex, for example `frappe.email`, as a normal mail domain and publish its records. Names under the zone stay reserved.
 
+`abuse@` is also the address to register with a mailbox provider's feedback loop, such as Yahoo's Complaint Feedback Loop. Every cluster Mailroom deployed reads the ARF reports mailed to `abuse@` or `postmaster@` of any of its domains, and Mailroom copies them hourly into **ARF Report**. Three things to know when you register the address:
+
+- The address must take mail, as an account or an alias. Mail to an address nobody holds is refused before Stalwart looks at it.
+- Register the plain address. Stalwart matches the whole address, so it does not read a report mailed to `abuse+yahoo@`.
+- The report is still delivered to the mailbox. Mailroom keeps what the report says about the message; the message itself is only in that mailbox.
+
+Mailroom writes these addresses on the next **Sync Config** of a cluster that was set up before. On an external cluster it writes nothing: its operator sets **Reporting > Report Addresses** in Stalwart.
+
 ## 4. A Stalwart cluster
 
 A cluster is one or more Stalwart servers that Mailroom installs and configures over SSH. For development, one node with RocksDB is enough.
