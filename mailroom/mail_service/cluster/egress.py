@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now
 
-from mailroom.mail_service.cluster import dns, plan, quota, server_token
+from mailroom.mail_service.cluster import dns, plan, quota, server_token, warmup
 from mailroom.mail_service.cluster.push import recorded_failure, resync_cluster
 from mailroom.mail_service.stalwart import has_credentials
 from mailroom.mail_service.stalwart.directory import dkim_management_payload
@@ -260,6 +260,30 @@ def apply_pool_changes_job(pool: str, new_port_on: list[str]) -> None:
             open_relay_port(gateway, doc.relay_port)
 
 
+def queue_gateway_push(gateway: str) -> None:
+    """A warm-up changed what the gateway sends from which address: its config is pushed in a job
+    after commit. Jobs queued meanwhile for the same gateway are one push, which reads the state
+    when it runs."""
+
+    if frappe.flags.do_not_enqueue:
+        push_active_gateway(gateway)
+        return
+    frappe.enqueue(
+        push_active_gateway,
+        gateway=gateway,
+        queue="long",
+        job_id=f"push-gateway-{gateway}",
+        deduplicate=True,
+        enqueue_after_commit=True,
+    )
+
+
+def push_active_gateway(gateway: str) -> None:
+    doc = frappe.get_doc("Egress Gateway", gateway)
+    if doc.status == "Active":  # provisioning pushes the whole plan
+        doc.push_config()
+
+
 def open_relay_port(gateway: Document, port: int) -> None:
     """The listener is live once the config is pushed, but ufw on the gateway only learned the
     ports it had at provisioning; a job opens the new one so mail does not queue silently."""
@@ -431,10 +455,15 @@ def pool_connection_plan(pool: Document, addresses: list[Document], ehlo_hostnam
     the message arrived on and the MX host are. Addresses kept for some MX hosts get a strategy
     for each list of suffixes, checked first; the rest take every other MX host. The pool's own
     strategy is listed first, since the gateway's own mail falls back to the first strategy.
+    Warming addresses are out of the rotation, and their rules go before all others.
     """
 
+    warming = warmup.get_warming_addresses(pool.name)
+    rotation = [a for a in addresses if a.ip_address not in warming]
+    if all(a.mx_suffixes for a in rotation):
+        rotation, warming = addresses, {}  # no other address here can take the pool's mail
     groups: dict[tuple[str, ...], list[Document]] = {}
-    for address in addresses:
+    for address in rotation:
         groups.setdefault(address.mx_suffixes, []).append(address)
     port = f"received_via_port == {pool.relay_port}"
     description = f"{POOL_STRATEGY_DESCRIPTION} {pool.pool_name}"
@@ -447,6 +476,26 @@ def pool_connection_plan(pool: Document, addresses: list[Document], ehlo_hostnam
         hosts = " || ".join(f"ends_with(mx, '{suffix}')" for suffix in suffixes)
         rules.append({"if": f"{port} && ({hosts})", "then": f"'{name}'"})
     rules.append({"if": port, "then": f"'{pool.pool_name}'"})
+    warmup_strategies, warmup_rules = warmup_connection_plan(pool, addresses, warming, ehlo_hostname)
+    strategies.update(warmup_strategies)
+    return strategies, warmup_rules + rules
+
+
+def warmup_connection_plan(
+    pool: Document, addresses: list[Document], warming: dict[str, list[str]], ehlo_hostname: str
+) -> tuple[dict, list]:
+    """A strategy for each warming address that has domains today, and the rule that sends only
+    their mail from it."""
+
+    port = f"received_via_port == {pool.relay_port}"
+    strategies, rules = {}, []
+    sending = [a for a in addresses if warming.get(a.ip_address)]
+    for number, address in enumerate(sorted(sending, key=lambda a: a.ip_address), start=1):
+        name = f"{pool.pool_name}-warmup{number}"
+        description = f"{POOL_STRATEGY_DESCRIPTION} {pool.pool_name} warm-up of {address.ip_address}"
+        strategies[name] = connection_strategy(name, description, [address], ehlo_hostname)
+        senders = " || ".join(f"sender_domain == '{d}'" for d in warming[address.ip_address])
+        rules.append({"if": f"{port} && ({senders})", "then": f"'{name}'"})
     return strategies, rules
 
 

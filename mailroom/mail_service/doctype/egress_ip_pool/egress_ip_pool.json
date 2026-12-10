@@ -93,6 +93,11 @@
    "group": "DNS",
    "link_doctype": "DNS Record",
    "link_fieldname": "managed_by"
+  },
+  {
+   "group": "Warm-up",
+   "link_doctype": "Egress IP Warmup",
+   "link_fieldname": "egress_pool"
   }
  ],
  "modified": "2026-10-28 18:15:24.800932",

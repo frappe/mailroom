@@ -1,0 +1,171 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 19:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "ip_address",
+  "egress_pool",
+  "gateway",
+  "column_break_address",
+  "status",
+  "status_reason",
+  "progress_section",
+  "warmup_day",
+  "daily_limit",
+  "sent_today",
+  "column_break_progress",
+  "started_on",
+  "last_evaluated_date",
+  "domains_section",
+  "domains",
+  "history_section",
+  "days"
+ ],
+ "fields": [
+  {
+   "description": "An address of an Egress IP Pool, without MX hosts. Cannot be changed after save.",
+   "fieldname": "ip_address",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "IP Address",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "egress_pool",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Egress IP Pool",
+   "options": "Egress IP Pool",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gateway",
+   "fieldtype": "Link",
+   "label": "Gateway",
+   "options": "Egress Gateway",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_address",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Warming",
+   "description": "Warming: it sends only for its domains. Paused: it sends nothing. Completed: it is back in its pool's rotation.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Warming\nPaused\nCompleted",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status_reason",
+   "fieldtype": "Small Text",
+   "label": "Status Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "progress_section",
+   "fieldtype": "Section Break",
+   "label": "Progress"
+  },
+  {
+   "default": "0",
+   "description": "Healthy days so far. A back-off moves it to the step before.",
+   "fieldname": "warmup_day",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Warm-up Day",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "daily_limit",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Daily Limit",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Recipients its domains sent today (UTC), from Mail Usage.",
+   "fieldname": "sent_today",
+   "fieldtype": "Int",
+   "label": "Sent Today",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_progress",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "started_on",
+   "fieldtype": "Date",
+   "label": "Started On (UTC)",
+   "read_only": 1
+  },
+  {
+   "description": "The last UTC day whose results moved the warm-up.",
+   "fieldname": "last_evaluated_date",
+   "fieldtype": "Date",
+   "label": "Last Evaluated Date",
+   "read_only": 1
+  },
+  {
+   "description": "The sender domains it sends for today. Cleared when it reaches the daily limit.",
+   "fieldname": "domains_section",
+   "fieldtype": "Section Break",
+   "label": "Domains"
+  },
+  {
+   "fieldname": "domains",
+   "fieldtype": "Table",
+   "label": "Domains",
+   "options": "Egress IP Warmup Domain",
+   "read_only": 1
+  },
+  {
+   "fieldname": "history_section",
+   "fieldtype": "Section Break",
+   "label": "History"
+  },
+  {
+   "fieldname": "days",
+   "fieldtype": "Table",
+   "label": "Days",
+   "options": "Egress IP Warmup Day",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-09 19:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Mail Service",
+ "name": "Egress IP Warmup",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

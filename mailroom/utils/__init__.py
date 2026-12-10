@@ -36,6 +36,8 @@ CONFIG_KEYS = (
     "delivery_test_retention_days",
     "blocklist_nameservers",
     "blocklist_check_retention_days",
+    "warmup_max_bounce_rate",
+    "warmup_max_complaint_rate",
     "enable_telemetry",
     "telemetry_retention_days",
     "server_requests_per_minute",

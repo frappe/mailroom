@@ -210,6 +210,18 @@
   {
    "child": 0,
    "collapsible": 1,
+   "icon": "thermometer",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "IP Warm-ups",
+   "link_to": "Egress IP Warmup",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
    "icon": "swatch-book",
    "indent": 0,
    "keep_closed": 0,
@@ -260,6 +272,18 @@
    "keep_closed": 0,
    "label": "Tenant Limit Steps",
    "link_to": "Mail Tenant Limit Step",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "trending-up",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "IP Warm-up Steps",
+   "link_to": "Egress IP Warmup Step",
    "link_type": "DocType",
    "show_arrow": 0,
    "type": "Link"

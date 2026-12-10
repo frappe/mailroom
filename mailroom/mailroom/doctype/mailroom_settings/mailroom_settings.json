@@ -29,6 +29,10 @@
   "blocklist_nameservers",
   "column_break_blocklist",
   "spamhaus_dqs_key",
+  "ip_warmup_section",
+  "warmup_max_bounce_rate",
+  "column_break_ip_warmup",
+  "warmup_max_complaint_rate",
   "stalwart_tab",
   "versions_section",
   "stalwart_version",
@@ -234,6 +238,34 @@
    "fieldname": "spamhaus_dqs_key",
    "fieldtype": "Password",
    "label": "Spamhaus DQS Key"
+  },
+  {
+   "fieldname": "ip_warmup_section",
+   "fieldtype": "Section Break",
+   "label": "IP Warm-up",
+   "description": "A warming Egress IP Pool address backs off a step after a UTC day over either rate."
+  },
+  {
+   "default": "5",
+   "description": "Recipients that failed, of those its domains sent. A domain over it is not picked.",
+   "fieldname": "warmup_max_bounce_rate",
+   "fieldtype": "Percent",
+   "label": "Max Bounce Rate",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_ip_warmup",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0.3",
+   "description": "ARF complaints (abuse, fraud) about mail from the address, of the recipients its domains sent.",
+   "fieldname": "warmup_max_complaint_rate",
+   "fieldtype": "Percent",
+   "label": "Max Complaint Rate",
+   "non_negative": 1,
+   "reqd": 1
   },
   {
    "fieldname": "stalwart_tab",
@@ -471,7 +503,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-10 00:30:00.000000",
+ "modified": "2026-12-09 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",
