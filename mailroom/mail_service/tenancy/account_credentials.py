@@ -2,8 +2,8 @@
 
 A row without a credential id is created on the cluster when the account saves and its secret is
 shown once; a row taken out is revoked once the save commits. The description "Suite Cloud"
-is reserved: an earlier Mailroom minted the tenant's own login, and an operator's API key, under
-it. Such a credential is listed first, cannot be renamed, and is revoked like any other.
+is reserved for the tenant's login, an app password that exists once the tenant asks for it; an
+API key with it is one an operator minted before. Either is listed first.
 """
 
 import ipaddress
@@ -64,9 +64,13 @@ def validate(doc) -> None:
             if was and was.description == SITE_LOGIN != row.description:
                 frappe.throw(_("The {0} {1} cannot be renamed.").format(SITE_LOGIN, kind.label))
             renamed = was is not None and was.description != SITE_LOGIN
-            if row.description == SITE_LOGIN and (renamed or not row.credential_id):
+            if (
+                row.description == SITE_LOGIN
+                and not row.flags.site_login
+                and (renamed or not row.credential_id)
+            ):
                 frappe.throw(
-                    _("{0} is reserved for the {1} an earlier Mailroom made.").format(SITE_LOGIN, kind.label)
+                    _("{0} is reserved for the {1} Mailroom mints itself.").format(SITE_LOGIN, kind.label)
                 )
 
         limit = doc.quota_map().get(kind.quota)
@@ -120,6 +124,20 @@ def as_ip(text: str) -> str:
 
 
 # --- cluster ------------------------------------------------------------------------------------
+
+
+def rotate_site_login(doc, kind: Kind) -> str:
+    """Mints the SITE_LOGIN credential anew; the previous one is revoked once the save commits."""
+
+    if not doc.enabled:
+        frappe.throw(_("Enable the account before changing its {0}.").format(kind.plural))
+    if doc.stalwart_id and not doc.get(kind.field):
+        load(doc, kind)  # an account mirrored for the first time: the old credential must be known to go
+    doc.set(kind.field, [r for r in doc.get(kind.field) if r.description != SITE_LOGIN])
+    doc.append(kind.field, {"description": SITE_LOGIN}).flags.site_login = True
+    doc.flags.secrets_in_response = True
+    doc.save(ignore_permissions=True)
+    return site_login_secret(doc, kind)
 
 
 def push(doc, before) -> None:
@@ -298,3 +316,8 @@ def row_by_id(doc, kind: Kind, credential_id: str):
 
 def find_row(doc, kind: Kind, credential_id: str):
     return next((r for r in doc.get(kind.field) if r.credential_id == credential_id), None)
+
+
+def site_login_secret(doc, kind: Kind) -> str:
+    row = next(r for r in doc.get(kind.field) if r.description == SITE_LOGIN)
+    return doc.flags.credential_secrets[row.name]

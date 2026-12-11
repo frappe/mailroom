@@ -29,17 +29,6 @@ from mailroom.tests.fixtures import ROOT_DOMAIN
 from mailroom.utils import clear_config_cache, user_context
 
 
-def plant_site_login(stored: dict) -> str:
-    """An app password an earlier Mailroom minted as the tenant's login, held only by the cluster."""
-
-    stored["ap-site-login"] = {
-        "id": "ap-site-login",
-        "description": "Suite Cloud",
-        "createdAt": "2026-01-01T00:00:00Z",
-    }
-    return "ap-site-login"
-
-
 class TenancyTestCase(IntegrationTestCase):
     """A cluster, a fake Stalwart behind it and a site; directory docs push to the fake."""
 
@@ -907,6 +896,17 @@ class TestMailAccount(TenancyTestCase):
         account.set_enabled(True)
         self.assertEqual(self.fake.get("Account", account.stalwart_id)["roles"], {"@type": "User"})
 
+        # The site's login is rotated on demand and never stored.
+        first = account.mint_app_password()
+        self.assertTrue(first.startswith("apppassword-"))
+        second = account.mint_app_password()
+        self.assertNotEqual(first, second)
+        self.assertEqual(stored_credential_fields(account.name), [])
+        frappe.db.after_commit.run()  # the old credential goes only once the new one is committed
+        stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
+        self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
+        self.assertEqual(account.api_keys, [])
+
         # A blank reset generates a password; a typed one is pushed as given; none is stored.
         generated = account.reset_password()
         self.assertGreaterEqual(len(generated), 20)
@@ -926,11 +926,10 @@ class TestMailAccount(TenancyTestCase):
 
     def test_app_passwords_mirror_the_cluster(self) -> None:
         account = self.make_account("carol@acme.com")
-        # An account starts without an app password; a login an earlier Mailroom made is mirrored.
+        # An account starts without an app password; the site's login exists once it is asked for.
         stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
         self.assertEqual((account.app_passwords, stored), ([], {}))
-        plant_site_login(stored)
-        account.run_method("onload")
+        secret = account.mint_app_password()
         account = frappe.get_doc("Mail Account", account.name)
         login = account.app_passwords[0]
         self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
@@ -960,7 +959,7 @@ class TestMailAccount(TenancyTestCase):
         frappe.db.after_commit.run()
         self.assertNotIn(phone.credential_id, stored)
 
-        # Bad IPs stop before the cluster; the site's login is never renamed, but it can be revoked.
+        # Bad IPs stop before the cluster; the site's login is rotated, never renamed.
         for allowed_ips, refusal in (("not-an-ip", "not an IP"), ("10.0.0.0/7", "too wide")):
             account.append("app_passwords", {"description": "Bad", "allowed_ips": allowed_ips})
             self.assertRaisesRegex(frappe.ValidationError, refusal, account.save)
@@ -968,11 +967,11 @@ class TestMailAccount(TenancyTestCase):
         account.app_passwords[0].description = "Renamed"
         self.assertRaisesRegex(frappe.ValidationError, "cannot be renamed", account.save)
         account.reload()
-        account.remove(account.app_passwords[0])
-        account.save()
+        rotated = account.mint_app_password()
+        self.assertNotEqual(rotated, secret)
         frappe.db.after_commit.run()
-        self.assertEqual(stored, {})
-        self.assertEqual(login.description, "Suite Cloud")
+        self.assertNotIn(login.credential_id, stored)
+        self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
 
     def test_app_password_limit_counts_the_login(self) -> None:
         account = self.make_account("dave@acme.com")
@@ -1002,32 +1001,34 @@ class TestMailAccount(TenancyTestCase):
             ["Phone", "Laptop"],
         )
 
-        # A save mints no login.
+        # A save mints no login, and a full account has no room for one.
         account.save()
         self.assertEqual([r.description for r in account.app_passwords], ["Phone", "Laptop"])
+        self.assertRaisesRegex(frappe.ValidationError, "at most 2", account.mint_app_password)
         self.assertEqual(sorted(c["description"] for c in stored.values()), ["Laptop", "Phone"])
 
     def test_first_mirror_knows_what_the_cluster_holds(self) -> None:
         # An account from before the tables: the database has no rows, the cluster has the login.
         account = self.make_account("grace@acme.com")
+        account.mint_app_password()
         stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
+        old_id = account.app_passwords[0].credential_id
         stored["ap-phone"] = {"id": "ap-phone", "description": "Phone", "createdAt": "2026-02-01T00:00:00Z"}
-        login_id = plant_site_login(stored)
         frappe.db.delete("Mail Credential", {"parent": account.name})
 
-        # The form adopts both, the login first; a save keeps them on the cluster.
+        # Rotation replaces the old login instead of adopting it, and the other rows are kept.
         account = frappe.get_doc("Mail Account", account.name)
-        account.run_method("onload")
+        secret = account.mint_app_password()
+        self.assertTrue(secret.startswith("apppassword-"))
         self.assertEqual([r.description for r in account.app_passwords], ["Suite Cloud", "Phone"])
-        account.save()
         frappe.db.after_commit.run()
-        self.assertEqual(sorted(stored), ["ap-phone", login_id])
+        self.assertNotIn(old_id, stored)
+        self.assertEqual(sorted(c["description"] for c in stored.values()), ["Phone", "Suite Cloud"])
 
     def test_a_disabled_account_keeps_its_mirrored_credentials(self) -> None:
         # The disabled role leaves the account no session, so its credentials cannot be reached.
         account = self.make_account("ivan@acme.com")
-        plant_site_login(self.fake.objects[f"AppPassword:{account.stalwart_id}"])
-        account.run_method("onload")
+        account.mint_app_password()
         account.set_enabled(False)
         account = frappe.get_doc("Mail Account", account.name)
         with patch("frappe.log_error") as log_error:
@@ -1037,6 +1038,8 @@ class TestMailAccount(TenancyTestCase):
 
         account.append("app_passwords", {"description": "Phone"})
         self.assertRaisesRegex(frappe.ValidationError, "Enable the account", account.save)
+        account.reload()
+        self.assertRaisesRegex(frappe.ValidationError, "Enable the account", account.mint_app_password)
         account.reload()
 
         account.display_name = "Ivan"

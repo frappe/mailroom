@@ -13,6 +13,7 @@ from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
 from mailroom.mail_service.tenancy import account_credentials, quotas, send_limits, status_sync, sync
+from mailroom.mail_service.tenancy.account_credentials import APP_PASSWORDS
 from mailroom.mail_service.tenancy.addresses import (
     assert_address_available,
     assert_domain_live,
@@ -271,6 +272,11 @@ class MailAccount(QuotaHolder, Document):
         return password
 
     # --- Mailroom credentials ---------------------------------------------------------------
+
+    def mint_app_password(self) -> str:
+        """Mints the tenant's login; the one minted before it is revoked once the save commits."""
+
+        return account_credentials.rotate_site_login(self, APP_PASSWORDS)
 
     def account_client(self):
         """Acts as the account itself (master-user login): app passwords and API keys need that."""

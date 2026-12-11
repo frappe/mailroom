@@ -524,6 +524,11 @@ class TestDirectoryApi(TenantApiTestCase):
         # An account has no app password until the tenant asks for one.
         self.assertNotIn("app_password", account)
         self.assertEqual(accounts.list_app_passwords("alice@acme.com")["items"], [])
+        login = accounts.rotate_app_password("alice@acme.com")["app_password"]
+        self.assertTrue(login.startswith("apppassword-"))
+        listed = accounts.list_app_passwords("alice@acme.com")["items"]
+        self.assertEqual([p["description"] for p in listed], ["Suite Cloud"])
+        self.assertNotIn("secret", listed[0])
 
         # Allowed IPs go to the cluster in its own form: a network by its first address, a single
         # address without a prefix, and each of them once.
@@ -559,17 +564,14 @@ class TestDirectoryApi(TenantApiTestCase):
         accounts.delete_app_password("alice@acme.com", created["id"])
         self.assertEqual(frappe.local.response["http_status_code"], 204)
         frappe.db.after_commit.run()
-        self.assertEqual(live, {})
-        # The login an earlier Mailroom made is listed without its secret, and deleted like any other.
-        live["ap-login"] = {
-            "id": "ap-login",
-            "description": "Suite Cloud",
-            "createdAt": "2026-01-01T00:00:00Z",
-        }
-        listed = accounts.list_app_passwords("alice@acme.com")["items"]
-        self.assertEqual([p["description"] for p in listed], ["Suite Cloud"])
-        self.assertNotIn("secret", listed[0])
-        accounts.delete_app_password("alice@acme.com", "ap-login")
+        self.assertNotIn(created["id"], live)
+        # A rotation replaces the site's own login, which can also be deleted like any other.
+        rotated = accounts.rotate_app_password("alice@acme.com")["app_password"]
+        self.assertNotEqual(rotated, login)
+        frappe.db.after_commit.run()
+        self.assertEqual([c["description"] for c in live.values()], ["Suite Cloud"])
+        self.assertNotIn(listed[0]["id"], live)
+        accounts.delete_app_password("alice@acme.com", next(iter(live)))
         frappe.db.after_commit.run()
         self.assertEqual(live, {})
 
