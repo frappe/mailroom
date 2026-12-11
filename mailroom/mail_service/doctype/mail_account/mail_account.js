@@ -9,8 +9,6 @@ frappe.ui.form.on('Mail Account', {
 	refresh(frm) {
 		if (frm.doc.__islocal) return
 		frm.add_custom_button(__('Reset Password'), () => frm.trigger('reset_password'), __('Credentials'))
-		frm.add_custom_button(__('Rotate App Password'), () => frm.trigger('rotate_app_password'), __('Credentials'))
-		frm.add_custom_button(__('Rotate API Key'), () => frm.trigger('rotate_api_key'), __('Credentials'))
 		frm.trigger('show_send_usage')
 	},
 
@@ -55,22 +53,6 @@ frappe.ui.form.on('Mail Account', {
 			},
 		})
 		dialog.show()
-	},
-
-	rotate_app_password(frm) {
-		frappe.confirm(__('Mint a new app password for this account and revoke the current one? The tenant must be given the new one.'), () => {
-			frm.events.call(frm, 'rotate_app_password', {}, __('Rotating...'), (secret) => {
-				frm.events.reveal(__('App Password'), secret, __('Shown once; the previous app password no longer works.'))
-			})
-		})
-	},
-
-	rotate_api_key(frm) {
-		frappe.confirm(__('Mint a new API key for this account and revoke the current one?'), () => {
-			frm.events.call(frm, 'rotate_api_key', {}, __('Rotating...'), (key) => {
-				frm.events.reveal(__('API Key'), key, __('Shown once; the previous key no longer works.'))
-			})
-		})
 	},
 
 	reveal(title, secret, note) {
