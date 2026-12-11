@@ -12,7 +12,6 @@ Module `mailroom.api.mail.accounts`, plus `mail.meta.get_account_options`. The c
 | `mail.accounts.update_account` | PATCH | Changes the name, description, quotas, send limits, locale, time zone or receiving |
 | `mail.accounts.set_account_enabled` | PUT | Enables or disables login and delivery |
 | `mail.accounts.set_password` | PUT | Sets the account's own password |
-| `mail.accounts.rotate_app_password` | POST | Makes the tenant's own app password, and replaces the one made before |
 | `mail.accounts.list_app_passwords` | GET | The account's app passwords, without secrets |
 | `mail.accounts.create_app_password` | POST | Creates an app password, returned once |
 | `mail.accounts.update_app_password` | PATCH | Changes the description, expiry or allowed IPs of one |
@@ -132,7 +131,7 @@ Answers the account's history, newest first, as far back as Mailroom keeps it (t
 | `disable_receiving` | boolean | `false` | Send-only: the account logs in and sends, and mail addressed to it bounces |
 | `daily_send_limit` | integer | the tenant's default | Recipients per UTC day, one of the tenant object's `send_limits`. See send limits |
 
-Answers 201 with the account object. The account has no app password and no API key: `rotate_app_password` or `create_app_password` makes one when the tenant asks. Mailroom does not store the account's own password, and without a `password` the account has none until `set_password` gives it one. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
+Answers 201 with the account object. The account has no app password and no API key: `create_app_password` makes one when the tenant asks. Mailroom does not store the account's own password, and without a `password` the account has none until `set_password` gives it one. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
 
 ## `update_account`
 
@@ -148,7 +147,7 @@ Takes `email` and `password` (at least 8 characters). Answers 200 with `{"data":
 
 ## App passwords and API keys
 
-An app password is a login for the account's mail clients; an API key is a Bearer token for its JMAP access. The cluster holds both; Mailroom keeps their descriptions and never a secret. A new account has neither. The description `Suite Cloud` is reserved: the app password with it is the tenant's own login, which exists only after a call to `rotate_app_password`, and an API key with it is one a Mailroom operator minted before. Creating a credential with that description, or renaming one to it, is a 422. The account's `maxAppPasswords` and `maxApiKeys` quotas, 10 each unless `quotas` set another value, count the tenant's login too; one more is a 422.
+An app password is a login for the account's mail clients; an API key is a Bearer token for its JMAP access. The cluster holds both; Mailroom keeps their descriptions and never a secret. A new account has neither. The description `Suite Cloud` is reserved: an earlier Mailroom minted the tenant's own login, and an operator's API key, under it. Such a credential is listed first and can be deleted, but not renamed. Creating a credential with that description, or renaming one to it, is a 422. The account's `maxAppPasswords` and `maxApiKeys` quotas, 10 each unless `quotas` set another value, count such a credential too; one more is a 422.
 
 ```json
 {
@@ -164,11 +163,10 @@ The methods come in two sets, `*_app_password` and `*_api_key`, with the same pa
 
 | Method | Parameters | Answer |
 | --- | --- | --- |
-| `list_app_passwords`, `list_api_keys` | `email` | `{"items": [...]}` as the cluster holds them, the tenant's login first |
+| `list_app_passwords`, `list_api_keys` | `email` | `{"items": [...]}` as the cluster holds them, a `Suite Cloud` credential first |
 | `create_app_password`, `create_api_key` | `email`, `description` (app passwords default to `Suite`), `expires_at` (ISO 8601, optional), `allowed_ips` (JSON array, optional) | 201 with the object plus `secret`, returned once |
 | `update_app_password`, `update_api_key` | `email`, `id` and any of `description`, `expires_at`, `allowed_ips`; an empty value clears it | The object |
 | `delete_app_password`, `delete_api_key` | `email`, `id` | 204 |
-| `rotate_app_password` | `email` | `{"app_password": "…"}`, returned once. It makes the tenant's login, and the login that an earlier call made stops working |
 
 An unknown `id` is a 404.
 

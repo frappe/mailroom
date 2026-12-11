@@ -208,15 +208,6 @@ def set_password(email: str, password: str) -> None:
     doc.set_password(password)
 
 
-@frappe.whitelist(methods=["POST"])
-@tenant_api
-def rotate_app_password(email: str) -> dict:
-    """Mints the tenant's own app password for the account and returns it once. The one that an
-    earlier call minted is revoked."""
-
-    return {"app_password": owned("Mail Account", email, for_update=True).mint_app_password()}
-
-
 @frappe.whitelist(methods=["GET"])
 @tenant_api
 def list_app_passwords(email: str) -> dict:
