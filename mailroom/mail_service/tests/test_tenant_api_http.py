@@ -63,7 +63,7 @@ class TestHttpContract(HttpTestCase):
             ("GET", "mail.accounts.get_account", {"email": "nobody@acme.com"}, 404, "DoesNotExistError"),
             ("GET", "mail.accounts.get_quotas", {"emails": "a@x.com, b@x.com"}, 400, "InvalidInputError"),
             ("POST", "mail.accounts.create_account", {"email": "x", "password": "p"}, 422, "ValidationError"),
-            ("POST", "mail.accounts.create_account", {"email": "x"}, 400, "InvalidInputError"),
+            ("POST", "mail.accounts.create_account", {"password": "secret-pw"}, 400, "InvalidInputError"),
         )
         for verb, method, params, status, type_ in cases:
             with self.subTest(method):
@@ -73,9 +73,9 @@ class TestHttpContract(HttpTestCase):
                 self.assertTrue(error["message"])
 
     def test_an_error_carries_only_its_type_and_message(self) -> None:
-        _, body = self.request("POST", "mail.accounts.create_account", email="x")
+        _, body = self.request("POST", "mail.accounts.create_account", password="secret-pw")
         error = body["errors"][0]
-        self.assertEqual(error["message"], "The password field is required.")
+        self.assertEqual(error["message"], "The email field is required.")
         self.assertEqual(set(error) - {"exception"}, {"type", "message"})
 
     def test_a_taken_address_is_a_409_in_plain_words(self) -> None:

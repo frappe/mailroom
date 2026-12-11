@@ -212,7 +212,7 @@ class MailAccount(QuotaHolder, Document):
         return Account(
             name=self.email.split("@", 1)[0],
             domain_id=sync.domain_stalwart_id(self.domain),
-            password=password or frappe.generate_hash(length=24),
+            password=password,
             member_group_ids=sync.group_ids(self),
             disabled_permissions=sync.disabled_permissions(self),
             aliases=sync.aliases(self),
