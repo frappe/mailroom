@@ -119,7 +119,7 @@ Answers the account's history, newest first, as far back as Mailroom keeps it (t
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `email` | string, required | | On an active domain of the tenant |
-| `password` | string, required | | At least 8 characters; never stored by Mailroom |
+| `password` | string | | At least 8 characters; never stored by Mailroom. Left out, the account has no password of its own and signs in only with its app passwords and API keys |
 | `display_name` | string | | |
 | `description` | string | | |
 | `aliases` | array | | See aliases |
@@ -132,7 +132,7 @@ Answers the account's history, newest first, as far back as Mailroom keeps it (t
 | `disable_receiving` | boolean | `false` | Send-only: the account logs in and sends, and mail addressed to it bounces |
 | `daily_send_limit` | integer | the tenant's default | Recipients per UTC day, one of the tenant object's `send_limits`. See send limits |
 
-Answers 201 with the account object. The account has no app password and no API key: `rotate_app_password` or `create_app_password` makes one when the tenant asks. Mailroom does not store the account's own password. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
+Answers 201 with the account object. The account has no app password and no API key: `rotate_app_password` or `create_app_password` makes one when the tenant asks. Mailroom does not store the account's own password, and without a `password` the account has none until `set_password` gives it one. An inactive domain, a reached limit or a send limit not in `send_limits` is a 422; a send limit the tenant may not set is a 403; a taken address is a 409; an unknown group or list is a 404.
 
 ## `update_account`
 
@@ -148,7 +148,7 @@ Takes `email` and `password` (at least 8 characters). Answers 200 with `{"data":
 
 ## App passwords and API keys
 
-An app password is a login for the account's mail clients; an API key is a Bearer token for its JMAP access. The cluster holds both; Mailroom keeps their descriptions and never a secret. A new account has neither. The description `Suite Cloud` is reserved: the app password with it is the tenant's own login, which exists only after a call to `rotate_app_password`, and an API key with it exists only when a Mailroom operator mints one. Creating a credential with that description, or renaming one to it, is a 422. The account's `maxAppPasswords` and `maxApiKeys` quotas, 10 each unless `quotas` set another value, count the tenant's login too; one more is a 422.
+An app password is a login for the account's mail clients; an API key is a Bearer token for its JMAP access. The cluster holds both; Mailroom keeps their descriptions and never a secret. A new account has neither. The description `Suite Cloud` is reserved: the app password with it is the tenant's own login, which exists only after a call to `rotate_app_password`, and an API key with it is one a Mailroom operator minted before. Creating a credential with that description, or renaming one to it, is a 422. The account's `maxAppPasswords` and `maxApiKeys` quotas, 10 each unless `quotas` set another value, count the tenant's login too; one more is a 422.
 
 ```json
 {

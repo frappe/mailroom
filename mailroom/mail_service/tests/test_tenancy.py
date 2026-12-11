@@ -896,28 +896,16 @@ class TestMailAccount(TenancyTestCase):
         account.set_enabled(True)
         self.assertEqual(self.fake.get("Account", account.stalwart_id)["roles"], {"@type": "User"})
 
-        # The site's login and the API key are rotated on demand and never stored.
+        # The site's login is rotated on demand and never stored.
         first = account.mint_app_password()
         self.assertTrue(first.startswith("apppassword-"))
-        second = account.rotate_app_password()
+        second = account.mint_app_password()
         self.assertNotEqual(first, second)
         self.assertEqual(stored_credential_fields(account.name), [])
         frappe.db.after_commit.run()  # the old credential goes only once the new one is committed
         stored = self.fake.objects[f"AppPassword:{account.stalwart_id}"]
         self.assertEqual([c["description"] for c in stored.values()], ["Suite Cloud"])
-
-        # No API key exists until an operator rotates one; it then shows as the first row.
         self.assertEqual(account.api_keys, [])
-        key = account.rotate_api_key()
-        self.assertTrue(key.startswith("apikey-"))
-        self.assertEqual(stored_credential_fields(account.name), [])
-        self.assertIn(key, self.fake.tokens)
-        self.assertEqual([r.description for r in account.api_keys], ["Suite Cloud"])
-        frappe.db.after_commit.run()
-        self.assertNotEqual(account.rotate_api_key(), key)
-        frappe.db.after_commit.run()
-        keys = self.fake.objects[f"ApiKey:{account.stalwart_id}"]
-        self.assertEqual(len(keys), 1)
 
         # A blank reset generates a password; a typed one is pushed as given; none is stored.
         generated = account.reset_password()
@@ -977,9 +965,9 @@ class TestMailAccount(TenancyTestCase):
             self.assertRaisesRegex(frappe.ValidationError, refusal, account.save)
             account.reload()
         account.app_passwords[0].description = "Renamed"
-        self.assertRaisesRegex(frappe.ValidationError, "Rotate", account.save)
+        self.assertRaisesRegex(frappe.ValidationError, "cannot be renamed", account.save)
         account.reload()
-        rotated = account.rotate_app_password()
+        rotated = account.mint_app_password()
         self.assertNotEqual(rotated, secret)
         frappe.db.after_commit.run()
         self.assertNotIn(login.credential_id, stored)
@@ -1030,7 +1018,7 @@ class TestMailAccount(TenancyTestCase):
 
         # Rotation replaces the old login instead of adopting it, and the other rows are kept.
         account = frappe.get_doc("Mail Account", account.name)
-        secret = account.rotate_app_password()
+        secret = account.mint_app_password()
         self.assertTrue(secret.startswith("apppassword-"))
         self.assertEqual([r.description for r in account.app_passwords], ["Suite Cloud", "Phone"])
         frappe.db.after_commit.run()
@@ -1051,7 +1039,7 @@ class TestMailAccount(TenancyTestCase):
         account.append("app_passwords", {"description": "Phone"})
         self.assertRaisesRegex(frappe.ValidationError, "Enable the account", account.save)
         account.reload()
-        self.assertRaisesRegex(frappe.ValidationError, "Enable the account", account.rotate_api_key)
+        self.assertRaisesRegex(frappe.ValidationError, "Enable the account", account.mint_app_password)
         account.reload()
 
         account.display_name = "Ivan"
@@ -1090,19 +1078,13 @@ class TestMailAccount(TenancyTestCase):
         self.assertRaisesRegex(frappe.ValidationError, "reserved", account.save)
         account.reload()
 
-        # Rows travel like app passwords; the operator's rotation adds the Mailroom key on top.
+        # Rows travel like app passwords.
         account.append("api_keys", {"description": "Reporting", "expires_at": "2027-01-01 00:00:00"})
         account.save()
         reporting = account.api_keys[0]
         keys = self.fake.objects[f"ApiKey:{account.stalwart_id}"]
         self.assertTrue(keys[reporting.credential_id]["expiresAt"].startswith("20"))
         self.assertIn(account.flags.credential_secrets[reporting.name], self.fake.tokens)
-        account.rotate_api_key()
-        self.assertEqual([r.description for r in account.api_keys], ["Suite Cloud", "Reporting"])
-        account.remove(reporting)
-        account.save()
-        frappe.db.after_commit.run()
-        self.assertEqual([k["description"] for k in keys.values()], ["Suite Cloud"])
 
         account.quotas = [row for row in account.quotas if row.quota != "maxApiKeys"]
         account.append("quotas", {"quota": "maxApiKeys", "value": 1})

@@ -94,7 +94,7 @@ def get_quotas(emails: list[str] | str) -> dict:
 @tenant_api
 def create_account(
     email: str,
-    password: str,
+    password: str | None = None,
     display_name: str | None = None,
     description: str | None = None,
     aliases: list | str | None = None,
@@ -107,11 +107,13 @@ def create_account(
     disable_receiving: bool = False,
     daily_send_limit: int | None = None,
 ) -> dict:
-    """``disable_receiving`` makes the account send-only: mail addressed to it bounces. The daily
-    send limit counts recipients per UTC day and is one of the tenant's ``send_limits``; left out,
-    the tenant's default applies."""
+    """``password`` is the account's own; left out, the account has none, and clients sign in with
+    the app passwords and API keys the tenant creates for it. ``disable_receiving`` makes the
+    account send-only: mail addressed to it bounces. The daily send limit counts recipients per UTC
+    day and is one of the tenant's ``send_limits``; left out, the tenant's default applies."""
 
-    validate_password(password)
+    if password is not None:
+        validate_password(password)
 
     tenant = current_tenant()
     send_limit = get_send_limit(tenant, tenant.stalwart_cluster, daily_send_limit)

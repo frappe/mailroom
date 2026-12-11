@@ -2,8 +2,8 @@
 
 A row without a credential id is created on the cluster when the account saves and its secret is
 shown once; a row taken out is revoked once the save commits. The description "Suite Cloud"
-is reserved for the credential a rotation mints: the app password is the tenant's login, which
-exists once the tenant asks for it; the API key exists once an operator rotates it. Either is listed first.
+is reserved for the tenant's login, an app password that exists once the tenant asks for it; an
+API key with it is one an operator minted before. Either is listed first.
 """
 
 import ipaddress
@@ -62,7 +62,7 @@ def validate(doc) -> None:
             row.allowed_ips = "\n".join(parse_ips(row.allowed_ips))
             was = previous.get(row.credential_id)
             if was and was.description == SITE_LOGIN != row.description:
-                frappe.throw(_("Rotate the {0} {1} instead of renaming it.").format(SITE_LOGIN, kind.label))
+                frappe.throw(_("The {0} {1} cannot be renamed.").format(SITE_LOGIN, kind.label))
             renamed = was is not None and was.description != SITE_LOGIN
             if (
                 row.description == SITE_LOGIN

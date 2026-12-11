@@ -686,6 +686,25 @@ class TestDirectoryApi(TenantApiTestCase):
         unlimited = accounts.create_account("dave@acme.com", "secret-pw", disk_quota_gb=0)
         self.assertEqual(unlimited["disk_quota_gb"], 0)
 
+    def test_an_account_has_a_password_only_when_one_is_given(self) -> None:
+        domains.create_domain("acme.com")
+        self.verify("acme.com")
+
+        accounts.create_account("alice@acme.com")
+        accounts.create_account("bob@acme.com", "secret-pw")
+
+        self.assertEqual(self.fake.find("Account", name="alice")["credentials"], {})
+        self.assertEqual(
+            self.fake.find("Account", name="bob")["credentials"],
+            {"0": {"@type": "Password", "secret": "secret-pw"}},
+        )
+        # The tenant can still give a password-less account one later.
+        accounts.set_password("alice@acme.com", "later-pw")
+        self.assertEqual(
+            list(self.fake.find("Account", name="alice")["credentials"].values()),
+            [{"@type": "Password", "secret": "later-pw"}],
+        )
+
     def test_an_account_can_be_created_unable_to_receive(self) -> None:
         domains.create_domain("acme.com")
         self.verify("acme.com")
