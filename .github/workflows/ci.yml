@@ -47,7 +47,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: root
         ports:
           - 3306:3306
-        options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+        options: --tmpfs /var/lib/mysql:rw,size=2g --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
 
     steps:
       - name: Clone
@@ -81,12 +81,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-
 
-      - name: Install MariaDB Client
+      - name: Install MariaDB Client and Redis
         run: |
           # The runner's preinstalled Microsoft apt source intermittently returns 403; mariadb-client comes from Ubuntu.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt update
-          sudo apt-get install -y mariadb-client
+          sudo apt-get install -y mariadb-client redis-server
 
       # The delivery tests send mail through the release new clusters install. It is read from the
       # app default (DEFAULT_CONFIG), so that moving the pin moves this with it.
@@ -118,21 +118,40 @@ jobs:
         env:
           CI: "Yes"
 
+      - name: Restore test timings
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/test-timings.json
+          key: mailroom-timings-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: mailroom-timings-${{ matrix.name }}-
+
       - name: Run ${{ matrix.name }} Tests
         working-directory: /home/runner/frappe-bench
         run: |
+          bench set-config -g root_login root
+          bench set-config -g root_password root
           bench --site test_site set-config allow_tests true
-          status=0
+          : > "$RUNNER_TEMP/modules.txt"
           for file in "$GITHUB_WORKSPACE"/${{ matrix.tests }}/test_*.py; do
             rel="${file#"$GITHUB_WORKSPACE"/}"
-            module="$(echo "${rel%.py}" | tr / .)"
-            echo "::group::$module"
-            bench --site test_site run-tests --app mailroom --module "$module" || status=1
-            echo "::endgroup::"
+            echo "${rel%.py}" | tr / . >> "$RUNNER_TEMP/modules.txt"
           done
-          exit "$status"
+          bench --site test_site run-tests \
+            --app mailroom \
+            --module-list-path "$RUNNER_TEMP/modules.txt" \
+            --workers 3 \
+            --retries 1 \
+            --timings-path "$RUNNER_TEMP/test-timings.json" \
+            --write-timings "$RUNNER_TEMP/test-timings.json"
         env:
           TYPE: server
+
+      - name: Save test timings
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/test-timings.json
+          key: mailroom-timings-${{ matrix.name }}-${{ github.run_id }}
 
   lint:
     name: Ruff
