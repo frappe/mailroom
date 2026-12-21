@@ -127,8 +127,11 @@ def cluster_operations(cluster: Document) -> list[dict]:
             "host": pool.hostname,
             "port": pool.relay_port,
             "protocol": "smtp",
-            "authUsername": cluster.relay_username or "relay",
-            "authSecret": plan.secret_value(cluster.get_password("relay_password")),
+            "auth": {
+                "@type": "Basic",
+                "username": cluster.relay_username or "relay",
+                "secret": plan.secret_value(cluster.get_password("relay_password")),
+            },
             "implicitTls": False,
             "allowInvalidCerts": False,
         }

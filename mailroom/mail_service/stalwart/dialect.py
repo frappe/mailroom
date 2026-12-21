@@ -1,7 +1,8 @@
 """Names that differ between Stalwart releases.
 
-Mailroom writes every payload with Stalwart 1.0's names. A 0.16 server gets them renamed back, and
-its answers are renamed forward, so the rest of Mailroom reads one set of names. Taken from the
+Mailroom writes every payload with the newest names: 1.0's, and the relay ``auth`` object of 1.2.2.
+An older server gets them renamed back, and its answers are renamed forward, so the rest of
+Mailroom reads one set of names. Taken from the
 schema each release ships (``resources/schema/schema.json.gz`` at its tag), limited to what
 Mailroom writes or reads.
 """
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
     from frappe.model.document import Document
 
 FIRST_V1_VERSION = "v1.0.0"
+# A relay route's credentials are one ``auth`` object from here on, two properties before.
+RELAY_AUTH_VERSION = "v1.2.2"
 
 # The events Mailroom's WebHooks list that only one release line has; each server gets the rest.
 V0_ONLY_EVENTS = frozenset({"arc.sealer-not-found", "dns.build-error", "store.cache-entry-too-large"})
@@ -153,6 +156,10 @@ class Dialect:
 
         return self.is_v0
 
+    @property
+    def has_relay_auth_object(self) -> bool:
+        return not is_older_version(self.version, RELAY_AUTH_VERSION)
+
     def to_server(self, object_type: str, payload: dict, variant: str | None = None) -> dict:
         if object_type == "WebHook" and "events" in payload:
             unknown = V1_ONLY_EVENTS if self.is_v0 else V0_ONLY_EVENTS
@@ -160,11 +167,15 @@ class Dialect:
                 **payload,
                 "events": {e: on for e, on in payload["events"].items() if e not in unknown},
             }
+        if is_relay(object_type, payload, variant) and not self.has_relay_auth_object:
+            payload = flat_relay_auth(payload)
         if self.is_v0:
             return V0_NAMES.apply(object_type, payload, variant)
         return drop_v1_missing(payload, variant)
 
     def from_server(self, object_type: str, obj: dict) -> dict:
+        if is_relay(object_type, obj) and not self.has_relay_auth_object:
+            obj = nested_relay_auth(obj)
         return V1_NAMES.apply(object_type, obj) if self.is_v0 else obj
 
     def as_held(self, object_type: str, payload: dict) -> dict:
@@ -196,6 +207,34 @@ class Dialect:
         elif operation["@type"] == "update":
             operation["value"] = self.to_server(object_type, operation["value"])
         return operation
+
+
+def is_relay(object_type: str, payload: dict, variant: str | None = None) -> bool:
+    return object_type == "MtaRoute" and (payload.get("@type") or variant) == "Relay"
+
+
+def flat_relay_auth(payload: dict) -> dict:
+    """A relay route's ``auth`` as the ``authUsername`` and ``authSecret`` of releases before 1.2.2."""
+
+    if "auth" not in payload:
+        return payload
+    payload = dict(payload)
+    auth = payload.pop("auth") or {}
+    if auth.get("@type") == "Basic":
+        payload.update(authUsername=auth.get("username"), authSecret=auth.get("secret"))
+    return payload
+
+
+def nested_relay_auth(obj: dict) -> dict:
+    if "authUsername" not in obj and "authSecret" not in obj:
+        return obj
+    obj = dict(obj)
+    username, secret = obj.pop("authUsername", None), obj.pop("authSecret", None)
+    if username is None and secret is None:
+        obj["auth"] = {"@type": "None"}
+    else:
+        obj["auth"] = {"@type": "Basic", "username": username, "secret": secret}
+    return obj
 
 
 def drop_v1_missing(value, variant: str | None = None):

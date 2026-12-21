@@ -132,7 +132,7 @@ WRITE_ONLY_KEYS = frozenset({"credentials", "secret", "authSecret", "secretKey",
 def is_write_only(key: str, value: Any) -> bool:
     if key in WRITE_ONLY_KEYS:
         return True
-    return isinstance(value, dict) and value.get("@type") == "Value" and "secret" in value
+    return isinstance(value, dict) and "secret" in value  # a secret value, or a relay's auth
 
 
 @dataclass

@@ -300,9 +300,9 @@ class TestEgress(IntegrationTestCase):
         operations = {op["object"]: op for op in egress.cluster_operations(self.cluster)}
         route = operations["MtaRoute"]["value"]["egress-p1"]
         self.assertEqual(
-            (route["host"], route["port"], route["authUsername"]), (pool.hostname, 2525, "relay")
+            (route["host"], route["port"], route["auth"]["username"]), (pool.hostname, 2525, "relay")
         )
-        self.assertEqual(route["authSecret"]["secret"], self.cluster.get_password("relay_password"))
+        self.assertEqual(route["auth"]["secret"]["secret"], self.cluster.get_password("relay_password"))
         rules = egress.expression_rules(operations["MtaOutboundStrategy"]["value"]["route"])
         self.assertEqual(rules[0]["then"], "'local'")  # cluster-to-cluster mail never leaves
         self.assertEqual(rules[1], {"if": "sender_domain == 'acme.com'", "then": "'egress-p1'"})

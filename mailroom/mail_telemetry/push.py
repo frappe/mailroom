@@ -25,6 +25,11 @@ STREAM_EVENTS = {
     "warnings": frozenset(WARN_EVENTS),
 }
 LEVELS = {**dict.fromkeys(ERROR_EVENTS, "error"), **dict.fromkeys(WARN_EVENTS, "warn"), **EVENT_LEVELS}
+# Stalwart 1.0.1 and later name metrics the OpenTelemetry way (``stalwart.delivery.attempt_time``)
+# and send durations in seconds; Mailroom stores the 0.16 names and milliseconds its workbook reads.
+OTEL_PREFIX = "stalwart."
+OTEL_COUNTS = {"stalwart.domains": "domain.count", "stalwart.users": "user.count"}
+MILLISECONDS = {"s": 1000}
 
 
 class Skipped(ValueError):
@@ -109,12 +114,28 @@ def get_metric_rows(body: bytes) -> tuple[list[dict], int]:
         for scope in resource.scope_metrics:
             for metric in scope.metrics:
                 points, row_type = get_points(metric)
+                name, scale = get_metric_name(metric.name), MILLISECONDS.get(metric.unit, 1)
                 for point in points:
                     try:
-                        rows.append({"name": metric.name, **parse_point(point, row_type)})
+                        rows.append({"name": name, **scaled(parse_point(point, row_type), scale)})
                     except Skipped:
                         skipped += 1
     return rows, skipped
+
+
+def get_metric_name(name: str) -> str:
+    if name in OTEL_COUNTS:
+        return OTEL_COUNTS[name]
+    if name.startswith(OTEL_PREFIX):
+        return name.removeprefix(OTEL_PREFIX).replace("_", "-")
+    return name
+
+
+def scaled(row: dict, scale: int) -> dict:
+    if scale != 1:
+        row["value"] *= scale
+        row["sum"] = None if row["sum"] is None else row["sum"] * scale
+    return row
 
 
 def get_points(metric) -> tuple[list, str | None]:

@@ -8,6 +8,14 @@ from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
 
 V0 = Dialect("v0.16.27")
 V1 = Dialect("v1.0.0")
+V1_3 = Dialect("v1.3.2")
+SECRET = {"@type": "Value", "secret": "pw"}
+RELAY = {
+    "@type": "Relay",
+    "name": "egress-p1",
+    "host": "relay.example.com",
+    "auth": {"@type": "Basic", "username": "relay", "secret": SECRET},
+}
 
 
 class TestStalwartDialect(UnitTestCase):
@@ -120,6 +128,29 @@ class TestStalwartDialect(UnitTestCase):
         )
         self.assertEqual(V1.plan_to_server(plan), plan)
         self.assertEqual(plan[0]["matchOn"], ["host", "port"])  # the plan itself is left as it was
+
+    def test_a_relay_s_auth_is_two_properties_before_1_2_2(self) -> None:
+        flat = {"name": "egress-p1", "authUsername": "relay", "authSecret": SECRET}
+        self.assertEqual(
+            V0.to_server("MtaRoute", RELAY), {"@type": "Relay", "address": "relay.example.com", **flat}
+        )
+        self.assertEqual(
+            V1.to_server("MtaRoute", RELAY), {"@type": "Relay", "host": "relay.example.com", **flat}
+        )
+        self.assertEqual(V1_3.to_server("MtaRoute", RELAY), RELAY)
+        patch = {"auth": RELAY["auth"]}
+        self.assertEqual(
+            V1.to_server("MtaRoute", patch, variant="Relay"), {"authUsername": "relay", "authSecret": SECRET}
+        )
+
+    def test_a_relay_s_auth_is_read_back_as_one_object(self) -> None:
+        for dialect in (V0, V1):
+            with self.subTest(version=dialect.version):
+                self.assertEqual(dialect.as_held("MtaRoute", RELAY), RELAY)
+                held = dialect.from_server(
+                    "MtaRoute", {"@type": "Relay", "authUsername": None, "authSecret": None}
+                )
+                self.assertEqual(held, {"@type": "Relay", "auth": {"@type": "None"}})
 
     def test_only_v0_lets_a_node_lease_be_destroyed(self) -> None:
         self.assertTrue(V0.is_cluster_node_destroyable)
