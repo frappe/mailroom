@@ -126,9 +126,7 @@ class StalwartClient:
 
 
 # Stalwart never echoes secrets back, so they would look changed on every apply.
-WRITE_ONLY_KEYS = frozenset(
-    {"credentials", "secret", "authSecret", "secretKey", "secretAccessKey", "apiKey", "licenseKey"}
-)
+WRITE_ONLY_KEYS = frozenset({"credentials", "secret", "authSecret", "secretKey", "apiKey", "licenseKey"})
 
 
 def is_write_only(key: str, value: Any) -> bool:
@@ -187,7 +185,7 @@ class PlanApplier:
         existing = service.get_all()
 
         for ref, value in operation["value"].items():
-            value = self._resolve(value)
+            value = self.client.connection.dialect.as_held(object_type, self._resolve(value))
             match = next((obj for obj in existing if all(obj.get(k) == value.get(k) for k in match_on)), None)
             if match is None:
                 created = service.create(value)
@@ -207,7 +205,7 @@ class PlanApplier:
             secrets = {k: v for k, v in value.items() if k != "credentials" and is_write_only(k, v)}
             patch = {**visible, **secrets}
             if patch:
-                service.update(match["id"], patch)
+                service.update(match["id"], patch, variant=value.get("@type"))
                 match.update(patch)
             if visible:
                 self.result.updated.append(match["id"])

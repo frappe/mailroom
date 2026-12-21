@@ -128,7 +128,7 @@ class TestTelemetryPlan(IntegrationTestCase):
     def test_the_token_variable_names_no_secret_in_the_plan(self) -> None:
         self.node.db_set("mailroom_token_installed", 1)
         rendered = plan.cluster_plan(self.cluster)
-        self.assertNotIn(self.node.get_password("mailroom_secret"), plan.to_ndjson(rendered))
+        self.assertNotIn(self.node.get_password("mailroom_secret"), plan.to_ndjson(rendered, self.cluster))
         self.assertEqual(plan.marker(rendered), plan.marker(plan.cluster_plan(self.cluster)))
 
     def test_a_new_public_url_moves_the_webhooks_instead_of_adding_more(self) -> None:

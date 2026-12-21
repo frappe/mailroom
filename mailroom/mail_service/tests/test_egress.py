@@ -124,6 +124,10 @@ class TestEgress(IntegrationTestCase):
             "203.0.113.60",
         )
 
+    def test_a_gateway_cannot_cross_into_1_0_by_its_version(self) -> None:
+        self.gateway.stalwart_version = "v1.0.0"
+        self.assertRaisesRegex(frappe.ValidationError, "stalwart-migrate", self.gateway.save)
+
     def test_reset_host_keys_lets_verify_ssh_record_the_new_ones(self) -> None:
         self.gateway.db_set("ssh_verified", 1)
 
@@ -296,7 +300,7 @@ class TestEgress(IntegrationTestCase):
         operations = {op["object"]: op for op in egress.cluster_operations(self.cluster)}
         route = operations["MtaRoute"]["value"]["egress-p1"]
         self.assertEqual(
-            (route["address"], route["port"], route["authUsername"]), (pool.hostname, 2525, "relay")
+            (route["host"], route["port"], route["authUsername"]), (pool.hostname, 2525, "relay")
         )
         self.assertEqual(route["authSecret"]["secret"], self.cluster.get_password("relay_password"))
         rules = egress.expression_rules(operations["MtaOutboundStrategy"]["value"]["route"])
@@ -446,8 +450,8 @@ class TestEgress(IntegrationTestCase):
         )
         strategy = operations["MtaConnectionStrategy"]["value"]["p1"]
         self.assertEqual(
-            strategy["sourceIps"],
-            {"0": {"sourceIp": "203.0.113.51", "ehloHostname": f"p1-1.{self.cluster.default_domain}"}},
+            strategy["localIps"],
+            {"0": {"localIp": "203.0.113.51", "ehloHostname": f"p1-1.{self.cluster.default_domain}"}},
         )
         self.assertEqual(
             operations["MtaOutboundStrategy"]["value"]["connection"],
@@ -509,12 +513,12 @@ class TestEgress(IntegrationTestCase):
         self.make_pool((self.gateway.ipv4_address,))
         operations = self.plan_by_object(gateway)
         fallback = operations["MtaOutboundStrategy"]["value"]["connection"]["else"].strip("'")
-        source_ips = operations["MtaConnectionStrategy"]["value"][fallback]["sourceIps"]
+        source_ips = operations["MtaConnectionStrategy"]["value"][fallback]["localIps"]
         self.assertEqual(
             source_ips,
             {
                 "0": {
-                    "sourceIp": self.gateway.ipv4_address,
+                    "localIp": self.gateway.ipv4_address,
                     "ehloHostname": f"p1-1.{self.cluster.default_domain}",
                 }
             },
@@ -538,7 +542,7 @@ class TestEgress(IntegrationTestCase):
         self.assertTrue(pool.addresses[0].bind_to_private_ip)  # on by default
         operations = {op["object"]: op for op in egress.gateway_plan(self.gateway)}
         self.assertEqual(
-            operations["MtaConnectionStrategy"]["value"]["p1"]["sourceIps"]["0"]["sourceIp"], "172.31.8.200"
+            operations["MtaConnectionStrategy"]["value"]["p1"]["localIps"]["0"]["localIp"], "172.31.8.200"
         )
         # DNS keeps the public IP.
         self.assertEqual(
@@ -553,7 +557,7 @@ class TestEgress(IntegrationTestCase):
         self.assertIsNone(pool.addresses[0].private_ip_address)
         operations = {op["object"]: op for op in egress.gateway_plan(self.gateway)}
         self.assertEqual(
-            operations["MtaConnectionStrategy"]["value"]["p1"]["sourceIps"]["0"]["sourceIp"], "203.0.113.51"
+            operations["MtaConnectionStrategy"]["value"]["p1"]["localIps"]["0"]["localIp"], "203.0.113.51"
         )
 
         for case, rows in {
@@ -709,7 +713,7 @@ class TestEgress(IntegrationTestCase):
 
     def strategy_source_ips(self) -> dict[str, list[str]]:
         strategies = self.plan_by_object(self.gateway)["MtaConnectionStrategy"]["value"]
-        return {name: [ip["sourceIp"] for ip in s["sourceIps"].values()] for name, s in strategies.items()}
+        return {name: [ip["localIp"] for ip in s["localIps"].values()] for name, s in strategies.items()}
 
     def test_a_failed_ptr_lookup_keeps_the_last_state(self) -> None:
         pool = self.make_pool()

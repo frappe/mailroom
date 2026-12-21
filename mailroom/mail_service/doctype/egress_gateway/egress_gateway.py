@@ -9,6 +9,7 @@ from frappe.utils import cint, now
 from mailroom.mail_service.cluster import dns, egress, external, naming, old_names, plan, server_token
 from mailroom.mail_service.doctype.stalwart_node.stalwart_node import validate_ip
 from mailroom.mail_service.stalwart import get_admin_client, get_client
+from mailroom.mail_service.stalwart.dialect import assert_same_store_layout
 from mailroom.mail_telemetry.install import mark_token_installed, rotate_token
 from mailroom.provisioning.ansible import ping
 from mailroom.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
@@ -90,6 +91,7 @@ class EgressGateway(Document):
             self.stalwart_version or cluster.stalwart_version or get_config("stalwart_version"),
             _("Stalwart Version"),
         )
+        assert_same_store_layout(self)
 
     def after_insert(self) -> None:
         dns.sync_gateway_records(self)

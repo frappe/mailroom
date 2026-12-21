@@ -330,7 +330,7 @@ class TestStalwartCluster(IntegrationTestCase):
                 "@type": "S3",
                 "region": {"@type": "ApSouth1"},
                 "bucket": "mail",
-                "accessKey": {"@type": "Value", "value": "AK"},
+                "accessKeyId": {"@type": "Value", "value": "AK"},
                 "secretKey": {"@type": "Value", "secret": "SK"},
                 "timeout": 30000,
                 "maxRetries": 3,
@@ -339,9 +339,11 @@ class TestStalwartCluster(IntegrationTestCase):
         )
 
         # A blank timeout takes the default of the store's type, not one shared by every type.
-        self.assertEqual(make_store("Data", "PostgreSql", host="db.example.test").config["timeout"], 15000)
         self.assertEqual(
-            make_store("In-Memory", "Redis", url="redis://r.example.test").config["timeout"], 10000
+            make_store("Data", "PostgreSql", host="db.example.test").config["connectTimeout"], 15000
+        )
+        self.assertEqual(
+            make_store("In-Memory", "Redis", url="redis://r.example.test").config["connectTimeout"], 10000
         )
 
         # An S3-compatible service is a Custom region holding the endpoint: the store itself has
@@ -350,7 +352,7 @@ class TestStalwartCluster(IntegrationTestCase):
         compatible = make_store("Blob", "S3", region="fr-par", endpoint=endpoint, **bucket)
         self.assertEqual(
             compatible.config["region"],
-            {"@type": "Custom", "customEndpoint": endpoint, "customRegion": "fr-par"},
+            {"@type": "Custom", "url": endpoint, "region": "fr-par"},
         )
         self.assertNotIn("endpoint", compatible.config)
 
@@ -797,7 +799,7 @@ class TestStalwartCluster(IntegrationTestCase):
         bootstrap = plan.bootstrap_plan(cluster)[0]
         self.assertEqual(bootstrap["object"], "Bootstrap")
         value = bootstrap["value"]
-        self.assertEqual(value["serverHostname"], f"mail.blr.{ROOT_DOMAIN}")
+        self.assertEqual(value["defaultHostname"], f"mail.blr.{ROOT_DOMAIN}")
         self.assertEqual(value["defaultDomain"], f"mail.blr.{ROOT_DOMAIN}")
         self.assertEqual(value["dataStore"]["@type"], "PostgreSql")
         self.assertEqual(value["dataStore"]["authSecret"], {"@type": "Value", "secret": "pg-secret"})
@@ -885,12 +887,13 @@ class TestStalwartCluster(IntegrationTestCase):
                 {"@type": "upsert", "object": "Domain", "value": {"x": {}}},
                 {"@type": "upsert", "object": "Role", "value": {"x": {}}},
             ],
+            cluster,
         )
         redacted = plan.redacted(plan.bootstrap_plan(cluster))
         self.assertNotIn("pg-secret", redacted)
         self.assertIn(plan.SECRET_MARKER, redacted)
         self.assertEqual(
-            plan.to_ndjson(plan.cluster_plan(cluster)).count("\n"), len(plan.cluster_plan(cluster))
+            plan.to_ndjson(plan.cluster_plan(cluster), cluster).count("\n"), len(plan.cluster_plan(cluster))
         )
 
     def test_node_env_and_config(self) -> None:
@@ -914,6 +917,31 @@ class TestStalwartCluster(IntegrationTestCase):
             self.assertNotIn("MAILROOM_TOKEN", plan.node_env(node, mode))
         self.assertEqual(json.loads(frappe.as_json(plan.node_config(cluster)))["@type"], "PostgreSql")
         self.assertIn("EnvironmentFile=/etc/stalwart/stalwart.env", plan.systemd_unit())
+
+    def test_a_cluster_cannot_cross_into_1_0_by_its_version(self) -> None:
+        cluster = make_cluster()
+        cluster.stalwart_version = "v1.0.0"
+        self.assertRaisesRegex(frappe.ValidationError, "stalwart-migrate", cluster.save)
+
+        cluster.reload()
+        cluster.stalwart_version = "v0.16.30"
+        cluster.save()  # within a release line, a new binary opens the same store
+
+    def test_a_cluster_gets_its_plans_in_the_names_of_its_release(self) -> None:
+        from mailroom.mail_service.cluster import bootstrap
+
+        cluster = make_cluster()
+        node = make_node(cluster)
+        self.assertIn('"isEnabled":true', plan.to_ndjson(plan.cluster_plan(cluster), cluster))
+        self.assertIn("timeout", plan.node_config(cluster))
+
+        cluster.db_set({"status": "Active", "stalwart_version": "v1.0.0"})  # as a migrated cluster
+        cluster.reload()
+        self.assertIn('"enable":true', plan.to_ndjson(plan.cluster_plan(cluster), cluster))
+        self.assertIn("connectTimeout", plan.node_config(cluster))
+        with patch.object(type(cluster), "get_client") as client:
+            bootstrap.forget_node(node)  # 1.0 ends the lease itself and refuses to destroy it
+        client.assert_not_called()
 
     def test_dns_server_object_maps_the_zone_provider(self) -> None:
         make_zone(dns_provider="Cloudflare", dns_provider_token="cf-token")

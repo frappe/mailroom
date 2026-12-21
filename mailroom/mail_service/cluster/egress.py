@@ -124,7 +124,7 @@ def cluster_operations(cluster: Document) -> list[dict]:
             "@type": "Relay",
             "name": f"egress-{pool.pool_name}",
             "description": f"Egress pool {pool.pool_name}",
-            "address": pool.hostname,
+            "host": pool.hostname,
             "port": pool.relay_port,
             "protocol": "smtp",
             "authUsername": cluster.relay_username or "relay",
@@ -319,7 +319,7 @@ def gateway_plan(gateway: Document) -> list[dict]:
             "protocol": "smtp",
             "bind": {f"0.0.0.0:{pool.relay_port}": True},
             "useTls": True,
-            "tlsImplicit": False,
+            "implicitTls": False,
         }
         pool_strategies, pool_rules = pool_connection_plan(pool, addresses, gateway.hostname)
         strategies.update(pool_strategies)
@@ -357,7 +357,7 @@ def gateway_plan(gateway: Document) -> list[dict]:
     domain = {
         "name": gateway.hostname,
         "description": "Gateway domain",
-        "isEnabled": True,
+        "enable": True,
         "certificateManagement": {
             "@type": "Automatic",
             "acmeProviderId": "#acme",
@@ -521,8 +521,8 @@ def connection_strategy(name: str, description: str, addresses: list[Document], 
         "name": name,
         "description": description,
         "ehloHostname": ehlo_hostname,
-        "sourceIps": plan.as_list(
-            [{"sourceIp": a.source_ip, "ehloHostname": a.ehlo_hostname} for a in addresses]
+        "localIps": plan.as_list(
+            [{"localIp": a.source_ip, "ehloHostname": a.ehlo_hostname} for a in addresses]
         ),
     }
 
@@ -578,7 +578,7 @@ def gateway_defaults_plan() -> list[dict]:
 
 def gateway_bootstrap_plan(gateway: Document) -> list[dict]:
     value = {
-        "serverHostname": gateway.hostname,
+        "defaultHostname": gateway.hostname,
         "defaultDomain": gateway.hostname,
         "requestTlsCertificate": False,
         "generateDkimKeys": False,
@@ -665,10 +665,10 @@ def build_gateway_variables(context: dict) -> dict:
         "env_normal": plan.render_env(gateway_env(gateway, "normal")),
         "env_bootstrap": plan.render_env(gateway_env(gateway, "bootstrap")),
         "env_recovery": plan.render_env(gateway_env(gateway, "recovery")),
-        "config_json": frappe.as_json(gateway.get_store("data_store").config),
-        "bootstrap_ndjson": plan.to_ndjson(bootstrap_plan := gateway_bootstrap_plan(gateway)),
-        "defaults_ndjson": plan.to_ndjson(gateway_defaults_plan()),
-        "cluster_ndjson": plan.to_ndjson(recovery_plan),
+        "config_json": frappe.as_json(plan.node_config(gateway)),
+        "bootstrap_ndjson": plan.to_ndjson(bootstrap_plan := gateway_bootstrap_plan(gateway), gateway),
+        "defaults_ndjson": plan.to_ndjson(gateway_defaults_plan(), gateway),
+        "cluster_ndjson": plan.to_ndjson(recovery_plan, gateway),
         "__secret_keys__": list(SECRET_VARIABLES),
         "__secret_values__": [
             gateway.get_password("admin_password"),

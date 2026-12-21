@@ -30,6 +30,7 @@ from mailroom.mail_service.cluster import (
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import create_default_limits
 from mailroom.mail_service.stalwart import forget_sessions, get_admin_client, get_client
 from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mail_service.stalwart.dialect import assert_same_store_layout
 from mailroom.mail_telemetry.warehouse import is_insights_installed
 from mailroom.mailroom.doctype.dns_zone.dns_zone import get_default_zone
 from mailroom.provisioning.ssh import generate_keypair, validate_ssh_user_field
@@ -161,6 +162,7 @@ class StalwartCluster(Document):
         validate_ssh_user_field(self)
         self.validate_additional_hostnames()
         self.apply_defaults()
+        assert_same_store_layout(self)
         self.validate_stores()
         self.validate_egress_pool()
 

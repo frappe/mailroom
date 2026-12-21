@@ -105,7 +105,7 @@ def sync_domains(tenant: Document) -> None:
     filters = {"tenant": tenant.name, "stalwart_id": ["is", "set"]}
     for name in frappe.get_all("Mail Domain", filters, pluck="name"):
         domain = frappe.get_doc("Mail Domain", name)
-        sync.push_update(domain, "domains", {"isEnabled": domain.takes_mail()})
+        sync.push_update(domain, "domains", {"enable": domain.takes_mail()})
 
 
 def sync_roles(tenant: Document) -> None:

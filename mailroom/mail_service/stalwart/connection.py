@@ -7,6 +7,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
+from mailroom.mail_service.stalwart.dialect import Dialect
 from mailroom.mail_service.stalwart.errors import (
     StalwartError,
     StalwartUnauthorizedError,
@@ -32,6 +33,7 @@ class ConnectionInfo:
 
     ``pin_origin`` sends API calls to ``url`` whatever the session document names: a server
     Mailroom did not deploy hands out its own public URL, which may not be where Mailroom reaches it.
+    ``dialect`` names the properties the way the server's release does.
     """
 
     url: str
@@ -41,6 +43,7 @@ class ConnectionInfo:
     timeout: tuple[float, float] = (15.0, 60.0)
     verify_ssl: bool = True
     pin_origin: bool = False
+    dialect: Dialect = field(default_factory=Dialect.pinned)
 
 
 class SessionStore:
@@ -96,6 +99,10 @@ class JMAPConnection:
     def forget_session(self) -> None:
         if self._store:
             self._store.clear()
+
+    @property
+    def dialect(self) -> Dialect:
+        return self.info.dialect
 
     @property
     def capabilities(self) -> dict:

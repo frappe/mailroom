@@ -136,6 +136,8 @@ installs each server's Mailroom token; the cluster, node and gateway forms show 
 reported. Stalwart enforces the [sending limits](docs/sending-limits.md) of Mail Accounts through
 inbound throttles in the cluster plan, and a WebHook sends Mailroom what it queued, for billing. Rspamd on each node runs the [outbound spam scan](docs/outbound-spam-scan.md) of signed-in senders through an MtaMilter in the cluster plan; **Install Outbound Scanners** installs it. A Sieve script at RCPT, with lookup keys that copy each tenant's Mail Suppressions, [refuses a suppressed recipient](docs/suppressions.md).
 
+Mailroom writes Stalwart 1.0's property and event names and renames them for a 0.16 server ([`dialect.py`](mailroom/mail_service/stalwart/dialect.py)); the **Stalwart Version** of a cluster or gateway decides which it gets. A version change between 0.16 and 1.0 is refused: 1.0 cannot open a 0.16 data store, which must be moved with `stalwart-migrate`, and Mailroom does not run that yet.
+
 ### Telemetry
 
 Stalwart pushes its own events and metrics to the [telemetry API](docs/api/telemetry.md). Three WebHooks send the events: one lists the events the dashboards read, one every other event Stalwart logs at error level, and one every other event it logs at warn level. OTLP sends the metrics every **Metrics Push Interval (Seconds)**. The cluster plan holds both, and the gateway plan holds its own.
