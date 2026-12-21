@@ -37,6 +37,7 @@ PROBE_SENDER = "probe@outside.example.net"
 # Every start fetches the web interface from GitHub before it listens: a second, or half a minute.
 START_TIMEOUT = 90
 SETTLE_TIMEOUT = 60
+FINISHED = {"Completed", "PermanentFailure"}
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 JMAP_USING = ["urn:ietf:params:jmap:core", JMAP_MAIL, "urn:ietf:params:jmap:submission"]
 
@@ -141,7 +142,7 @@ class RealStalwart:
             {"doctype": "Mail Store", "kind": "Data", "type": "RocksDb", "path": self.path("data")}
         )
         return {
-            "serverHostname": HOSTNAME,
+            "defaultHostname": HOSTNAME,
             "defaultDomain": HOSTNAME.partition(".")[2],
             "requestTlsCertificate": False,
             "generateDkimKeys": False,
@@ -167,7 +168,7 @@ class RealStalwart:
                     "protocol": protocol,
                     "bind": plan.as_set([f"127.0.0.1:{port}"]),
                     "useTls": False,
-                    "tlsImplicit": False,
+                    "implicitTls": False,
                 }
             )
 
@@ -185,7 +186,7 @@ class RealStalwart:
             {
                 "@type": "Relay",
                 "name": SINK_ROUTE,
-                "address": "127.0.0.1",
+                "host": "127.0.0.1",
                 "port": self.sink.port,
                 "protocol": "smtp",
                 "implicitTls": False,
@@ -304,11 +305,20 @@ class RealStalwart:
         queue.update_many(patches)
 
     def settle(self) -> None:
-        """Waits for the queue to empty: every message was then delivered here, handed to the
-        sink, or bounced with a notice that went the same ways."""
+        """Waits until no queued recipient is left to try: each was then delivered here, handed to
+        the sink, or bounced with a notice that went the same ways."""
 
+        wait_for(self.is_settled, "the queue to settle", SETTLE_TIMEOUT)
+
+    def is_settled(self) -> bool:
+        # 1.0 keeps a finished message queued until its next retry time, a minute on.
         queue = self.management.objects("QueuedMessage")
-        wait_for(lambda: not queue.query_ids(), "the queue to empty", SETTLE_TIMEOUT)
+        messages = queue.get_many(queue.query_ids(), properties=["recipients"])
+        return all(
+            recipient["status"]["@type"] in FINISHED
+            for message in messages
+            for recipient in message["recipients"].values()
+        )
 
     # --- helpers -----------------------------------------------------------------------------
 
