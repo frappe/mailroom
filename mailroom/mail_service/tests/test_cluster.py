@@ -921,12 +921,19 @@ class TestStalwartCluster(IntegrationTestCase):
 
     def test_a_cluster_cannot_cross_into_1_0_by_its_version(self) -> None:
         cluster = make_cluster()
+        cluster.db_set("status", "Active")
         cluster.stalwart_version = "v1.0.0"
         self.assertRaisesRegex(frappe.ValidationError, "stalwart-migrate", cluster.save)
 
         cluster.reload()
         cluster.stalwart_version = "v0.16.30"
         cluster.save()  # within a release line, a new binary opens the same store
+
+    def test_a_pending_cluster_may_take_either_release_line(self) -> None:
+        cluster = make_cluster()
+        cluster.stalwart_version = "v1.3.2"
+        cluster.save()  # nothing is installed yet, so there is no store to migrate
+        self.assertEqual(cluster.stalwart_version, "v1.3.2")
 
     def test_a_cluster_gets_its_plans_in_the_names_of_its_release(self) -> None:
         from mailroom.mail_service.cluster import bootstrap

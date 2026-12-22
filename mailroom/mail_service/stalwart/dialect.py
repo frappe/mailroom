@@ -254,11 +254,14 @@ def get_dialect(target: Document | None = None) -> Dialect:
 
 
 def assert_same_store_layout(doc: Document) -> None:
-    """Refuses to move a cluster or gateway between 0.16 and 1.0. The two lay the data store out
-    differently: a server crosses only through stalwart-migrate, never by swapping the binary."""
+    """Refuses to move a cluster or gateway between 0.16 and 1.0 once it left Pending. The two lay
+    the data store out differently: a server crosses only through stalwart-migrate, never by
+    swapping the binary. A Pending one has no store yet, so it may take either."""
 
     before = doc.get_doc_before_save()
-    old, new = before.stalwart_version if before else None, doc.stalwart_version
+    if not before or before.status == "Pending":
+        return
+    old, new = before.stalwart_version, doc.stalwart_version
     if old and new and Dialect(old).is_v0 != Dialect(new).is_v0:
         frappe.throw(
             _(

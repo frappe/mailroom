@@ -126,6 +126,10 @@ class TestEgress(IntegrationTestCase):
 
     def test_a_gateway_cannot_cross_into_1_0_by_its_version(self) -> None:
         self.gateway.stalwart_version = "v1.0.0"
+        self.gateway.save()  # a Pending gateway has no store yet
+
+        self.gateway.db_set("status", "Active")
+        self.gateway.stalwart_version = "v0.16.27"
         self.assertRaisesRegex(frappe.ValidationError, "stalwart-migrate", self.gateway.save)
 
     def test_reset_host_keys_lets_verify_ssh_record_the_new_ones(self) -> None:
