@@ -41,12 +41,13 @@ def cluster_operations() -> list[dict]:
 
 
 def script_operation() -> dict:
-    """A reason that starts with a reply code is sent as the reply."""
+    """A reason that starts with a reply code is sent as the reply. No trailing newline: Stalwart
+    stores the script trimmed, and the drift check compares it as written."""
 
     script = {
         "name": SCRIPT_NAME,
         "description": "Mailroom: refuses a recipient the sender's tenant suppresses",
-        "contents": f'require ["reject"];\nreject "{REPLY}";\n',
+        "contents": f'require ["reject"];\nreject "{REPLY}";',
         "isActive": True,
     }
     return {"@type": "upsert", "object": "SieveSystemScript", "value": {SCRIPT_NAME: script}}

@@ -530,6 +530,17 @@ class TestMailSendLimit(SendingLimitsTestCase):
         frappe.delete_doc("Stalwart Cluster", other.name, ignore_permissions=True)
         self.assertEqual(self.limits(other.name), [])
 
+    def test_the_desk_deletes_a_cluster_with_its_default_limit(self) -> None:
+        from frappe.desk.form.linked_with import delete_all_linked_docs, get_linked_docs_to_delete
+
+        other = make_cluster("c2", hostname=f"mail.c2.{ROOT_DOMAIN}")
+        self.assertTrue(frappe.db.exists("Mail Send Limit", {"cluster": other.name, "is_default": 1}))
+        linked = get_linked_docs_to_delete("Stalwart Cluster", other.name)["docs"]
+        self.assertNotIn("Mail Send Limit", {doc["doctype"] for doc in linked})
+        delete_all_linked_docs(linked, "Stalwart Cluster", other.name)
+        self.assertFalse(frappe.db.exists("Stalwart Cluster", other.name))
+        self.assertEqual(self.limits(other.name), [])
+
 
 class TestQuotaPlan(SendingLimitsTestCase):
     def throttles(self) -> dict[str, dict]:

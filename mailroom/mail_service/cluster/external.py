@@ -20,6 +20,7 @@ from mailroom.mail_service.stalwart.errors import (
     StalwartUnavailableError,
 )
 from mailroom.mail_service.stalwart.service import MANAGEMENT_CAPABILITY
+from mailroom.utils import get_config, validate_version
 
 if TYPE_CHECKING:
     from frappe.model.document import Document
@@ -45,7 +46,6 @@ DEPLOYED_FIELDS = (
 DEPLOYED_DEFAULTS = (
     "label",
     "default_domain",
-    "stalwart_version",
     "acme_directory_url",
     "acme_contact_email",
     "ssh_user",
@@ -129,6 +129,9 @@ def validate(cluster: Document) -> None:
         cluster.set(field, None)
     cluster.coordinator = "Disabled"
     cluster.single_node = 0
+    cluster.stalwart_version = validate_version(  # the release the server runs, for its dialect
+        cluster.stalwart_version or get_config("stalwart_version"), _("Stalwart Version")
+    )
 
     if not (cluster.get("admin_password") or cluster.get("api_key")):
         frappe.throw(_("Enter the Admin Password or an API Key of the server."))

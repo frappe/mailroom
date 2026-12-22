@@ -88,16 +88,21 @@ class ManagementService:
     # --- read ---------------------------------------------------------------
 
     def get(self, id: str, properties: list[str] | None = None) -> dict | None:
-        result = self._invoke("get", ids=[id], properties=properties or self.default_properties)
-        objects = result.get("list") or []
+        objects = self._get_list(ids=[id], properties=properties)
         return objects[0] if objects else None
 
     def get_many(self, ids: list[str], properties: list[str] | None = None) -> list[dict]:
         objects: list[dict] = []
         for batch in chunks(ids, self.max_objects_in_get):
-            result = self._invoke("get", ids=batch, properties=properties or self.default_properties)
-            objects.extend(result.get("list") or [])
+            objects.extend(self._get_list(ids=batch, properties=properties))
         return objects
+
+    def _get_list(self, ids: list[str] | None = None, properties: list[str] | None = None) -> list[dict]:
+        properties = self.connection.dialect.property_names(self.type, properties or self.default_properties)
+        return self._from_server(self._invoke("get", ids=ids, properties=properties).get("list"))
+
+    def _from_server(self, objects: list[dict] | None) -> list[dict]:
+        return [self.connection.dialect.from_server(self.type, obj) for obj in objects or []]
 
     def get_all(
         self,
@@ -108,9 +113,8 @@ class ManagementService:
     ) -> list[dict]:
         """Returns every matching object; a filter chains query and get through a result reference."""
 
-        properties = properties or self.default_properties
         if filter is None and sort is None and limit is None:
-            return self._invoke("get", properties=properties).get("list") or []
+            return self._get_list(properties=properties)
 
         query_args: dict[str, Any] = {"accountId": self.account_id}
         query_args.update(
@@ -120,13 +124,14 @@ class ManagementService:
             "accountId": self.account_id,
             "#ids": {"resultOf": "q", "name": self._method("query"), "path": "/ids"},
         }
+        properties = self.connection.dialect.property_names(self.type, properties or self.default_properties)
         if properties is not None:
             get_args["properties"] = properties
 
         responses = self._call(
             [[self._method("query"), query_args, "q"], [self._method("get"), get_args, "g"]]
         )
-        return responses[1].get("list") or []
+        return self._from_server(responses[1].get("list"))
 
     def find(self, filter: dict, properties: list[str] | None = None) -> dict | None:
         matches = self.get_all(filter=filter, limit=1, properties=properties)
@@ -169,19 +174,23 @@ class ManagementService:
     def create(self, payload: Any) -> dict:
         """Creates one object and returns it including server-set fields (id, secrets...)."""
 
-        return self._set(create={"0": as_payload(payload)})["created"]["0"]
+        dialect = self.connection.dialect
+        created = self._set(create={"0": dialect.to_server(self.type, as_payload(payload))})["created"]["0"]
+        return dialect.from_server(self.type, created)
 
     def create_id(self, payload: Any) -> str:
         return self.create(payload)["id"]
 
-    def update(self, id: str, patch: dict) -> None:
-        """Applies a partial update; keys may be property names or JSON-pointer paths."""
+    def update(self, id: str, patch: dict, variant: str | None = None) -> None:
+        """Applies a partial update; keys may be property names or JSON-pointer paths. Pointer
+        paths are sent as they are. ``variant`` is the object's ``@type`` when the patch leaves it out."""
 
-        self._set(update={id: patch})
+        self._set(update={id: self.connection.dialect.to_server(self.type, patch, variant)})
 
     def update_many(self, patches: dict[str, dict]) -> None:
+        dialect = self.connection.dialect
         for batch in chunk_dict(patches, self.max_objects_in_set):
-            self._set(update=batch)
+            self._set(update={id: dialect.to_server(self.type, patch) for id, patch in batch.items()})
 
     def delete(self, ids: str | list[str]) -> None:
         ids = [ids] if isinstance(ids, str) else list(ids)

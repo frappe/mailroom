@@ -150,7 +150,7 @@ class DNSZone(Document):
                     **base,
                     "@type": "Route53",
                     "accessKeyId": self.dns_provider_access_key,
-                    "secretAccessKey": secret("dns_provider_access_secret"),
+                    "secretKey": secret("dns_provider_access_secret"),
                     "region": "us-east-1",
                 }
             case "DigitalOcean":
@@ -170,8 +170,8 @@ class DNSZone(Document):
             case "GoDaddy":
                 return {
                     **base,
-                    "@type": "GoDaddy",
-                    "apiKey": self.dns_provider_key,
+                    "@type": "Godaddy",
+                    "apiKeyId": self.dns_provider_key,
                     "secret": secret("dns_provider_secret"),
                 }
         return None

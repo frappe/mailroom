@@ -41,7 +41,7 @@ from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
 from mailroom.mail_telemetry import install as telemetry_install
 from mailroom.mail_telemetry import status as telemetry_status
 from mailroom.tests.fixtures import make_zone
-from mailroom.utils import clear_config_cache
+from mailroom.utils import clear_config_cache, get_config
 
 ADMIN_PASSWORD = "external-admin-secret"
 # Where the server believes it is reached. Nothing answers there: Mailroom must keep to the
@@ -114,12 +114,12 @@ class TestRegistration(ExternalClusterTestCase):
             "label",
             "default_domain",
             "data_store",
-            "stalwart_version",
             "ssh_user",
             "ssh_public_key",
             "relay_username",
         ):
             self.assertFalse(cluster.get(field), field)
+        self.assertEqual(cluster.stalwart_version, get_config("stalwart_version"))
         self.assertFalse(cluster.get_password("ssh_private_key", raise_exception=False))
         self.assertEqual(cluster.get_password("admin_password"), ADMIN_PASSWORD)  # the operator's, kept
         self.assertFalse(frappe.db.exists("DNS Record", {"managed_by": cluster.name}))
@@ -127,6 +127,18 @@ class TestRegistration(ExternalClusterTestCase):
         # The sending limits of any cluster: an account needs one.
         self.assertTrue(frappe.db.exists("Mail Send Limit", {"cluster": cluster.name, "is_default": 1}))
         self.assertEqual(self.fake.calls, [])  # registering asks nothing of the server
+
+    def test_it_is_spoken_to_in_the_release_it_names(self) -> None:
+        self.cluster.stalwart_version = "v0.16.27"
+        self.cluster.save()  # the operator moved the server; Mailroom holds no store of it
+        self.assertTrue(get_client(self.cluster.reload()).connection.dialect.is_v0)
+
+    def test_one_registered_before_1_x_became_the_default_keeps_0_16(self) -> None:
+        from mailroom.patches import keep_stalwart_version_of_existing_servers
+
+        self.cluster.db_set("stalwart_version", None)
+        keep_stalwart_version_of_existing_servers.execute()
+        self.assertEqual(self.cluster.reload().stalwart_version, "v0.16.27")
 
     def test_the_hostname_defaults_to_the_url_s(self) -> None:
         remove_cluster("jmap.external.test")

@@ -43,13 +43,13 @@ def milter_operation(cluster: Document) -> dict:
 
     milter = {
         "enable": SCANNED if is_scan_enabled(cluster) else NEVER,
-        "hostname": rspamd.MILTER_HOST,
+        "host": rspamd.MILTER_HOST,
         "port": rspamd.MILTER_PORT,
         "stages": as_set(["data"]),
         "tempFailOnError": True,
-        "timeoutConnect": 1000,
-        "timeoutCommand": 5000,
-        "timeoutData": 12000,  # longer than Rspamd's task_timeout, so Rspamd sends its own reply
+        "connectTimeout": 1000,
+        "commandTimeout": 5000,
+        "dataTimeout": 12000,  # longer than Rspamd's task_timeout, so Rspamd sends its own reply
         "protocolVersion": "v6",
         "useTls": False,
         "maxResponseSize": 52428800,
@@ -57,7 +57,7 @@ def milter_operation(cluster: Document) -> dict:
     return {
         "@type": "upsert",
         "object": "MtaMilter",
-        "matchOn": ["hostname", "port"],
+        "matchOn": ["host", "port"],
         "value": {"outbound-scan": milter},
     }
 

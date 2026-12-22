@@ -86,9 +86,11 @@ scheduler_events = {
 
 # Execution history points back at its server, billing history and complaints at their account and
 # tenant, delivery tests at their tenant, and blocklist checks at their server and blocklists; none may
-# block deleting what it points at, nor go with it.
+# block deleting what it points at, nor go with it. A cluster's send limits do go with it, but its
+# on_trash deletes them: the desk's delete-with-linked dialog would delete the default limit first.
 ignore_links_on_delete = [
     "Server Job",
+    "Mail Send Limit",
     "Mail Usage",
     "ARF Report",
     "Mail Delivery Test",

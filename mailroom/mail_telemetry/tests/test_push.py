@@ -39,6 +39,7 @@ from mailroom.mail_telemetry import (
     WARN_EVENTS,
     WEBHOOK_EVENTS,
 )
+from mailroom.mail_telemetry.push import get_metric_rows
 from mailroom.mail_telemetry.spool import Spool
 from mailroom.mail_telemetry.status import EVENTS as EVENTS_STREAM
 from mailroom.mail_telemetry.status import forget_contacts, get_seen_at
@@ -46,7 +47,7 @@ from mailroom.tests.fixtures import configure_settings, production_logging
 
 NODE_IPS = ("203.0.113.5", "198.51.100.77")
 WEBHOOK = "/api/v2/method/mailroom.api.telemetry.webhook"
-OTLP = "/api/v2/method/mailroom.api.telemetry.otlp"
+OTLP = "/api/method/mailroom.api.telemetry.otlp/v1/metrics"  # as Stalwart 1.0.1 and later send it
 NANOS = 1_792_490_340_000_000_000  # 2026-10-20 09:59:00 UTC
 
 
@@ -320,6 +321,42 @@ class TestOtlp(PushTestCase):
         )
         self.assertEqual(memory["timestamp"], datetime(2026, 10, 20, 9, 59))
         self.assertEqual(memory["host_ip"], self.node.ipv4_address)
+
+    def test_1_0_1_metrics_are_stored_under_the_0_16_names_in_milliseconds(self) -> None:
+        request = ExportMetricsServiceRequest()
+        request.resource_metrics.add().scope_metrics.add().metrics.extend(
+            [
+                Metric(
+                    name="stalwart.delivery.attempt_time",
+                    unit="s",
+                    histogram=Histogram(
+                        data_points=[HistogramDataPoint(time_unix_nano=NANOS, count=4, sum=2.0)]
+                    ),
+                ),
+                Metric(
+                    name="stalwart.domains",
+                    unit="{domain}",
+                    gauge=Gauge(data_points=[NumberDataPoint(time_unix_nano=NANOS, as_int=3)]),
+                ),
+                Metric(
+                    name="stalwart.manage_sieve.connection_start",
+                    sum=Sum(data_points=[NumberDataPoint(time_unix_nano=NANOS, as_int=5)], is_monotonic=True),
+                ),
+            ]
+        )
+        rows, skipped = get_metric_rows(request.SerializeToString())
+
+        found = {row["name"]: (row["value"], row["sum"]) for row in rows}
+        self.assertEqual(skipped, 0)
+        self.assertEqual(
+            found,
+            {
+                "delivery.attempt-time": (500.0, 2000.0),
+                "domain.count": (3.0, None),
+                "manage-sieve.connection-start": (5.0, None),
+            },
+        )
+        self.assertTrue(set(found) <= set(METRIC_NAMES))
 
     def test_a_body_that_is_not_otlp_is_a_400(self) -> None:
         self.request(self.token, OTLP)

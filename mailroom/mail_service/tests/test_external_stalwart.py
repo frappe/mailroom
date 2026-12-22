@@ -17,7 +17,9 @@ from mailroom.api.mail import accounts, domains, groups, mailing_lists
 from mailroom.mail_service.cluster import egress, quota
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION, STATUS_ROLES
 from mailroom.mail_service.stalwart import forget_sessions, get_client
+from mailroom.mail_service.stalwart.dialect import get_dialect
 from mailroom.mail_service.stalwart.directory import Domain
+from mailroom.mail_service.tenancy import sync
 from mailroom.mail_service.tests.fixtures import (
     clear_request_cache,
     configure_settings,
@@ -27,6 +29,7 @@ from mailroom.mail_service.tests.fixtures import (
 )
 from mailroom.mail_service.tests.real_stalwart import RealStalwart, pinned_stalwart, resolved_to_loopback
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
+from mailroom.utils import is_older_version
 
 HOSTNAME = "stalwart.external.test"  # where Mailroom is told the server is; see resolved_to_loopback
 OPERATOR_DOMAIN = "operator.example.org"
@@ -36,6 +39,8 @@ OPERATOR_THROTTLE = "the operator's own"
 SENDER = "sender@outside.example.net"
 JMAP_MAIL = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
 PASSWORD = "a-sender-s-own-password"
+# From here a domain switched off takes no mail and signs no one in; before, the switch did nothing.
+DOMAIN_SWITCH_VERSION = "v1.3.1"
 
 
 def accepted(name: str) -> dict:
@@ -189,7 +194,8 @@ class TestExternalStalwart(TenantApiTestCase):
 
     def test_a_suspended_tenant_s_mail_stops_until_it_resumes(self) -> None:
         # Only the server can say what a role stops: sign-in for a user, and delivery to a user, a
-        # group and a list. The domain's own switch stops none of it.
+        # group and a list. Before 1.3.1 the domain's own switch stops none of it; from 1.3.1 it
+        # stops all of it, as if the server did not host the domain.
         domains.create_domain("held.example.org")
         self.verify("held.example.org")
         accounts.create_account("carol@held.example.org", "carol-s-own-password")
@@ -198,9 +204,14 @@ class TestExternalStalwart(TenantApiTestCase):
         addresses = {f"{name}@held.example.org" for name in ("carol", "team", "news")}
 
         self.tenant.set_suspended()
-        self.assertEqual(self.sign_in("carol@held.example.org", "carol-s-own-password").status_code, 403)
+        signed_in = self.sign_in("carol@held.example.org", "carol-s-own-password").status_code
         refused = self.deliver(addresses)
-        self.assertEqual(refused, {"news@held.example.org"})  # a list with no recipient takes no mail
+        if self.is_domain_switch_honoured():
+            self.assertEqual(signed_in, 401)
+            self.assertEqual(refused, addresses)
+        else:
+            self.assertEqual(signed_in, 403)
+            self.assertEqual(refused, {"news@held.example.org"})  # a list with no recipient takes no mail
         self.assertEqual(self.server.sink.bounced(), addresses - refused)
         self.assertEqual(self.server.sink.relayed(), set())
 
@@ -242,6 +253,16 @@ class TestExternalStalwart(TenantApiTestCase):
         self.assertEqual(self.server.submit(eve, PASSWORD, ["resumed@far.example.net"]), accepted("resumed"))
         self.server.settle()
         self.assertEqual(self.server.sink.relayed(), {"resumed@far.example.net"})
+
+    def verify(self, domain: str) -> None:
+        """What the DNS check does, the switch on the cluster's domain included."""
+
+        super().verify(domain)
+        mail_domain = frappe.get_doc("Mail Domain", domain)
+        sync.push_update(mail_domain, "domains", {"enable": mail_domain.takes_mail()})
+
+    def is_domain_switch_honoured(self) -> bool:
+        return not is_older_version(get_dialect(self.cluster).version, DOMAIN_SWITCH_VERSION)
 
     def make_sender(self, domain: str, name: str) -> str:
         domains.create_domain(domain)

@@ -88,7 +88,8 @@ EVENT_LEVELS = {
 }
 WEBHOOK_EVENTS = tuple(EVENT_LEVELS)
 
-# Every other event Stalwart 0.16 logs at error level (``EventType::level()`` in its ``trc`` crate).
+# Every other event Stalwart 0.16 or 1.0 logs at error level (``EventType::level()`` in its ``trc`` crate).
+# Each server's WebHooks list only the events its release has (``stalwart.dialect``).
 # A WebHook ignores its level and sends whatever its list allows, so the errors webhook names them.
 ERROR_EVENTS = (
     "acme.error",
@@ -112,6 +113,7 @@ ERROR_EVENTS = (
     "registry.write-error",
     "resource.bad-parameters",
     "resource.error",
+    "scim.rollback-failed",
     "server.thread-error",
     "sieve.unexpected-error",
     "store.assert-value-failed",
@@ -138,7 +140,7 @@ ERROR_EVENTS = (
     "tls.not-configured",
 )
 
-# Every other event Stalwart 0.16 logs at warn level, for the warnings webhook. Stalwart never hands
+# Every other event Stalwart 0.16 or 1.0 logs at warn level, for the warnings webhook. Stalwart never hands
 # ``telemetry.webhook-error`` to a WebHook, so it is left out.
 WARN_EVENTS = (
     "acme.auth-error",
@@ -147,20 +149,25 @@ WARN_EVENTS = (
     "acme.tls-alpn-error",
     "acme.token-not-found",
     "ai.api-error",
+    "ai.breaker-open",
     "arc.sealer-not-found",
+    "cache.swap-error",
     "calendar.alarm-failed",
     "cluster.subscriber-disconnected",
     "delivery.concurrency-limit-exceeded",
     "delivery.missing-outbound-hostname",
     "delivery.rate-limit-exceeded",
     "dkim.signer-not-found",
+    "dkim2.signing-failed",
     "dns.record-creation-failed",
     "dns.record-propagation-timeout",
     "eval.directory-not-found",
+    "http.x-forwarded-invalid",
     "http.x-forwarded-missing",
     "incoming-report.dmarc-report-with-warnings",
     "incoming-report.tls-report-with-warnings",
     "limit.concurrent-connection",
+    "limit.memory-budget",
     "limit.too-many-requests",
     "milter.disconnected",
     "milter.frame-invalid",
@@ -174,6 +181,7 @@ WARN_EVENTS = (
     "network.proxy-error",
     "queue.back-pressure",
     "registry.build-warning",
+    "scim.bulk-aborted",
     "server.bootstrap-mode",
     "server.recovery-mode",
     "sieve.list-not-found",
@@ -187,7 +195,9 @@ WARN_EVENTS = (
     "store.cache-entry-too-large",
     "store.http-store-error",
     "task-manager.task-failed",
+    "task-manager.task-stalled",
     "telemetry.alert-event",
+    "telemetry.events-dropped",
     "telemetry.journal-error",
     "telemetry.log-error",
     "telemetry.otel-exporter-error",

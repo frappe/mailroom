@@ -58,8 +58,8 @@ CONFIG_KEYS = (
 
 # The maintainer keeps these current; a value set in Mailroom Settings takes their place.
 DEFAULT_CONFIG = {
-    "stalwart_version": "v0.16.27",
-    "stalwart_cli_version": "v1.0.12",
+    "stalwart_version": "v1.3.2",
+    "stalwart_cli_version": "v1.0.14",  # 1.0.12 cannot read the schema of 1.3
     "stalwart_download_url_template": (
         "https://github.com/stalwartlabs/stalwart/releases/download/{version}/stalwart-{target}.tar.gz"
     ),

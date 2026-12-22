@@ -172,10 +172,8 @@ class TestIPWarmup(IntegrationTestCase):
         strategies, rules = self.connection_plan()
 
         pool = self.pool.pool_name
-        self.assertEqual([ip["sourceIp"] for ip in strategies[pool]["sourceIps"].values()], [WARM])
-        self.assertEqual(
-            [ip["sourceIp"] for ip in strategies[f"{pool}-warmup1"]["sourceIps"].values()], [COLD]
-        )
+        self.assertEqual([ip["localIp"] for ip in strategies[pool]["localIps"].values()], [WARM])
+        self.assertEqual([ip["localIp"] for ip in strategies[f"{pool}-warmup1"]["localIps"].values()], [COLD])
         port = f"received_via_port == {self.pool.relay_port}"
         self.assertEqual(
             rules,
@@ -191,11 +189,11 @@ class TestIPWarmup(IntegrationTestCase):
         doc.pause()
         strategies, rules = self.connection_plan()
         self.assertEqual(set(strategies), {pool})  # a paused address sends nothing
-        self.assertEqual([ip["sourceIp"] for ip in strategies[pool]["sourceIps"].values()], [WARM])
+        self.assertEqual([ip["localIp"] for ip in strategies[pool]["localIps"].values()], [WARM])
 
         doc.db_set("status", "Completed")
         strategies, _rules = self.connection_plan()
-        self.assertEqual([ip["sourceIp"] for ip in strategies[pool]["sourceIps"].values()], [WARM, COLD])
+        self.assertEqual([ip["localIp"] for ip in strategies[pool]["localIps"].values()], [WARM, COLD])
 
     def test_only_a_routing_change_pushes_the_gateway(self) -> None:
         doc = self.start()

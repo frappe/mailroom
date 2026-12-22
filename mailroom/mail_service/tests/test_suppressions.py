@@ -253,6 +253,7 @@ class TestSuppressionKeys(SuppressionTestCase):
         self.assertEqual(self.keys(), {self.key("x@example.net")})
         script = self.fake.find("SieveSystemScript", name=suppression.SCRIPT_NAME)
         self.assertIn(f'reject "{suppression.REPLY}"', script["contents"])
+        self.assertEqual(script["contents"], script["contents"].strip())  # as Stalwart stores it
         rule = self.fake.singletons["MtaStageRcpt"]["script"]["match"]["0"]
         self.assertEqual(rule["then"], f"'{suppression.SCRIPT_NAME}'")
         self.assertIn("!is_empty(authenticated_as)", rule["if"])

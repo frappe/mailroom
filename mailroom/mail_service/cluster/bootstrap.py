@@ -10,6 +10,7 @@ from frappe.utils import add_to_date, get_datetime, now
 from mailroom.mail_service.cluster import dns, plan, rspamd, server_token
 from mailroom.mail_service.stalwart import forget_sessions, get_client, has_credentials
 from mailroom.mail_service.stalwart.credentials import Credential
+from mailroom.mail_service.stalwart.dialect import get_dialect
 from mailroom.mail_service.stalwart.errors import StalwartError, StalwartUnauthorizedError
 from mailroom.mail_telemetry.install import mark_token_installed, token_variables
 from mailroom.mailroom.doctype.server_job.server_job import create_server_job
@@ -146,10 +147,10 @@ def build_node_variables(context: dict) -> dict:
         "env_bootstrap": plan.render_env(plan.node_env(node, "bootstrap")),
         "env_recovery": plan.render_env(plan.node_env(node, "recovery")),
         "config_json": frappe.as_json(plan.node_config(cluster)),
-        "bootstrap_ndjson": plan.to_ndjson(bootstrap_plan := plan.bootstrap_plan(cluster)),
-        "defaults_ndjson": plan.to_ndjson(plan.defaults_plan()),
-        "cluster_ndjson": plan.to_ndjson(recovery_plan),
-        "unlink_certificates_ndjson": plan.to_ndjson(plan.unlink_certificates_plan(cluster)),
+        "bootstrap_ndjson": plan.to_ndjson(bootstrap_plan := plan.bootstrap_plan(cluster), cluster),
+        "defaults_ndjson": plan.to_ndjson(plan.defaults_plan(), cluster),
+        "cluster_ndjson": plan.to_ndjson(recovery_plan, cluster),
+        "unlink_certificates_ndjson": plan.to_ndjson(plan.unlink_certificates_plan(cluster), cluster),
         "__secret_keys__": list(SECRET_VARIABLES),
         "__secret_values__": [
             cluster.get_password("admin_password"),
@@ -399,7 +400,16 @@ def drain_node(node: Document) -> None:
     """Takes the node out of the ingress round-robin; Stalwart keeps running on it."""
 
     dns.sync_node_records(node, include_ingress=False)
-    node.set_status("Draining" if node.status == "Active" else "Disabled")
+    node.set_status("Draining")
+    dns.sync_spf_record(node.get_cluster())
+
+
+def disable_node(node: Document) -> None:
+    """Takes the node out of service: out of DNS and off the SPF record. A drained node too, which
+    then becomes removable."""
+
+    dns.sync_node_records(node, include_ingress=False)
+    node.set_status("Disabled")
     dns.sync_spf_record(node.get_cluster())
 
 
@@ -420,10 +430,13 @@ def restore_node(node: Document) -> None:
 
 
 def forget_node(node: Document) -> None:
-    """Removes the node's registry lease when the cluster is reachable (best effort)."""
+    """Removes the node's registry lease when the cluster is reachable (best effort). Stalwart 1.0
+    keeps the registry read-only and ends the lease on its own."""
 
     cluster = node.get_cluster()
     if cluster.status != "Active" or not has_credentials(cluster):
+        return
+    if not get_dialect(cluster).is_cluster_node_destroyable:
         return
     try:
         client = cluster.get_client()

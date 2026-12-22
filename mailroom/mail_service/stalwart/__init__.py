@@ -1,4 +1,4 @@
-"""Stalwart 0.16 management client (JMAP dialect ``urn:stalwart:jmap``).
+"""Stalwart management client (JMAP dialect ``urn:stalwart:jmap``), for 0.16 and 1.0 servers.
 
 ``get_client`` speaks to a cluster or egress gateway with its stored API key, or with the admin
 password until a key is minted; the admin and account clients exist only for the two things a
@@ -18,6 +18,7 @@ from frappe.utils import cint
 
 from mailroom.mail_service.stalwart.client import StalwartClient
 from mailroom.mail_service.stalwart.connection import ConnectionInfo, JMAPConnection, SessionStore
+from mailroom.mail_service.stalwart.dialect import get_dialect
 from mailroom.utils import assert_test_host, get_config
 
 if TYPE_CHECKING:
@@ -59,6 +60,7 @@ def connection_info(target: Document, timeout: tuple[float, float], **credential
         timeout=timeout,
         verify_ssl=verify_tls(),
         pin_origin=target.get("cluster_type") == "External",
+        dialect=get_dialect(target),
         **credentials,
     )
 

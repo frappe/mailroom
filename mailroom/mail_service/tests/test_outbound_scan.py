@@ -6,6 +6,7 @@ import re
 from unittest.mock import call, patch
 
 import frappe
+from frappe.utils import set_request
 
 from mailroom.api.mail import accounts, domains
 from mailroom.mail_service.cluster import (
@@ -62,7 +63,7 @@ class OutboundScanTestCase(TenantApiTestCase):
         )
 
     def pushed_milter(self) -> dict | None:
-        return self.fake.find("MtaMilter", hostname=rspamd.MILTER_HOST, port=rspamd.MILTER_PORT)
+        return self.fake.find("MtaMilter", host=rspamd.MILTER_HOST, port=rspamd.MILTER_PORT)
 
     def lookup_reloads(self) -> int:
         return sum(action["@type"] == "ReloadLookupStores" for action in self.fake.all("Action"))
@@ -77,18 +78,18 @@ class TestMilterPlan(OutboundScanTestCase):
     def test_the_plan_holds_the_milter(self) -> None:
         operations = [op for op in plan.cluster_plan(self.cluster) if op["object"] == "MtaMilter"]
         self.assertEqual(len(operations), 1)
-        self.assertEqual(operations[0]["matchOn"], ["hostname", "port"])
+        self.assertEqual(operations[0]["matchOn"], ["host", "port"])
         milter = operations[0]["value"]["outbound-scan"]
         self.assertEqual(
             {key: value for key, value in milter.items() if key != "enable"},
             {
-                "hostname": "127.0.0.1",
+                "host": "127.0.0.1",
                 "port": 11332,
                 "stages": {"data": True},
                 "tempFailOnError": True,  # no signed-in sender's mail leaves without the scan
-                "timeoutConnect": 1000,
-                "timeoutCommand": 5000,
-                "timeoutData": 12000,
+                "connectTimeout": 1000,
+                "commandTimeout": 5000,
+                "dataTimeout": 12000,
                 "protocolVersion": "v6",
                 "useTls": False,
                 "maxResponseSize": 52428800,
@@ -454,3 +455,11 @@ class TestRspamd(OutboundScanTestCase):
         self.assertEqual(rspamd.get_outdated_nodes(self.cluster), [])
         configure_settings(outbound_scan_reject_score=10)
         self.assertEqual(rspamd.get_outdated_nodes(self.cluster), [self.node.name])
+
+    def test_a_form_and_a_worker_agree_without_a_public_url(self) -> None:
+        configure_settings(public_url="")
+        with patch.dict(frappe.local.conf, host_name=None, hostname=None):
+            self.node.db_set("outbound_scanner_digest", rspamd.get_config_digest(self.cluster))
+            self.addCleanup(setattr, frappe.local, "request", getattr(frappe.local, "request", None))
+            set_request(base_url="https://desk.example.test", headers={"X-Forwarded-Proto": "https"})
+            self.assertEqual(rspamd.get_outdated_nodes(self.cluster), [])

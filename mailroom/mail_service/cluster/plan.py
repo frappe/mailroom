@@ -21,6 +21,7 @@ import frappe
 
 from mailroom.mail_service.cluster import server_token
 from mailroom.mail_service.stalwart.client import is_write_only
+from mailroom.mail_service.stalwart.dialect import get_dialect
 from mailroom.mail_service.stalwart.directory import dkim_management_payload
 from mailroom.utils import dkim_algorithms, get_config
 
@@ -163,7 +164,7 @@ def bootstrap_plan(cluster: Document) -> list[dict]:
 
     store = cluster.get_store
     value = {
-        "serverHostname": cluster.hostname,
+        "defaultHostname": cluster.hostname,
         "defaultDomain": cluster.default_domain,
         "requestTlsCertificate": False,
         "generateDkimKeys": False,
@@ -299,6 +300,7 @@ def acme_provider(cluster: Document) -> dict:
     contact = cluster.acme_contact_email or get_config("acme_contact_email")
     provider = {
         "directory": cluster.acme_directory_url or get_config("acme_directory_url"),
+        "description": "Mailroom: the cluster's certificates",  # 1.3.2 refuses a provider without one
         "challengeType": "Dns01",
     }
     if contact:
@@ -316,7 +318,7 @@ def default_domain(cluster: Document, with_dns: bool) -> dict:
     domain = {
         "name": cluster.default_domain,
         "description": "Cluster default domain",
-        "isEnabled": True,
+        "enable": True,
         "certificateManagement": {
             "@type": "Automatic",
             "acmeProviderId": "#acme",
@@ -403,7 +405,7 @@ def system_sender_aliases(domain: str) -> dict:
 
     return as_list(
         [
-            {"name": name, "domainId": domain, "enabled": True, "description": "System sender"}
+            {"name": name, "domainId": domain, "enable": True, "description": "System sender"}
             for name in SYSTEM_SENDERS
         ]
     )
@@ -462,7 +464,7 @@ def https_listener_operation() -> dict:
         "protocol": "http",
         "bind": as_set(["[::]:443"]),
         "useTls": True,
-        "tlsImplicit": True,
+        "implicitTls": True,
     }
     return {"@type": "upsert", "object": "NetworkListener", "matchOn": ["name"], "value": {"https": listener}}
 
@@ -582,10 +584,11 @@ def api_key_permissions() -> dict:
 # --- per node -----------------------------------------------------------------------------
 
 
-def node_config(cluster: Document) -> dict:
-    """``/etc/stalwart/config.json``: only the data store; everything else lives in it."""
+def node_config(target: Document) -> dict:
+    """``/etc/stalwart/config.json`` of a cluster's node or a gateway: only the data store, in the
+    names of the target's release; everything else lives in it."""
 
-    return cluster.get_store("data_store").config
+    return get_dialect(target).to_server("DataStore", target.get_store("data_store").config)
 
 
 def node_env(node: Document, mode: str = "normal") -> dict[str, str]:
@@ -639,9 +642,12 @@ def render_env(env: dict[str, str]) -> str:
     return "".join(f"{key}={value}\n" for key, value in env.items())
 
 
-def to_ndjson(plan: list[dict]) -> str:
+def to_ndjson(plan: list[dict], target: Document) -> str:
+    """The plan for stalwart-cli, in the names of the release the cluster or gateway runs."""
+
     assert_unique_labels(plan)
-    return "".join(json.dumps(operation, separators=(",", ":")) + "\n" for operation in plan)
+    operations = get_dialect(target).plan_to_server(plan)
+    return "".join(json.dumps(operation, separators=(",", ":")) + "\n" for operation in operations)
 
 
 def assert_unique_labels(plan: list[dict]) -> None:
@@ -706,7 +712,6 @@ def redacted(plan: list[dict]) -> str:
 SECRET_KEYS = {
     "secret",
     "secretKey",
-    "secretAccessKey",
     "apiKey",
     "authSecret",
     "sentinelSecret",
@@ -750,6 +755,7 @@ def drift_report(cluster: Document) -> dict:
     """Compares the generated plan with what the cluster currently holds (never mutates)."""
 
     client = cluster.get_client()
+    dialect = client.connection.dialect
     differences: list[dict] = []
     ids: dict[str, str] = {}  # plan refs of matched objects, so a later match on ``#ref`` works
     for operation in cluster_plan(cluster):
@@ -758,6 +764,7 @@ def drift_report(cluster: Document) -> dict:
             match_on = operation.get("matchOn") or ["name"]
             existing = client.objects(object_type).get_all()
             for ref, value in operation["value"].items():
+                value = dialect.as_held(object_type, value)
                 wanted = {k: resolve_ref(value.get(k), ids) for k in match_on}
                 live = next((o for o in existing if all(o.get(k) == wanted[k] for k in match_on)), None)
                 if live is None:
@@ -767,7 +774,7 @@ def drift_report(cluster: Document) -> dict:
                 differences += _drifted(object_type, live, value, ref)
         elif operation["@type"] == "update" and not operation.get("id"):
             live = client.singleton(object_type).read()
-            differences += _drifted(object_type, live, operation["value"])
+            differences += _drifted(object_type, live, dialect.as_held(object_type, operation["value"]))
 
     return {"checked_at": frappe.utils.now(), "differences": differences}
 

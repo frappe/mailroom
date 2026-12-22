@@ -318,7 +318,11 @@ class TestStalwartClient(UnitTestCase):
                         "@type": "Relay",
                         "name": "egress-x",
                         "port": 2525,
-                        "authSecret": {"@type": "Value", "secret": "pw"},
+                        "auth": {
+                            "@type": "Basic",
+                            "username": "relay",
+                            "secret": {"@type": "Value", "secret": "pw"},
+                        },
                     }
                 },
             }
@@ -328,10 +332,10 @@ class TestStalwartClient(UnitTestCase):
         self.assertEqual(result.updated, [])
         self.assertEqual(len(result.unchanged), 1)
         # A rotated secret still reaches the existing object, which Stalwart cannot report as changed.
-        plan[0]["value"]["r"]["authSecret"] = {"@type": "Value", "secret": "rotated"}
+        plan[0]["value"]["r"]["auth"]["secret"] = {"@type": "Value", "secret": "rotated"}
         result = self.client.apply(plan)
         self.assertEqual(result.updated, [])
-        self.assertEqual(self.fake.find("MtaRoute", name="egress-x")["authSecret"]["secret"], "rotated")
+        self.assertEqual(self.fake.find("MtaRoute", name="egress-x")["auth"]["secret"]["secret"], "rotated")
 
     def test_get_many_respects_max_objects_in_get(self) -> None:
         domain_id = self.client.domains.create_id(Domain(name="example.com"))
