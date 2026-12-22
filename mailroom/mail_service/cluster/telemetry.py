@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from frappe.model.document import Document
 
 API_METHOD = "/api/v2/method/mailroom.api.telemetry."
+# Frappe's v1 route, which ignores what follows the method: from 1.0.1 Stalwart appends /v1/metrics.
+OTLP_PATH = "/api/method/mailroom.api.telemetry.otlp"
 WEBHOOK_THROTTLE_MS = 30_000  # the warehouse loads every 5 minutes, so sooner buys nothing
 WEBHOOK_TIMEOUT_MS = 30000
 OTLP_TIMEOUT_MS = 10000
@@ -97,7 +99,7 @@ def otlp_exporter() -> dict:
     interval = cint(get_config("metrics_push_interval_seconds")) or DEFAULT_PUSH_INTERVAL_SECONDS
     return {
         "@type": "Http",
-        "url": api_url("otlp"),
+        "url": f"{public_url()}{OTLP_PATH}",
         "interval": interval * 1000,
         "timeout": OTLP_TIMEOUT_MS,
         "httpAuth": server_token.bearer_auth(),

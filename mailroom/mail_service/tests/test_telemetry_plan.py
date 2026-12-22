@@ -84,7 +84,7 @@ class TestTelemetryPlan(IntegrationTestCase):
             {
                 "openTelemetry": {
                     "@type": "Http",
-                    "url": f"{base}otlp",
+                    "url": "https://cloud.example.test/api/method/mailroom.api.telemetry.otlp",
                     "interval": 60_000,
                     "timeout": 10_000,
                     "httpAuth": TOKEN,

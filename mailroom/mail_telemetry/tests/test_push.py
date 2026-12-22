@@ -47,7 +47,7 @@ from mailroom.tests.fixtures import configure_settings, production_logging
 
 NODE_IPS = ("203.0.113.5", "198.51.100.77")
 WEBHOOK = "/api/v2/method/mailroom.api.telemetry.webhook"
-OTLP = "/api/v2/method/mailroom.api.telemetry.otlp"
+OTLP = "/api/method/mailroom.api.telemetry.otlp/v1/metrics"  # as Stalwart 1.0.1 and later send it
 NANOS = 1_792_490_340_000_000_000  # 2026-10-20 09:59:00 UTC
 
 
