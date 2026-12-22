@@ -132,8 +132,11 @@ def inventory_line(alias: str, target: SSHTarget, key_path: str, known_hosts_pat
     """One INI inventory host; the connection is refused unless the host key matches the pinned one."""
 
     user = validate_ssh_user(target.user)
+    # -F /dev/null: in a user namespace (Pilot's sandbox) root's files look like nobody's, and ssh
+    # refuses to start on the system config. Everything it needs is given here.
     return (
         f"{alias} ansible_host={target.host} ansible_user={user} ansible_port={int(target.port)} "
         f"ansible_ssh_private_key_file={key_path} "
-        f"ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o UserKnownHostsFile={known_hosts_path}'"
+        f"ansible_ssh_common_args='-F /dev/null -o StrictHostKeyChecking=yes "
+        f"-o UserKnownHostsFile={known_hosts_path}'"
     )
