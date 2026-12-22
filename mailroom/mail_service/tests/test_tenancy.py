@@ -7,6 +7,7 @@ from frappe.database import get_db
 from frappe.query_builder import Table
 from frappe.tests import IntegrationTestCase
 
+from mailroom.mail_service.cluster import old_names
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
 from mailroom.mail_service.stalwart import forget_sessions
 from mailroom.mail_service.stalwart.credentials import AppPasswordService
@@ -273,6 +274,17 @@ class TestMailDomain(TenancyTestCase):
         )
         self.assertEqual(stored.dns_zone_file, domain.dns_zone_file)
         self.assertIsNotNone(stored.last_refreshed_at)
+
+    def test_adoption_knows_a_disabled_account_by_the_old_role(self) -> None:
+        from mailroom.mail_service.tenancy.adopt import adopt_directory
+
+        role = self.fake.find("Role", description=DISABLED_ROLE_DESCRIPTION)["id"]
+        self.fake.objects["Role"][role]["description"] = old_names.ROLE_DESCRIPTION
+        domain = self.fake._add("Domain", {"name": "legacy.com", "enable": True})
+        roles = {"@type": "Custom", "roleIds": {role: True}}
+        self.fake._add("Account", {"@type": "User", "name": "bob", "domainId": domain, "roles": roles})
+        adopt_directory(self.tenant.name)
+        self.assertEqual(frappe.db.get_value("Mail Account", "bob@legacy.com", "enabled"), 0)
 
     def test_adoption_records_what_the_cluster_holds_without_pushing(self) -> None:
         from mailroom.mail_service.tenancy.adopt import adopt_directory

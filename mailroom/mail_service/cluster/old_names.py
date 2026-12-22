@@ -6,16 +6,27 @@ Remove this module once every cluster and gateway was synced and every API key r
 
 from typing import TYPE_CHECKING
 
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+
 if TYPE_CHECKING:
     from mailroom.mail_service.stalwart.client import StalwartClient
 
 API_KEY_DESCRIPTION = "suite-cloud"
+ROLE_DESCRIPTION = "suite-disabled"
 DNS_SERVER_PREFIX = "suite-cloud-"
 HOOK_HEADERS = {"X-Suite-Cloud-Hook", "X-Suite-Cloud-Stream"}
 LOOKUP_NAMESPACES = {
     "MemoryLookupKeyValue": "suite-cloud-send-limit",
     "MemoryLookupKey": "suite-cloud-outbound-scan-exempt",
 }
+
+
+def rename_disabled_role(client: StalwartClient) -> None:
+    """Before the role is created or looked up. It keeps its id, so the disabled accounts keep it."""
+
+    roles = {role.get("description"): role["id"] for role in client.roles.get_all()}
+    if ROLE_DESCRIPTION in roles and DISABLED_ROLE_DESCRIPTION not in roles:
+        client.roles.update(roles[ROLE_DESCRIPTION], {"description": DISABLED_ROLE_DESCRIPTION})
 
 
 def delete_hooks(client: StalwartClient) -> None:

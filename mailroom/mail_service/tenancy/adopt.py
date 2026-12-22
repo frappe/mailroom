@@ -14,6 +14,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from mailroom.mail_service.cluster import old_names
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
 from mailroom.mail_service.cluster.reconcile import INFRA_ACCOUNTS
 from mailroom.mail_service.stalwart.directory import RECEIVE_PERMISSION
@@ -55,7 +56,9 @@ def adopt_directory(tenant_name: str) -> dict:
     groups = [p for p in principals if p.get("@type") == "Group"]
     users = [p for p in principals if p.get("@type") == "User"]
     group_names = _adopt_groups(tenant, groups, domain_names, report)
-    disabled_role = client.roles.find_by_description(DISABLED_ROLE_DESCRIPTION)
+    disabled_role = client.roles.find_by_description(
+        DISABLED_ROLE_DESCRIPTION
+    ) or client.roles.find_by_description(old_names.ROLE_DESCRIPTION)
     _adopt_accounts(tenant, users, domain_names, group_names, disabled_role and disabled_role["id"], report)
     _adopt_mailing_lists(tenant, client, domain_names, report)
     return report.as_dict()

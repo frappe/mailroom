@@ -182,7 +182,7 @@ that holds only a key refuses those with a message that says so.
 
 Of the server's settings Mailroom writes only these, each under a name of its own:
 
-- the role of a disabled account, `suite-disabled`;
+- the role of a disabled account, `mailroom-disabled`;
 - one inbound throttle per [Mail Send Limit](docs/sending-limits.md) of the cluster
   (`mailroom-send-limit-<n>`) and the submission rate (`mailroom-submission-rate`);
 - the accounts' limit keys, in the lookup namespace `mailroom-send-limit`;
@@ -222,7 +222,7 @@ Mailroom uses new names for the objects and files that Suite Cloud made on its s
 
 1. Make sure that **Mailroom Token Installed** is clear on each node and gateway.
 2. Set **Public URL** in Mailroom Settings.
-3. Click **Sync Config** on the cluster, then on each of its gateways. This deletes the old WebHooks. It also copies the keys for send limits and trusted accounts before the reload, and deletes the old keys after it.
+3. Click **Sync Config** on the cluster, then on each of its gateways. This deletes the old WebHooks. It also copies the keys for send limits and trusted accounts before the reload, and deletes the old keys after it. The role of disabled accounts is renamed from `suite-disabled` to `mailroom-disabled`, and the accounts keep it.
 4. Click **Install Mailroom Tokens**. Stalwart restarts on all the servers of the cluster at the same time. Usage and telemetry stay off until every server has its token.
 5. If the outbound spam scan is in use, click **Install Outbound Scanners**. This replaces the old scan shipper and deletes its unsent records.
 6. When you are sure that you will not go back to Suite Cloud, click **Rotate API Key**. This deletes the old key, which Suite Cloud still uses.

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 BOOTSTRAP_PORT = 8080
 API_KEY_DESCRIPTION = "mailroom"
-DISABLED_ROLE_DESCRIPTION = "suite-disabled"
+DISABLED_ROLE_DESCRIPTION = "mailroom-disabled"
 # The role every account and group of a tenant in that status has. It grants nothing.
 STATUS_ROLES = {"Suspended": "mailroom-suspended", "Archived": "mailroom-archived"}
 FIREWALL_PORTS = (25, 465, 587, 143, 993, 110, 995, 443, 4190)
