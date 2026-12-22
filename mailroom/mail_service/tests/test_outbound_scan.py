@@ -6,6 +6,7 @@ import re
 from unittest.mock import call, patch
 
 import frappe
+from frappe.utils import set_request
 
 from mailroom.api.mail import accounts, domains
 from mailroom.mail_service.cluster import (
@@ -454,3 +455,11 @@ class TestRspamd(OutboundScanTestCase):
         self.assertEqual(rspamd.get_outdated_nodes(self.cluster), [])
         configure_settings(outbound_scan_reject_score=10)
         self.assertEqual(rspamd.get_outdated_nodes(self.cluster), [self.node.name])
+
+    def test_a_form_and_a_worker_agree_without_a_public_url(self) -> None:
+        configure_settings(public_url="")
+        with patch.dict(frappe.local.conf, host_name=None, hostname=None):
+            self.node.db_set("outbound_scanner_digest", rspamd.get_config_digest(self.cluster))
+            self.addCleanup(setattr, frappe.local, "request", getattr(frappe.local, "request", None))
+            set_request(base_url="https://desk.example.test", headers={"X-Forwarded-Proto": "https"})
+            self.assertEqual(rspamd.get_outdated_nodes(self.cluster), [])

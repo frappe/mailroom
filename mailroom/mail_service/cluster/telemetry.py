@@ -112,6 +112,7 @@ def api_url(method: str) -> str:
 
 
 def public_url() -> str:
-    """Where Stalwart reaches Mailroom."""
+    """Where Stalwart reaches Mailroom. Without the setting it is the site's own URL, never the
+    request's: a worker writes this URL to a node and a form compares it."""
 
-    return get_config("public_url") or get_url()
+    return get_config("public_url") or get_url(allow_header_override=False)
