@@ -16,7 +16,7 @@ from mailroom.utils import secret_spellings
 
 
 def fake_runner(job_tasks: list[str], fail_task: str | None = None):
-    """Mimics ansible_runner.run: fires task events for every task and returns a runner."""
+    """Mimics run_ansible: fires task events for every task and returns a runner."""
 
     def run(**kwargs):
         handler = kwargs["event_handler"]
@@ -112,7 +112,7 @@ class TestServerJob(IntegrationTestCase):
             "x",
             callback="delete",
         )
-        with patch("mailroom.provisioning.ansible.ansible_runner.run", fake_runner([])):
+        with patch("mailroom.provisioning.ansible.run_ansible", fake_runner([])):
             job = create_server_job(
                 self.node,
                 "run-commands.yml",
@@ -138,7 +138,7 @@ class TestServerJob(IntegrationTestCase):
     def test_successful_run_records_tasks_and_fires_callback(self) -> None:
         tasks = playbook_task_names("run-commands.yml")
         with (
-            patch("mailroom.provisioning.ansible.ansible_runner.run", fake_runner(tasks)),
+            patch("mailroom.provisioning.ansible.run_ansible", fake_runner(tasks)),
             patch("mailroom.mail_service.cluster.bootstrap.after_provision") as callback,
         ):
             job = create_server_job(
@@ -162,7 +162,7 @@ class TestServerJob(IntegrationTestCase):
         tasks = playbook_task_names("configure-node.yml")
         with (
             patch(
-                "mailroom.provisioning.ansible.ansible_runner.run",
+                "mailroom.provisioning.ansible.run_ansible",
                 fake_runner(tasks, fail_task="Write config.json"),
             ),
             patch("mailroom.mail_service.cluster.bootstrap.after_provision") as callback,
