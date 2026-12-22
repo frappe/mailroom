@@ -486,6 +486,27 @@ class TestStalwartCluster(IntegrationTestCase):
             ("Pending", None),
         )
 
+    def test_clearing_enabled_disables_an_active_or_drained_node(self) -> None:
+        from mailroom.mail_service.cluster import bootstrap
+
+        cluster = make_cluster()
+        spf = {"dns_zone": ROOT_DOMAIN, "host": "spf.mail.blr"}
+        ingress = {"dns_zone": ROOT_DOMAIN, "host": "mail.blr"}
+        active, drained = make_node(cluster, "203.0.113.10"), make_node(cluster, "203.0.113.11")
+        for node in (active, drained):
+            node.db_set("status", "Active")
+            dns.sync_node_records(node, include_ingress=True)
+        bootstrap.drain_node(drained)
+
+        for node in (active, drained):
+            node.reload()
+            node.enabled = 0
+            node.save()
+            self.assertEqual(frappe.db.get_value("Stalwart Node", node.name, "status"), "Disabled")
+            self.assertFalse(frappe.db.exists("DNS Record", {**ingress, "managed_by": node.name}))
+            self.assertNotIn(node.ipv4_address, frappe.db.get_value("DNS Record", spf, "value"))
+            node.delete()
+
     def test_active_nodes_are_not_failed_by_transient_checks(self) -> None:
         from mailroom.mail_service.cluster import bootstrap
 

@@ -123,8 +123,8 @@ class StalwartNode(Document):
             dns.sync_node_records(self)
             dns.sync_spf_record(self.get_cluster())
 
-        if before.enabled and not self.enabled and self.status in ("Active", "Provisioned"):
-            bootstrap.drain_node(self)
+        if before.enabled and not self.enabled and self.status in ("Provisioned", "Active", "Draining"):
+            bootstrap.disable_node(self)
 
     def on_trash(self) -> None:
         if self.status not in REMOVABLE_STATUSES:

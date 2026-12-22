@@ -400,7 +400,16 @@ def drain_node(node: Document) -> None:
     """Takes the node out of the ingress round-robin; Stalwart keeps running on it."""
 
     dns.sync_node_records(node, include_ingress=False)
-    node.set_status("Draining" if node.status == "Active" else "Disabled")
+    node.set_status("Draining")
+    dns.sync_spf_record(node.get_cluster())
+
+
+def disable_node(node: Document) -> None:
+    """Takes the node out of service: out of DNS and off the SPF record. A drained node too, which
+    then becomes removable."""
+
+    dns.sync_node_records(node, include_ingress=False)
+    node.set_status("Disabled")
     dns.sync_spf_record(node.get_cluster())
 
 
