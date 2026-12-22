@@ -97,7 +97,7 @@ class TestStalwartClient(UnitTestCase):
 
         self.client.accounts.set_password(account["id"], "new-pw")
         self.client.accounts.set_member_group_ids(account["id"], [])
-        role_id = self.fake._add("Role", {"description": "suite-disabled"})
+        role_id = self.fake._add("Role", {"description": "mailroom-disabled"})
         self.client.accounts.set_roles(account["id"], [role_id])
         stored = self.fake.get("Account", account["id"])
         self.assertEqual(stored["credentials"]["0"]["secret"], "new-pw")
@@ -335,7 +335,7 @@ class TestStalwartClient(UnitTestCase):
         plan[0]["value"]["r"]["auth"]["secret"] = {"@type": "Value", "secret": "rotated"}
         result = self.client.apply(plan)
         self.assertEqual(result.updated, [])
-        self.assertEqual(self.fake.find("MtaRoute", name="egress-x")["authSecret"]["secret"], "rotated")
+        self.assertEqual(self.fake.find("MtaRoute", name="egress-x")["auth"]["secret"]["secret"], "rotated")
 
     def test_get_many_respects_max_objects_in_get(self) -> None:
         domain_id = self.client.domains.create_id(Domain(name="example.com"))
