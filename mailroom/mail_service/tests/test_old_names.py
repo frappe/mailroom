@@ -1,6 +1,8 @@
 import frappe
 
 from mailroom.mail_service.cluster import old_names, outbound_scan, quota
+from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION
+from mailroom.mail_service.tenancy import status_sync
 from mailroom.mail_service.tests.test_send_limits import SendingLimitsTestCase
 from mailroom.provisioning.ansible import playbook_task_names
 
@@ -71,6 +73,46 @@ class TestOldNames(SendingLimitsTestCase):
             deleted = self.index_of(f"x:{type}/set", lambda args: old_key in (args.get("destroy") or []))
             self.assertLess(created, reload, type)
             self.assertLess(reload, deleted, type)
+
+    def use_old_role(self) -> str:
+        """As the cluster was before the rename: only the old role, which a disabled account has."""
+
+        for role in self.fake.all("Role"):
+            if role["description"] in (DISABLED_ROLE_DESCRIPTION, old_names.ROLE_DESCRIPTION):
+                del self.fake.objects["Role"][role["id"]]
+        return self.fake._add(
+            "Role", {"description": old_names.ROLE_DESCRIPTION, "enabledPermissions": {"emailReceive": True}}
+        )
+
+    def assert_renamed(self, role: str) -> None:
+        self.assertEqual(self.fake.get("Role", role)["description"], DISABLED_ROLE_DESCRIPTION)
+        self.assertEqual(len([r for r in self.fake.all("Role") if "disabled" in r["description"]]), 1)
+
+    def test_a_push_renames_the_disabled_role_in_place(self) -> None:
+        role = self.use_old_role()
+        self.cluster.push_config()
+        self.assert_renamed(role)
+        self.cluster.push_config()
+        self.assert_renamed(role)
+
+    def test_disabling_an_account_before_a_push_renames_the_role(self) -> None:
+        role = self.use_old_role()
+        account = frappe.get_doc("Mail Account", "alice@acme.com")
+        account.set_enabled(False)
+        self.assert_renamed(role)
+        roles = self.fake.get("Account", account.stalwart_id)["roles"]
+        self.assertEqual(roles, {"@type": "Custom", "roleIds": {role: True}})
+
+    def test_a_tenant_s_status_sync_before_a_push_renames_the_role(self) -> None:
+        role = self.use_old_role()
+        status_sync.sync_roles(self.tenant)
+        self.assert_renamed(role)
+
+    def test_a_role_under_each_name_leaves_both(self) -> None:
+        role = self.use_old_role()
+        self.fake._add("Role", {"description": DISABLED_ROLE_DESCRIPTION})
+        self.cluster.push_config()
+        self.assertEqual(self.fake.get("Role", role)["description"], old_names.ROLE_DESCRIPTION)
 
     def test_rotating_the_api_key_deletes_suite_cloud_s(self) -> None:
         keys = f"ApiKey:{self.fake.admin_id}"

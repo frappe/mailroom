@@ -426,10 +426,12 @@ class StalwartCluster(Document):
         push lock. The keys are in place before the reload, so the rules it loads find them.
 
         An external cluster has no scanner to read the trusted accounts' keys and does not enforce
-        suppressions, and whatever it holds under an old name is its operator's to keep."""
+        suppressions. Of what it holds under an old name only the disabled role is Mailroom's; the
+        rest is its operator's to keep."""
 
         rendered = plan.cluster_plan(self)
         client = self.get_client()
+        old_names.rename_disabled_role(client)
         result = client.apply(rendered)
         quota.sync_send_limits(self)
         if not self.is_external:

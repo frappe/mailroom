@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from mailroom.mail_service.cluster import external, outbound_scan, quota
+from mailroom.mail_service.cluster import external, old_names, outbound_scan, quota
 from mailroom.mail_service.doctype.mail_usage.mail_usage import sent_by_account
 from mailroom.mail_service.stalwart import get_account_client
 from mailroom.mail_service.stalwart.directory import DISK_QUOTA, GB, Account
@@ -253,6 +253,7 @@ class MailAccount(QuotaHolder, Document):
         client = sync.client_for(self)
         status = frappe.db.get_value("Mail Tenant", self.tenant, "status")
         description = status_sync.get_role_description(status, bool(self.enabled))
+        old_names.rename_disabled_role(client)
         client.accounts.set_roles(self.stalwart_id, status_sync.get_role_ids(client, description))
 
     # --- actions -------------------------------------------------------------------------
