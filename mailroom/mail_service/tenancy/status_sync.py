@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe.query_builder.functions import IfNull
 
-from mailroom.mail_service.cluster import plan
+from mailroom.mail_service.cluster import old_names, plan
 from mailroom.mail_service.cluster.plan import DISABLED_ROLE_DESCRIPTION, STATUS_ROLES
 from mailroom.mail_service.stalwart import get_client
 from mailroom.mail_service.stalwart.directory import roles_payload
@@ -118,6 +118,7 @@ def sync_roles(tenant: Document) -> None:
         return  # building a client already fetches the session
 
     client = get_client(tenant.get_cluster())
+    old_names.rename_disabled_role(client)
     client.apply([plan.roles_operation()])  # a cluster not pushed since the roles were added lacks them
     role_ids = {
         is_enabled: get_role_ids(client, get_role_description(tenant.status, is_enabled))

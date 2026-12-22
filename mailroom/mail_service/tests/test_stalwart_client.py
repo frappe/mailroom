@@ -97,7 +97,7 @@ class TestStalwartClient(UnitTestCase):
 
         self.client.accounts.set_password(account["id"], "new-pw")
         self.client.accounts.set_member_group_ids(account["id"], [])
-        role_id = self.fake._add("Role", {"description": "suite-disabled"})
+        role_id = self.fake._add("Role", {"description": "mailroom-disabled"})
         self.client.accounts.set_roles(account["id"], [role_id])
         stored = self.fake.get("Account", account["id"])
         self.assertEqual(stored["credentials"]["0"]["secret"], "new-pw")

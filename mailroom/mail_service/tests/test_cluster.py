@@ -575,7 +575,7 @@ class TestStalwartCluster(IntegrationTestCase):
             self.assertEqual((cluster.status, node.status, node.node_id), ("Active", "Active", 7))
             self.assertIn(cluster.get_password("api_key"), fake.tokens)
             # Activation pushes the full plan: the disabled-accounts role appears only now.
-            self.assertTrue(fake.find("Role", description="suite-disabled"))
+            self.assertTrue(fake.find("Role", description="mailroom-disabled"))
             # Refs resolve to ids and secrets are never echoed: neither may count as drift.
             self.assertEqual(
                 frappe.get_doc("Stalwart Cluster", cluster.name).check_drift()["differences"], []
