@@ -135,9 +135,10 @@ class TestStalwartCluster(IntegrationTestCase):
         with known_hosts_file(target) as path:
             self.assertEqual(open(path).read(), "203.0.113.1 ssh-ed25519 AAAAtest\n")
             line = inventory_line("n1", target, "/k", path)
+            self.assertIn("-F /dev/null", line)  # the system config is unreadable to ssh in a sandbox
         self.assertIn("StrictHostKeyChecking=yes", line)
         self.assertIn(f"UserKnownHostsFile={path}", line)
-        self.assertNotIn("/dev/null", line)
+        self.assertNotIn("KnownHostsFile=/dev/null", line)
         # Never verified: nothing to check the server against, so no connection at all.
         with self.assertRaises(UnknownHostError), known_hosts_file(SSHTarget("203.0.113.1", "root", 22, "k")):
             pass

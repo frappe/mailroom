@@ -1,8 +1,11 @@
 """Runs Ansible playbooks for Server Jobs through ansible-runner, tracking progress per task."""
 
+import codecs
 import json
 import os
 import shutil
+import signal
+import subprocess
 import sysconfig
 import tempfile
 from collections.abc import Iterator
@@ -10,9 +13,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import ansible_runner
 import frappe
 import yaml
+from ansible_runner.interface import init_runner
+from ansible_runner.runner import Runner
+from ansible_runner.utils import OutputEventFilter
 from frappe import _
 from frappe.utils import now, time_diff_in_seconds
 
@@ -91,6 +96,60 @@ def private_data_dir() -> Iterator[str]:
         shutil.rmtree(path, ignore_errors=True)
 
 
+def run_ansible(private_data_dir: str, **settings: Any) -> Runner:
+    """ansible_runner.run for a sandboxed service (Pilot's), with events delivered as they happen.
+
+    Such a service has a read-only home and, under systemd's PrivateDevices, no pseudo-terminals, which
+    ansible-runner starts Ansible on. Its own subprocess mode delivers the events only after the run.
+    """
+
+    # Not in the data dir: a site's path is too long for ssh's control sockets (108 bytes).
+    with tempfile.TemporaryDirectory(prefix="mailroom-") as control_path_dir:
+        runner = init_runner(
+            private_data_dir=private_data_dir,
+            envvars={
+                **RUNNER_ENV,
+                "ANSIBLE_HOME": os.path.join(private_data_dir, "home"),
+                "ANSIBLE_SSH_CONTROL_PATH_DIR": control_path_dir,
+            },
+            quiet=True,
+            # Without one, init_runner replaces this process's SIGTERM and SIGINT handlers.
+            cancel_callback=lambda: False,
+            **settings,
+        )
+        _run_over_pipes(runner)
+    return runner
+
+
+def _run_over_pipes(runner: Runner) -> None:
+    config = runner.config
+    os.makedirs(os.path.join(config.artifact_dir, "job_events"), mode=0o700, exist_ok=True)
+    with (
+        open(os.path.join(config.artifact_dir, "stdout"), "w", encoding="utf-8") as stdout,
+        open(os.path.join(config.artifact_dir, "stderr"), "wb") as stderr,
+        subprocess.Popen(
+            config.command,
+            cwd=config.cwd,
+            env=config.env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            start_new_session=True,  # no terminal for ssh to prompt on, and one group to kill
+        ) as process,
+    ):
+        output = OutputEventFilter(stdout, runner.event_callback, suppress_ansible_output=True)
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        try:
+            while chunk := process.stdout.read1():
+                output.write(decoder.decode(chunk))
+            output.close()
+            runner.rc = process.wait()
+        except BaseException:  # a job timeout, say: Ansible must not carry on unattended
+            os.killpg(process.pid, signal.SIGKILL)
+            raise
+    runner.status = "successful" if runner.rc == 0 else "failed"
+
+
 def ping(target: SSHTarget) -> tuple[bool, str]:
     """Checks SSH access with Ansible's ping module (no playbook needed)."""
 
@@ -99,13 +158,11 @@ def ping(target: SSHTarget) -> tuple[bool, str]:
         known_hosts_file(target) as known_hosts,
         private_data_dir() as data_dir,
     ):
-        runner = ansible_runner.run(
+        runner = run_ansible(
             private_data_dir=data_dir,
             module="ping",
             host_pattern="all",
             inventory=inventory_line("target", target, key_path, known_hosts),
-            envvars=RUNNER_ENV,
-            quiet=True,
         )
         ok = runner.rc == 0 and runner.status == "successful"
         detail = "" if ok else _runner_detail(runner)  # the artifacts vanish with the directory
@@ -135,14 +192,12 @@ class PlaybookRun:
             known_hosts_file(target) as known_hosts,
             private_data_dir() as data_dir,
         ):
-            runner = ansible_runner.run(
+            runner = run_ansible(
                 private_data_dir=data_dir,
                 playbook=playbook_path(self.job.playbook),
                 inventory=inventory_line(alias, target, key_path, known_hosts),
                 extravars=self.variables,
-                envvars=RUNNER_ENV,
                 event_handler=self.handle_event,
-                quiet=True,
             )
             for event in getattr(runner, "events", []) or []:
                 if event.get("event") == "playbook_on_stats":
