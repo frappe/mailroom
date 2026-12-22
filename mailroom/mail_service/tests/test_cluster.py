@@ -852,7 +852,9 @@ class TestStalwartCluster(IntegrationTestCase):
             operations["ClusterRole"]["value"]["frontend"]["tasks"]["taskTypes"], {"outboundMta": True}
         )
         self.assertEqual(operations["AcmeProvider"]["matchOn"], ["directory"])
-        self.assertNotIn("description", operations["AcmeProvider"]["value"]["acme"])
+        self.assertEqual(
+            operations["AcmeProvider"]["value"]["acme"]["description"], "Mailroom: the cluster's certificates"
+        )
         domain = operations["Domain"]["value"]["default"]
         self.assertEqual(
             domain["certificateManagement"]["subjectAlternativeNames"],

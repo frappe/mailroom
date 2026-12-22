@@ -345,7 +345,7 @@ class TestEgress(IntegrationTestCase):
         pool = self.make_pool()
         cluster.db_set("default_egress_pool", pool.name)
         push.resync_cluster(cluster)
-        self.assertEqual(self.fake.find("MtaRoute", name="egress-p2")["address"], pool.hostname)
+        self.assertEqual(self.fake.find("MtaRoute", name="egress-p2")["host"], pool.hostname)
         live = self.fake.singletons["MtaOutboundStrategy"]["route"]
         self.assertEqual([r["then"] for r in egress.expression_rules(live)], ["'local'"])
         self.assertEqual(live["else"], "'egress-p2'")

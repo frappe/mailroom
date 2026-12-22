@@ -63,7 +63,7 @@ class OutboundScanTestCase(TenantApiTestCase):
         )
 
     def pushed_milter(self) -> dict | None:
-        return self.fake.find("MtaMilter", hostname=rspamd.MILTER_HOST, port=rspamd.MILTER_PORT)
+        return self.fake.find("MtaMilter", host=rspamd.MILTER_HOST, port=rspamd.MILTER_PORT)
 
     def lookup_reloads(self) -> int:
         return sum(action["@type"] == "ReloadLookupStores" for action in self.fake.all("Action"))
