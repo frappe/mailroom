@@ -300,6 +300,7 @@ def acme_provider(cluster: Document) -> dict:
     contact = cluster.acme_contact_email or get_config("acme_contact_email")
     provider = {
         "directory": cluster.acme_directory_url or get_config("acme_directory_url"),
+        "description": "Mailroom: the cluster's certificates",  # 1.3.2 refuses a provider without one
         "challengeType": "Dns01",
     }
     if contact:

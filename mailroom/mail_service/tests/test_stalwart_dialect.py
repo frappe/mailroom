@@ -152,6 +152,12 @@ class TestStalwartDialect(UnitTestCase):
                 )
                 self.assertEqual(held, {"@type": "Relay", "auth": {"@type": "None"}})
 
+    def test_v0_sets_an_acme_provider_s_description_itself(self) -> None:
+        provider = {"directory": "https://acme.example.test/directory", "description": "Mailroom"}
+        self.assertNotIn("description", V0.to_server("AcmeProvider", provider))
+        self.assertEqual(V1_3.to_server("AcmeProvider", provider), provider)
+        self.assertNotIn("description", V0.as_held("AcmeProvider", provider))  # no drift on 0.16
+
     def test_only_v0_lets_a_node_lease_be_destroyed(self) -> None:
         self.assertTrue(V0.is_cluster_node_destroyable)
         self.assertFalse(V1.is_cluster_node_destroyable)

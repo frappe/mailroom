@@ -49,7 +49,7 @@ class TestTenantStatus(TenancyTestCase):
         for doc in (self.alice, self.bob, self.team):
             self.assertEqual(self.roles(doc), self.role(STATUS_ROLES["Suspended"]))
         self.assertEqual(self.recipients(), {})
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
         self.assertEqual(self.cluster_status(), "Suspended")
 
         self.tenant.set_active()
@@ -57,7 +57,7 @@ class TestTenantStatus(TenancyTestCase):
         self.assertEqual(self.roles(self.bob), self.role(DISABLED_ROLE_DESCRIPTION))  # as it was
         self.assertEqual(self.roles(self.team), {"@type": "Default"})
         self.assertEqual(self.recipients(), RECIPIENTS)
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
         self.assertEqual(self.cluster_status(), "Active")
 
     def test_a_suspension_cancels_the_tenant_s_queued_mail_alone(self) -> None:

@@ -348,7 +348,7 @@
    "label": "Versions"
   },
   {
-   "description": "Stalwart release for new clusters, e.g. v0.16.27. Leave blank to use the app default.",
+   "description": "Stalwart release for new clusters, e.g. v1.3.2. Leave blank to use the app default.",
    "fieldname": "stalwart_version",
    "fieldtype": "Data",
    "label": "Stalwart Version"
@@ -372,7 +372,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "stalwart-cli release used to bootstrap a cluster, e.g. v1.0.12. Leave blank to use the app default.",
+   "description": "stalwart-cli release used to bootstrap a cluster, e.g. v1.0.14. Leave blank to use the app default.",
    "fieldname": "stalwart_cli_version",
    "fieldtype": "Data",
    "label": "Stalwart CLI Version"
@@ -573,7 +573,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 18:00:00.000000",
+ "modified": "2026-12-22 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mailroom",
  "name": "Mailroom Settings",

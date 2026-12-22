@@ -203,20 +203,23 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertFalse(cluster.is_version_behind)
         self.assertFalse(node.is_version_behind)  # not installed yet
 
-        cluster.db_set("stalwart_version", "v0.16.9")
+        cluster.db_set("stalwart_version", "v1.0.0")
         cluster.reload()
         self.assertTrue(cluster.is_version_behind)
         cluster.onload()
         self.assertEqual(cluster.get_onload().default_stalwart_version, get_config("stalwart_version"))
 
-        node.installed_version = "v0.16.8"
+        node.installed_version = "v0.16.27"
         self.assertTrue(node.is_version_behind)
-        node.installed_version = "v0.16.9"
+        node.installed_version = "v1.0.0"
         self.assertFalse(node.is_version_behind)
+
+        cluster.db_set("stalwart_version", "v0.16.27")
+        self.assertFalse(cluster.reload().is_version_behind)  # across 1.0 it needs stalwart-migrate
 
     def test_upgrade_to_default_version_sets_it_and_upgrades_the_nodes(self) -> None:
         cluster = make_cluster()
-        cluster.db_set({"status": "Active", "stalwart_version": "v0.16.9"})
+        cluster.db_set({"status": "Active", "stalwart_version": "v1.0.0"})
         make_node(cluster).db_set("status", "Active")
         cluster.reload()
 
@@ -920,7 +923,7 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertIn("EnvironmentFile=/etc/stalwart/stalwart.env", plan.systemd_unit())
 
     def test_a_cluster_cannot_cross_into_1_0_by_its_version(self) -> None:
-        cluster = make_cluster()
+        cluster = make_cluster(stalwart_version="v0.16.27")
         cluster.db_set("status", "Active")
         cluster.stalwart_version = "v1.0.0"
         self.assertRaisesRegex(frappe.ValidationError, "stalwart-migrate", cluster.save)
@@ -938,7 +941,7 @@ class TestStalwartCluster(IntegrationTestCase):
     def test_a_cluster_gets_its_plans_in_the_names_of_its_release(self) -> None:
         from mailroom.mail_service.cluster import bootstrap
 
-        cluster = make_cluster()
+        cluster = make_cluster(stalwart_version="v0.16.27")
         node = make_node(cluster)
         self.assertIn('"isEnabled":true', plan.to_ndjson(plan.cluster_plan(cluster), cluster))
         self.assertIn("timeout", plan.node_config(cluster))

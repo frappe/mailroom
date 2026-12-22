@@ -282,7 +282,7 @@ class TestMailDomain(TenancyTestCase):
             "Domain",
             {
                 "name": "legacy.com",
-                "isEnabled": True,
+                "enable": True,
                 "description": "Legacy",
                 "subAddressing": {"@type": "Disabled"},
                 "allowRelaying": True,
@@ -300,7 +300,7 @@ class TestMailDomain(TenancyTestCase):
                 "domainId": domain_id,
                 "description": "Team",
                 "quotas": {"maxDiskQuota": 2 * gb},
-                "aliases": {"0": {"name": "crew", "domainId": domain_id, "enabled": True}},
+                "aliases": {"0": {"name": "crew", "domainId": domain_id, "enable": True}},
                 # Set by hand on the old server, as on bob below.
                 "permissions": {
                     "@type": "Merge",
@@ -321,7 +321,7 @@ class TestMailDomain(TenancyTestCase):
                 "timeZone": "Europe/Berlin",
                 "quotas": {"maxDiskQuota": gb, "maxEmails": 500},
                 "aliases": {
-                    "0": {"name": "ally", "domainId": domain_id, "enabled": False, "description": "old"}
+                    "0": {"name": "ally", "domainId": domain_id, "enable": False, "description": "old"}
                 },
                 "memberGroupIds": {group_id: True},
                 "roles": {"@type": "User"},
@@ -540,54 +540,54 @@ class TestMailDomain(TenancyTestCase):
 
     def test_verified_set_by_hand_goes_live(self) -> None:
         domain = self.make_domain(is_verified=0)
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
         domain.is_verified = 1
         domain.save()
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
 
         domain.is_verified = 0
         domain.save()
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
     def test_disabling_clears_verification(self) -> None:
         domain = self.make_domain(is_verified=0)
         domain.is_verified = 1
         domain.save()
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
 
         domain.enabled = 0
         domain.save()
         self.assertFalse(domain.is_verified)
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
         # Enabling brings nothing back on its own: the records have to be verified again.
         domain.enabled = 1
         domain.save()
         self.assertFalse(domain.is_verified)
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
     def test_a_suspended_tenant_has_its_domains_off_until_it_resumes(self) -> None:
         domain = self.make_domain()
         self.make_domain("unproved.com", is_verified=0)
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
 
         self.tenant.set_suspended()
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
         # What the domain has proved stays, and a change saved meanwhile does not switch it on.
         domain.reload()
         domain.description = "Acme"
         domain.save()
         self.assertTrue(domain.is_live())
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
         self.tenant.set_active()
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
-        self.assertFalse(self.fake.find("Domain", name="unproved.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
+        self.assertFalse(self.fake.find("Domain", name="unproved.com")["enable"])
 
         self.tenant.set_archived()
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
     def test_only_a_live_domain_takes_accounts_groups_and_lists(self) -> None:
         domain = self.make_domain(is_verified=0)
@@ -614,11 +614,11 @@ class TestMailDomain(TenancyTestCase):
         domain.enabled = 0  # edited on the form, not saved
         self.assertRaisesRegex(frappe.ValidationError, "Save the domain", domain.verify_dns_records)
         self.assertRaisesRegex(frappe.ValidationError, "Save the domain", domain.refresh_dns_records)
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
 
     def test_domain_goes_live_only_once_verified(self) -> None:
         domain = self.make_domain(is_verified=0)
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
         for row in domain.dns_rows():
             row.is_verified = 1
@@ -628,11 +628,11 @@ class TestMailDomain(TenancyTestCase):
             result = domain.verify_dns_records()
 
         self.assertTrue(result["is_verified"])
-        self.assertTrue(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name="acme.com")["enable"])
 
         domain.enabled = 0
         domain.save()
-        self.assertFalse(self.fake.find("Domain", name="acme.com")["isEnabled"])
+        self.assertFalse(self.fake.find("Domain", name="acme.com")["enable"])
 
     def test_verification_rule_and_inconclusive_lookups(self) -> None:
         domain = self.make_domain()
@@ -939,7 +939,7 @@ class TestMailAccount(TenancyTestCase):
         self.assertEqual(
             self.fake.get("Account", account.stalwart_id)["quotas"], {"maxDiskQuota": 2 * 1024**3}
         )
-        self.assertEqual(live["aliases"]["0"]["enabled"], False)
+        self.assertEqual(live["aliases"]["0"]["enable"], False)
         self.assertEqual(live["memberGroupIds"], {self.group.stalwart_id: True})
 
         account.set_password("another-pw")

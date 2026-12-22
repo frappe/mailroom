@@ -410,7 +410,7 @@ class TestHostedDomains(ClientFixtures, TenantApiTestCase):
         self.assertEqual((state["records_published"], state["is_live"]), (True, False))
         with resolved_domain_records(True):
             self.assertTrue(domains.verify_hosted_domain(self.new_tenant, self.name)["is_live"])
-        self.assertTrue(self.fake.find("Domain", name=self.name)["isEnabled"])
+        self.assertTrue(self.fake.find("Domain", name=self.name)["enable"])
         self.assertTrue(domains.create_hosted_domain(self.new_tenant, "acme")["is_live"])
 
     def test_only_an_active_tenant_gets_a_domain(self) -> None:

@@ -39,6 +39,8 @@ V1_ONLY_EVENTS = frozenset(
 )
 # Properties Mailroom writes that a 1.0 server lacks: MySQL there has an idle timeout, no connect one.
 V1_DROPPED = {"MySql": frozenset({"connectTimeout"})}
+# Properties a 0.16 server sets itself and refuses to be sent, by object.
+V0_DROPPED = {"AcmeProvider": frozenset({"description"})}
 
 
 @dataclass(frozen=True)
@@ -170,6 +172,8 @@ class Dialect:
         if is_relay(object_type, payload, variant) and not self.has_relay_auth_object:
             payload = flat_relay_auth(payload)
         if self.is_v0:
+            dropped = V0_DROPPED.get(object_type, frozenset())
+            payload = {key: item for key, item in payload.items() if key not in dropped}
             return V0_NAMES.apply(object_type, payload, variant)
         return drop_v1_missing(payload, variant)
 
