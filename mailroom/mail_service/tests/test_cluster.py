@@ -794,6 +794,52 @@ class TestStalwartCluster(IntegrationTestCase):
         )
         self.assertIn("SK", plan.secret_strings(operations))
 
+    def test_sync_stores_writes_the_saved_stores_and_never_the_data_store(self) -> None:
+        from mailroom.mail_service.stalwart import forget_sessions
+        from mailroom.mail_service.tests.fake_stalwart import FakeStalwart
+        from mailroom.mail_service.tests.fixtures import activate_cluster, clear_request_cache
+
+        cluster = make_cluster()
+        self.assertRaisesRegex(frappe.ValidationError, "Only an active cluster", cluster.sync_stores)
+        activate_cluster(cluster)
+        fake = FakeStalwart(base_url=cluster.base_url)
+        fake.add_token("test-token")
+        search = make_store("Search", "Meilisearch", url="http://search.example.test:7700")
+        cluster.search_store = search.name
+        cluster.save()
+        cluster.blob_store = None  # the form sends its unsaved edits with the call
+        with fake.install():
+            forget_sessions(cluster)
+            clear_request_cache()
+            cluster.sync_stores()
+
+        self.assertEqual(fake.singletons["BlobStore"]["bucket"], "mail")
+        self.assertEqual(fake.singletons["SearchStore"]["url"], "http://search.example.test:7700")
+        self.assertEqual(fake.singletons["InMemoryStore"]["url"], "redis://redis.example.test:6379")
+        # The data store is each node's config.json: writing it here would change nothing.
+        self.assertNotIn("DataStore", fake.singletons)
+
+    def test_restart_nodes_restarts_every_running_node_and_no_gateway(self) -> None:
+        cluster = make_cluster()
+        cluster.db_set("status", "Active")
+        statuses = ("Active", "Draining", "Provisioned", "Pending", "Disabled")
+        nodes = [make_node(cluster, f"203.0.113.{host}") for host in range(1, len(statuses) + 1)]
+        for node, status in zip(nodes, statuses, strict=True):
+            node.db_set("status", status)
+        gateway = {"doctype": "Egress Gateway", "cluster": cluster.name, "ipv4_address": "203.0.113.50"}
+        frappe.get_doc(gateway).insert().db_set("status", "Active")
+
+        with patch("mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"):
+            jobs = cluster.restart_nodes()
+
+        restarted = frappe.get_all(
+            "Server Job", {"name": ["in", jobs]}, ["server", "playbook"], order_by="server"
+        )
+        self.assertEqual(
+            [(job.server, job.playbook) for job in restarted],
+            [(node.name, "restart-stalwart.yml") for node in nodes[:3]],
+        )
+
     def test_the_recovery_stage_creates_a_missing_administrator(self) -> None:
         # A restored data store may hold no administrator, or a mailbox of the same name elsewhere.
         cluster = make_cluster()

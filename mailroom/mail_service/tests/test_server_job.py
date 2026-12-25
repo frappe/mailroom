@@ -186,6 +186,35 @@ class TestServerJob(IntegrationTestCase):
         callback.assert_not_called()
         self.assertEqual(frappe.db.get_value("Stalwart Node", self.node.name, "status"), "Failed")
 
+    def test_a_restart_runs_once_and_leaves_the_node_as_it_was(self) -> None:
+        from mailroom.mailroom.doctype.server_job.server_job import retry_failed_jobs
+
+        self.assertRaisesRegex(frappe.ValidationError, "does not run on", self.node.restart)  # Pending
+        self.node.db_set("status", "Active")
+        tasks = playbook_task_names("restart-stalwart.yml")
+        self.assertEqual(tasks[0], "Restart Stalwart")
+        # Stalwart starts with objects it could not load; the job must not pass then.
+        self.assertEqual(tasks[-1], "Check the start for configuration errors")
+
+        with patch("mailroom.provisioning.ansible.run_ansible", fake_runner(tasks)):
+            job = frappe.get_doc("Server Job", self.node.restart())
+        self.assertEqual((job.playbook, job.status), ("restart-stalwart.yml", "Success"))
+        # A restart needs no secret, so the playbook is handed none.
+        self.assertEqual(json.loads(job.variables), {"wait_ports": [25, 443]})
+        self.node.db_set("role", "outbound")  # no listeners to wait for
+        self.assertEqual(bootstrap.build_restart_variables({"node": self.node.name}), {"wait_ports": []})
+
+        with patch(
+            "mailroom.provisioning.ansible.run_ansible", fake_runner(tasks, fail_task="Restart Stalwart")
+        ):
+            failed = frappe.get_doc("Server Job", self.node.restart())
+        self.assertEqual(failed.status, "Failed")
+        # A second restart minutes later would come unannounced: the cron leaves the job failed.
+        with patch("mailroom.mailroom.doctype.server_job.server_job.ServerJob.enqueue"):
+            retry_failed_jobs()
+        self.assertEqual(frappe.db.get_value("Server Job", failed.name, "status"), "Failed")
+        self.assertEqual(frappe.db.get_value("Stalwart Node", self.node.name, "status"), "Active")
+
     def test_failed_job_is_retried_max_retries_times(self) -> None:
         from mailroom.mailroom.doctype.server_job.server_job import retry_failed_jobs
 

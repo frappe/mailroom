@@ -379,6 +379,8 @@ class TestDeploymentOnly(ExternalClusterTestCase):
             "replace_dkim_keys",
             "upgrade_nodes",
             "upgrade_to_default_version",
+            "sync_stores",
+            "restart_nodes",
             "install_mailroom_tokens",
             "install_outbound_scanners",
             "rotate_api_key",

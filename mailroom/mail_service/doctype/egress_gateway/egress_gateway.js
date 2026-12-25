@@ -29,6 +29,14 @@ frappe.ui.form.on('Egress Gateway', {
 		}
 		if (['Provisioned', 'Active'].includes(frm.doc.status)) {
 			frm.events.show_telemetry_status(frm)
+			frm.add_custom_button(
+				__('Restart'),
+				() =>
+					frappe.confirm(__('Restart Stalwart on {0}? Its connections drop until it is back.', [frm.doc.hostname]), () =>
+						frm.events.call(frm, 'restart', __('Queueing the restart...')),
+					),
+				__('Actions'),
+			)
 			frm.add_custom_button(__('Rotate Mailroom Token'), () => frm.events.rotate_mailroom_token(frm), __('Actions'))
 			frm.add_custom_button(
 				__('Re-provision'),

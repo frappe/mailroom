@@ -476,8 +476,8 @@ def store_operations(cluster: Document) -> list[dict]:
     """The stores the data store names, as the cluster's Mail Stores describe them.
 
     The bootstrap plan sets them in an empty data store. One restored from another server refuses
-    that plan and still names that server's stores. Only the recovery stage writes them: a sync
-    must not move a running cluster to other stores.
+    that plan and still names that server's stores. Only the recovery stage and the cluster's
+    Sync Stores write them: a config sync must not move a running cluster to other stores.
     """
 
     return [

@@ -228,6 +228,11 @@ class StalwartNode(Document):
         return bootstrap.upgrade_node(self).name
 
     @frappe.whitelist()
+    def restart(self) -> str:
+        frappe.only_for("System Manager")
+        return bootstrap.restart_node(self).name
+
+    @frappe.whitelist()
     def install_mailroom_token(self) -> str:
         frappe.only_for("System Manager")
         from mailroom.mail_telemetry.install import install_token

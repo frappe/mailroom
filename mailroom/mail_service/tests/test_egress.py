@@ -209,6 +209,31 @@ class TestEgress(IntegrationTestCase):
         )
         return sorted((r.host, r.value) for r in records)
 
+    def test_a_restart_waits_for_the_gateway_s_relay_ports_and_runs_once(self) -> None:
+        self.assertRaisesRegex(frappe.ValidationError, "does not run on", self.gateway.restart)  # Pending
+        pool = self.make_pool()
+        self.gateway.db_set("status", "Active")
+
+        with patch("mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"):
+            job = frappe.get_doc("Server Job", self.gateway.restart())
+        # Never retried: a second restart minutes later would come unannounced.
+        self.assertEqual(
+            (job.server, job.playbook, job.max_retries), (self.gateway.name, "restart-stalwart.yml", 0)
+        )
+        # A restart needs no secret, so the playbook gets only the listeners to wait for.
+        self.assertEqual(
+            frappe.get_attr(job.variables_builder)(frappe.parse_json(job.context)),
+            {"wait_ports": [443, pool.relay_port]},
+        )
+        self.assertEqual(frappe.db.get_value("Egress Gateway", self.gateway.name, "status"), "Active")
+
+        # A pool without an address that is ready to send has no listener: waiting for its port
+        # would fail a restart that worked. Provisioning and upgrades wait for the same ports.
+        pool.addresses[0].db_set("ptr_verified", 0, update_modified=False)
+        self.assertNotIn("NetworkListener", [op["object"] for op in egress.gateway_plan(self.gateway)])
+        for build in (egress.build_gateway_restart_variables, egress.build_gateway_variables):
+            self.assertEqual(build({"gateway": self.gateway.name})["wait_ports"], [443])
+
     def test_check_sets_the_gateway_default_certificate(self) -> None:
         """Clients without SNI get the gateway's certificate instead of a warning."""
 

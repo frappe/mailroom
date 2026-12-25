@@ -50,6 +50,7 @@ frappe.ui.form.on('Stalwart Cluster', {
 			frm.add_custom_button(__('Sync Config'), () => frm.trigger('sync_config'), __('Configuration'))
 			frm.add_custom_button(__('Check Drift'), () => frm.trigger('check_drift'), __('Configuration'))
 			frm.add_custom_button(__('Reconcile Directory'), () => frm.trigger('reconcile_directory'), __('Configuration'))
+			frm.add_custom_button(__('Sync Stores'), () => frm.trigger('sync_stores'), __('Configuration'))
 			frm.add_custom_button(__('Rotate API Key'), () => frm.trigger('rotate_api_key'), __('Access'))
 			frm.add_custom_button(__('Replace DKIM Keys'), () => frm.trigger('replace_dkim_keys'), __('Access'))
 			frm.add_custom_button(__('Upgrade Nodes'), () => frm.trigger('upgrade_nodes'), __('Nodes'))
@@ -57,6 +58,7 @@ frappe.ui.form.on('Stalwart Cluster', {
 			if (default_version) {
 				frm.add_custom_button(__('Upgrade to {0}', [default_version]), () => frm.trigger('upgrade_to_default_version'), __('Nodes'))
 			}
+			frm.add_custom_button(__('Restart Nodes'), () => frm.trigger('restart_nodes'), __('Nodes'))
 			frm.add_custom_button(__('Install Mailroom Tokens'), () => frm.trigger('install_mailroom_tokens'), __('Nodes'))
 			frm.add_custom_button(__('Install Outbound Scanners'), () => frm.trigger('install_outbound_scanners'), __('Nodes'))
 		}
@@ -196,6 +198,14 @@ frappe.ui.form.on('Stalwart Cluster', {
 		})
 	},
 
+	sync_stores(frm) {
+		frappe.confirm(__('Write the saved blob, search and in-memory stores to the running cluster? Stalwart opens a store only when it starts, so run Restart Nodes afterwards. Nothing is copied to a store that changed, and the data store is not written.'), () => {
+			frm.events.call(frm, 'sync_stores', {}, __('Writing stores...'), () => {
+				frappe.show_alert({ message: __('Stores written. Restart Nodes applies them.'), indicator: 'green' })
+			})
+		})
+	},
+
 	check_drift(frm) {
 		frm.events.call(frm, 'check_drift', {}, __('Comparing with the cluster...'))
 	},
@@ -237,6 +247,14 @@ frappe.ui.form.on('Stalwart Cluster', {
 		const default_version = frm.doc.__onload.default_stalwart_version
 		frappe.confirm(__('Set this cluster to Stalwart {0} and upgrade every active node, one at a time?', [default_version]), () => {
 			frm.events.call(frm, 'upgrade_to_default_version', {}, __('Queueing upgrades...'))
+		})
+	},
+
+	restart_nodes(frm) {
+		frappe.confirm(__('Restart Stalwart on every provisioned, active or draining node at the same time? Their connections drop until each is back. Gateways are not restarted.'), () => {
+			frm.events.call(frm, 'restart_nodes', {}, __('Queueing restarts...'), (jobs) => {
+				frappe.show_alert({ message: __('Restarting {0} nodes', [jobs.length]), indicator: 'green' })
+			})
 		})
 	},
 

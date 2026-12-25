@@ -1,0 +1,33 @@
+---
+- name: Restart Stalwart
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Restart Stalwart
+      systemd:
+        name: stalwart
+        state: restarted
+
+    - name: Wait for the listeners
+      wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 180
+      loop: "{{ wait_ports }}"
+
+    - name: Give a node without listeners time to finish starting
+      when: wait_ports | length == 0
+      wait_for:
+        timeout: 10
+
+    # Stalwart starts even when a stored object fails to load: it logs and skips it.
+    - name: Check the start for configuration errors
+      shell: |
+        since=$(date -u -d "$(systemctl show -p ActiveEnterTimestamp --value stalwart)" +%Y-%m-%dT%H:%M:%SZ)
+        errors=$(grep -hE 'registry\.(validation-error|build-error)' /var/log/stalwart/stalwart* \
+          | awk -v since="$since" '$1 >= since')
+        [ -z "$errors" ] && exit 0
+        echo "$errors" | tail -n 20
+        exit 1
+      changed_when: false

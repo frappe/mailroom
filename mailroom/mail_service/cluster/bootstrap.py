@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 BOOTSTRAP_DEADLINE_MINUTES = 45
 NODE_VARIABLES_BUILDER = "mailroom.mail_service.cluster.bootstrap.build_node_variables"
+RESTART_VARIABLES_BUILDER = "mailroom.mail_service.cluster.bootstrap.build_restart_variables"
 SECRET_VARIABLES = (
     "admin_password",
     "env_normal",
@@ -99,6 +100,32 @@ def upgrade_node(node: Document) -> Document:
     )
 
 
+def restart_node(node: Document) -> Document:
+    """A job that restarts Stalwart on the node, which keeps its status and its place in DNS.
+    Never retried: a second restart minutes later would come unannounced."""
+
+    if node.status not in server_token.RUNNING_STATUSES:
+        frappe.throw(_("Stalwart does not run on {0} yet; provision the node first.").format(node.hostname))
+    return create_server_job(
+        node,
+        "restart-stalwart.yml",
+        title=f"Restart Stalwart on {node.hostname}",
+        context={"node": node.name},
+        variables_builder=RESTART_VARIABLES_BUILDER,
+        max_retries=0,
+    )
+
+
+def build_restart_variables(context: dict) -> dict:
+    return {"wait_ports": get_wait_ports(frappe.get_doc("Stalwart Node", context["node"]))}
+
+
+def get_wait_ports(node: Document) -> list[int]:
+    """The listeners a playbook waits for after it started Stalwart."""
+
+    return [25, 443] if serves_clients(node) else []
+
+
 def run_commands(server: Document, commands: list[str], title: str) -> Document:
     return create_server_job(
         server,
@@ -137,7 +164,7 @@ def build_node_variables(context: dict) -> dict:
         "stalwart_cli_url_template": get_config("stalwart_cli_download_url_template"),
         "systemd_unit": plan.systemd_unit(),
         "firewall_ports": list(plan.FIREWALL_PORTS),
-        "wait_ports": [25, 443] if serves_clients(node) else [],
+        "wait_ports": get_wait_ports(node),
         "recovery_port": plan.BOOTSTRAP_PORT,
         "admin_user": cluster.admin_username,
         "admin_password": cluster.get_password("admin_password"),

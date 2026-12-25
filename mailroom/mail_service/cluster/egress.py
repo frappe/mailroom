@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 GATEWAY_ROLE = "egress"
 GATEWAY_DEADLINE_MINUTES = 45
 GATEWAY_VARIABLES_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_variables"
+GATEWAY_RESTART_VARIABLES_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_restart_variables"
 SUITE_RULE_PREFIX = "'egress-"
 # Marks the gateway connection strategies Mailroom owns, so the ones a plan drops can be removed.
 POOL_STRATEGY_DESCRIPTION = "Egress pool"
@@ -305,17 +306,25 @@ def open_relay_port(gateway: Document, port: int) -> None:
 # --- gateway side --------------------------------------------------------------------------------
 
 
+def get_relayed_pools(gateway: Document) -> list[tuple[Document, list[Document]]]:
+    """The pools the gateway has a relay listener for, each with its addresses here that are ready
+    to send. A pool without one that takes all other mail is left out until it has one."""
+
+    relayed = []
+    for pool in gateway.pools():
+        addresses = [a for a in pool.addresses_on(gateway.name) if a.is_ready_to_send]
+        if not all(a.mx_suffixes for a in addresses):
+            relayed.append((pool, addresses))
+    return relayed
+
+
 def gateway_plan(gateway: Document) -> list[dict]:
     """The gateway's whole configuration: relay listeners per pool, source IPs, its own certificate."""
 
     cluster = gateway.get_cluster()
     zone = dns.egress_zone(cluster)
-    pools = gateway.pools()
     listeners, strategies, rules, sender_rules = {}, {}, [], []
-    for pool in pools:
-        addresses = [a for a in pool.addresses_on(gateway.name) if a.is_ready_to_send]
-        if all(a.mx_suffixes for a in addresses):
-            continue  # no address here can take all other mail yet
+    for pool, addresses in get_relayed_pools(gateway):
         listener = f"relay-{pool.pool_name}"
         listeners[listener] = {
             "name": listener,
@@ -640,6 +649,37 @@ def upgrade_gateway(gateway: Document) -> Document:
     )
 
 
+def restart_gateway(gateway: Document) -> Document:
+    """A job that restarts Stalwart on the gateway, which keeps its status. Never retried, like a
+    node's restart."""
+
+    from mailroom.mailroom.doctype.server_job.server_job import create_server_job
+
+    if gateway.status not in server_token.RUNNING_STATUSES:
+        frappe.throw(
+            _("Stalwart does not run on {0} yet; provision the gateway first.").format(gateway.hostname)
+        )
+    return create_server_job(
+        gateway,
+        "restart-stalwart.yml",
+        title=f"Restart Stalwart on gateway {gateway.hostname}",
+        context={"gateway": gateway.name},
+        variables_builder=GATEWAY_RESTART_VARIABLES_BUILDER,
+        max_retries=0,
+    )
+
+
+def build_gateway_restart_variables(context: dict) -> dict:
+    return {"wait_ports": get_wait_ports(frappe.get_doc("Egress Gateway", context["gateway"]))}
+
+
+def get_wait_ports(gateway: Document) -> list[int]:
+    """The listeners a playbook waits for after it started Stalwart: HTTPS and the relay of each
+    pool the plan has a listener for. Any other port would never answer."""
+
+    return [443, *sorted({pool.relay_port for pool, _ in get_relayed_pools(gateway)})]
+
+
 def build_gateway_variables(context: dict) -> dict:
     from mailroom.mail_service.cluster.bootstrap import SECRET_VARIABLES
     from mailroom.mail_telemetry.install import token_variables
@@ -659,7 +699,7 @@ def build_gateway_variables(context: dict) -> dict:
         "firewall_ports": [443],
         "relay_ports": relay_ports,
         "relay_sources": node_addresses(gateway.get_cluster()),
-        "wait_ports": [443, *relay_ports],
+        "wait_ports": get_wait_ports(gateway),
         "recovery_port": plan.BOOTSTRAP_PORT,
         "admin_user": gateway.admin_username,
         "admin_password": gateway.get_password("admin_password"),

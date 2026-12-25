@@ -131,7 +131,7 @@ System Managers.
 Day-to-day buttons: **Drain** takes a node out of DNS before maintenance, **Upgrade Nodes** rolls a
 new Stalwart version out one node at a time (each node is drained first, except the last one in the
 cluster hostname's DNS, which the health check after the upgrade needs), **Sync Config** pushes the generated configuration
-again, **Check Drift** reports what differs from it without changing anything, and **Install Mailroom Tokens**
+again, **Check Drift** reports what differs from it without changing anything, **Sync Stores** writes the cluster's blob, search and in-memory Mail Stores to the running cluster (Stalwart opens a store only when it starts, so restart the nodes afterwards; nothing is copied to a store that changed, and the data store is in each node's `config.json`, which provisioning writes), **Restart Nodes** restarts Stalwart on every Provisioned, Active or Draining node in parallel jobs and leaves the gateways running, **Restart** on a node or gateway form restarts Stalwart on that server alone, and **Install Mailroom Tokens**
 installs each server's Mailroom token; the cluster, node and gateway forms show when each server last
 reported. Stalwart enforces the [sending limits](docs/sending-limits.md) of Mail Accounts through
 inbound throttles in the cluster plan, and a WebHook sends Mailroom what it queued, for billing. Rspamd on each node runs the [outbound spam scan](docs/outbound-spam-scan.md) of signed-in senders through an MtaMilter in the cluster plan; **Install Outbound Scanners** installs it. A Sieve script at RCPT, with lookup keys that copy each tenant's Mail Suppressions, [refuses a suppressed recipient](docs/suppressions.md).
