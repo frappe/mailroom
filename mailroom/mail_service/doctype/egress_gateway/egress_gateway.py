@@ -266,6 +266,11 @@ class EgressGateway(Document):
         return egress.upgrade_gateway(self).name
 
     @frappe.whitelist()
+    def restart(self) -> str:
+        frappe.only_for("System Manager")
+        return egress.restart_gateway(self).name
+
+    @frappe.whitelist()
     def rotate_mailroom_token(self) -> str | None:
         """A new Mailroom secret; a job writes it to stalwart.env and restarts Stalwart."""
 

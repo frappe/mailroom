@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 GATEWAY_ROLE = "egress"
 GATEWAY_DEADLINE_MINUTES = 45
 GATEWAY_VARIABLES_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_variables"
+GATEWAY_RESTART_VARIABLES_BUILDER = "mailroom.mail_service.cluster.egress.build_gateway_restart_variables"
 SUITE_RULE_PREFIX = "'egress-"
 # Marks the gateway connection strategies Mailroom owns, so the ones a plan drops can be removed.
 POOL_STRATEGY_DESCRIPTION = "Egress pool"
@@ -640,6 +641,36 @@ def upgrade_gateway(gateway: Document) -> Document:
     )
 
 
+def restart_gateway(gateway: Document) -> Document:
+    """A job that restarts Stalwart on the gateway, which keeps its status. Never retried, like a
+    node's restart."""
+
+    from mailroom.mailroom.doctype.server_job.server_job import create_server_job
+
+    if gateway.status not in server_token.RUNNING_STATUSES:
+        frappe.throw(
+            _("Stalwart does not run on {0} yet; provision the gateway first.").format(gateway.hostname)
+        )
+    return create_server_job(
+        gateway,
+        "restart-stalwart.yml",
+        title=f"Restart Stalwart on gateway {gateway.hostname}",
+        context={"gateway": gateway.name},
+        variables_builder=GATEWAY_RESTART_VARIABLES_BUILDER,
+        max_retries=0,
+    )
+
+
+def build_gateway_restart_variables(context: dict) -> dict:
+    return {"wait_ports": get_wait_ports(frappe.get_doc("Egress Gateway", context["gateway"]))}
+
+
+def get_wait_ports(gateway: Document) -> list[int]:
+    """The listeners a playbook waits for after it started Stalwart: HTTPS and each pool's relay."""
+
+    return [443, *sorted({pool.relay_port for pool in gateway.pools()})]
+
+
 def build_gateway_variables(context: dict) -> dict:
     from mailroom.mail_service.cluster.bootstrap import SECRET_VARIABLES
     from mailroom.mail_telemetry.install import token_variables
@@ -659,7 +690,7 @@ def build_gateway_variables(context: dict) -> dict:
         "firewall_ports": [443],
         "relay_ports": relay_ports,
         "relay_sources": node_addresses(gateway.get_cluster()),
-        "wait_ports": [443, *relay_ports],
+        "wait_ports": get_wait_ports(gateway),
         "recovery_port": plan.BOOTSTRAP_PORT,
         "admin_user": gateway.admin_username,
         "admin_password": gateway.get_password("admin_password"),

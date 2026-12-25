@@ -21,6 +21,7 @@ VARIABLES_BUILDERS = (
     "mailroom.mail_service.cluster.bootstrap.build_command_variables",
     "mailroom.mail_service.cluster.bootstrap.build_restart_variables",
     "mailroom.mail_service.cluster.egress.build_gateway_variables",
+    "mailroom.mail_service.cluster.egress.build_gateway_restart_variables",
 )
 CALLBACKS = ("after_provision", "after_upgrade", "after_install_token", "after_install_outbound_scanner")
 
