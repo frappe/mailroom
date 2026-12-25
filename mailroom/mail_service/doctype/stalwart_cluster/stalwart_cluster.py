@@ -25,6 +25,7 @@ from mailroom.mail_service.cluster import (
     quota,
     reconcile,
     rspamd,
+    server_token,
     suppression,
 )
 from mailroom.mail_service.doctype.mail_send_limit.mail_send_limit import create_default_limits
@@ -409,6 +410,21 @@ class StalwartCluster(Document):
         return self.push_config(wait=SYNC_CONFIG_WAIT)
 
     @frappe.whitelist()
+    def sync_stores(self) -> None:
+        """Writes the blob, search and in-memory stores of the cluster's Mail Stores to the running
+        cluster. Stalwart opens a store only when it starts, so Restart Nodes applies them. The
+        data store is in each node's config.json, which provisioning writes."""
+
+        frappe.only_for("System Manager")
+        external.assert_deployed(self, _("sync its stores"))
+        self.reload()  # the form sends its unsaved edits too; the saved stores are what is written
+        if self.status != "Active":
+            frappe.throw(
+                _("Only an active cluster's stores can be synced; provision the first node instead.")
+            )
+        self.get_client().apply(plan.store_operations(self))
+
+    @frappe.whitelist()
     def connect(self) -> dict:
         """An external cluster's way to Active: signs in to the server with the saved URL and
         credentials and pushes the plan. Repeatable, to check a cluster that is Active already."""
@@ -538,6 +554,15 @@ class StalwartCluster(Document):
         self.stalwart_version = get_config("stalwart_version")
         self.save()
         return self.upgrade_nodes()
+
+    @frappe.whitelist()
+    def restart_nodes(self) -> list[str]:
+        """Restarts Stalwart on every running node, in a job each. Gateways keep running."""
+
+        frappe.only_for("System Manager")
+        external.assert_deployed(self, _("restart its nodes"))
+        nodes = self.get_nodes(server_token.RUNNING_STATUSES)
+        return [bootstrap.restart_node(node).name for node in nodes]
 
     @frappe.whitelist()
     def install_mailroom_tokens(self) -> list[str]:

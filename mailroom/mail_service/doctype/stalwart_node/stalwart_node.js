@@ -45,6 +45,14 @@ frappe.ui.form.on('Stalwart Node', {
 			frm.add_custom_button(__('Upgrade'), () => frm.events.call(frm, 'upgrade', __('Queueing upgrade...')), __('Actions'))
 		}
 		if (['Provisioned', 'Active', 'Draining'].includes(frm.doc.status)) {
+			frm.add_custom_button(
+				__('Restart'),
+				() =>
+					frappe.confirm(__('Restart Stalwart on {0}? Its connections drop until it is back.', [frm.doc.hostname]), () =>
+						frm.events.call(frm, 'restart', __('Queueing the restart...')),
+					),
+				__('Actions'),
+			)
 			frm.add_custom_button(__('Install Mailroom Token'), () => frm.events.call(frm, 'install_mailroom_token', __('Queueing the token install...')), __('Actions'))
 			frm.add_custom_button(
 				__('Rotate Mailroom Token'),
