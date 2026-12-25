@@ -306,17 +306,25 @@ def open_relay_port(gateway: Document, port: int) -> None:
 # --- gateway side --------------------------------------------------------------------------------
 
 
+def get_relayed_pools(gateway: Document) -> list[tuple[Document, list[Document]]]:
+    """The pools the gateway has a relay listener for, each with its addresses here that are ready
+    to send. A pool without one that takes all other mail is left out until it has one."""
+
+    relayed = []
+    for pool in gateway.pools():
+        addresses = [a for a in pool.addresses_on(gateway.name) if a.is_ready_to_send]
+        if not all(a.mx_suffixes for a in addresses):
+            relayed.append((pool, addresses))
+    return relayed
+
+
 def gateway_plan(gateway: Document) -> list[dict]:
     """The gateway's whole configuration: relay listeners per pool, source IPs, its own certificate."""
 
     cluster = gateway.get_cluster()
     zone = dns.egress_zone(cluster)
-    pools = gateway.pools()
     listeners, strategies, rules, sender_rules = {}, {}, [], []
-    for pool in pools:
-        addresses = [a for a in pool.addresses_on(gateway.name) if a.is_ready_to_send]
-        if all(a.mx_suffixes for a in addresses):
-            continue  # no address here can take all other mail yet
+    for pool, addresses in get_relayed_pools(gateway):
         listener = f"relay-{pool.pool_name}"
         listeners[listener] = {
             "name": listener,
@@ -666,9 +674,10 @@ def build_gateway_restart_variables(context: dict) -> dict:
 
 
 def get_wait_ports(gateway: Document) -> list[int]:
-    """The listeners a playbook waits for after it started Stalwart: HTTPS and each pool's relay."""
+    """The listeners a playbook waits for after it started Stalwart: HTTPS and the relay of each
+    pool the plan has a listener for. Any other port would never answer."""
 
-    return [443, *sorted({pool.relay_port for pool in gateway.pools()})]
+    return [443, *sorted({pool.relay_port for pool, _ in get_relayed_pools(gateway)})]
 
 
 def build_gateway_variables(context: dict) -> dict:

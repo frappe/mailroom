@@ -227,6 +227,13 @@ class TestEgress(IntegrationTestCase):
         )
         self.assertEqual(frappe.db.get_value("Egress Gateway", self.gateway.name, "status"), "Active")
 
+        # A pool without an address that is ready to send has no listener: waiting for its port
+        # would fail a restart that worked. Provisioning and upgrades wait for the same ports.
+        pool.addresses[0].db_set("ptr_verified", 0, update_modified=False)
+        self.assertNotIn("NetworkListener", [op["object"] for op in egress.gateway_plan(self.gateway)])
+        for build in (egress.build_gateway_restart_variables, egress.build_gateway_variables):
+            self.assertEqual(build({"gateway": self.gateway.name})["wait_ports"], [443])
+
     def test_check_sets_the_gateway_default_certificate(self) -> None:
         """Clients without SNI get the gateway's certificate instead of a warning."""
 
