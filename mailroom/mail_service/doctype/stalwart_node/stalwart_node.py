@@ -9,7 +9,15 @@ from frappe.model.document import Document
 from frappe.utils import cint, now
 
 from mailroom.dns.resolver import verify_ptr_record
-from mailroom.mail_service.cluster import bootstrap, dns, external, naming, rspamd, server_token
+from mailroom.mail_service.cluster import (
+    bootstrap,
+    dns,
+    external,
+    ip_blocklist,
+    naming,
+    rspamd,
+    server_token,
+)
 from mailroom.provisioning.ansible import ping
 from mailroom.provisioning.ssh import SSHTarget, scan_host_keys, validate_ssh_user_field
 from mailroom.utils import is_older_version, log_exception
@@ -252,6 +260,11 @@ class StalwartNode(Document):
     def install_outbound_scanner(self) -> str:
         frappe.only_for("System Manager")
         return rspamd.install_scanner(self).name
+
+    @frappe.whitelist()
+    def install_ip_blocklist(self) -> str:
+        frappe.only_for("System Manager")
+        return ip_blocklist.install(self).name
 
     @frappe.whitelist()
     def drain(self) -> None:

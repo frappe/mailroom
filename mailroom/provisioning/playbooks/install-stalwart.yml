@@ -233,3 +233,4 @@
         direction: incoming
 
 - import_playbook: install-rspamd.yml
+- import_playbook: install-ip-blocklist.yml

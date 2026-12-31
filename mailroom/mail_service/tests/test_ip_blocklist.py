@@ -1,0 +1,241 @@
+"""The IP blocklist: the files Mailroom renders for a node, the playbook that writes them, and the
+node script that loads the listed networks into nftables."""
+
+import ast
+import importlib.util
+import json
+import re
+import tempfile
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import UnitTestCase
+
+from mailroom.mail_service.cluster import bootstrap, egress, ip_blocklist
+from mailroom.mail_service.tests.fixtures import make_node
+from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
+from mailroom.provisioning.ansible import playbook_task_names
+from mailroom.tests.fixtures import configure_settings
+
+EXECUTE = "mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"
+URL = "https://lists.example.test/api/method/ip_blocklist.get"
+SERVICE = f"/etc/systemd/system/{ip_blocklist.UNIT}.service"
+TIMER = f"/etc/systemd/system/{ip_blocklist.UNIT}.timer"
+
+
+def load_script():
+    spec = importlib.util.spec_from_file_location("update_ip_blocklist", ip_blocklist.SOURCE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class IpBlocklistTestCase(TenantApiTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        frappe.set_user("Administrator")
+        # A change reaches every running node of the site, which may hold real ones.
+        self.roll_out = self.enterContext(patch.object(ip_blocklist, "enqueue_install_on_every_node"))
+        configure_settings(
+            ip_blocklist_url=URL, ip_blocklist_trusted_networks="198.51.100.7\n2001:db8:5::/48"
+        )
+        self.node = make_node(self.cluster)
+        self.node.db_set("status", "Active")  # a node inserts as Pending
+
+
+class TestNodeFiles(IpBlocklistTestCase):
+    def test_the_files_hold_the_script_and_its_config(self) -> None:
+        files = ip_blocklist.get_files(self.cluster)
+        self.assertEqual(files[ip_blocklist.SCRIPT_PATH], ip_blocklist.SOURCE.read_text())
+        config = json.loads(files[ip_blocklist.CONFIG_PATH])
+        self.assertEqual(config["url"], URL)
+        self.assertEqual(config["ports"], [465, 587, 143, 993, 110, 995, 443, 4190])  # port 25 stays open
+        # The cluster's own node, then what the settings name.
+        self.assertEqual(config["trusted"], ["198.51.100.7/32", "2001:db8:5::/48", "203.0.113.10"])
+        self.assertIn(
+            f"ExecStart=/usr/bin/python3 {ip_blocklist.SCRIPT_PATH} {ip_blocklist.CONFIG_PATH}",
+            files[SERVICE],
+        )
+        self.assertIn("OnUnitActiveSec=5min", files[TIMER])
+        # Ansible templates the variables it is given, so no file may hold Jinja.
+        for path, content in files.items():
+            with self.subTest(path):
+                self.assertIsNone(re.search(r"\{\{|\{%|\{#", content))
+
+    def test_a_disabled_node_is_not_trusted(self) -> None:
+        other = make_node(self.cluster, ipv4="203.0.113.11", ipv6_address="2001:db8::11")
+        self.assertIn("2001:db8::11", ip_blocklist.get_trusted_networks(self.cluster))
+        other.db_set("status", "Disabled")
+        trusted = ip_blocklist.get_trusted_networks(self.cluster)
+        self.assertNotIn("203.0.113.11", trusted)
+        self.assertNotIn("2001:db8::11", trusted)
+
+    def test_only_a_node_blocks_the_listed_networks(self) -> None:
+        variables = bootstrap.build_node_variables({"node": self.node.name})
+        self.assertIs(variables["install_ip_blocklist"], True)
+        self.assertEqual(variables["ip_blocklist_files"], ip_blocklist.get_files(self.cluster))
+        self.assertEqual(variables["ip_blocklist_unit"], "mailroom-ip-blocklist")
+
+        gateway = frappe.get_doc(
+            {
+                "doctype": "Egress Gateway",
+                "cluster": self.cluster.name,
+                "ipv4_address": "203.0.113.50",
+                "ssh_host_keys": "203.0.113.50 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTests",
+            }
+        ).insert()
+        self.assertNotIn("install_ip_blocklist", egress.build_gateway_variables({"gateway": gateway.name}))
+
+        for playbook in ("bootstrap-cluster.yml", "configure-node.yml", "upgrade-stalwart.yml"):
+            with self.subTest(playbook):
+                names = playbook_task_names(playbook)
+                self.assertLess(names.index("Enable the firewall"), names.index("Load the IP blocklist"))
+        names = playbook_task_names(ip_blocklist.PLAYBOOK)
+        order = [
+            "Install nftables",
+            "Write the IP blocklist files",
+            "Reload systemd with the IP blocklist",
+            "Load the IP blocklist",
+            "Start the IP blocklist timer",
+        ]
+        self.assertEqual(sorted(order, key=names.index), order)
+
+    def test_a_blank_url_removes_the_blocklist(self) -> None:
+        configure_settings(ip_blocklist_url="")
+        variables = bootstrap.build_node_variables({"node": self.node.name})
+        self.assertIs(variables["install_ip_blocklist"], False)
+        # The paths stay, so the playbook knows what to delete.
+        self.assertEqual(
+            sorted(variables["ip_blocklist_files"]),
+            sorted([ip_blocklist.SCRIPT_PATH, ip_blocklist.CONFIG_PATH, SERVICE, TIMER]),
+        )
+        names = playbook_task_names(ip_blocklist.PLAYBOOK)
+        self.assertLess(
+            names.index("Stop the IP blocklist timer"), names.index("Delete the IP blocklist table")
+        )
+
+
+class TestSettings(IpBlocklistTestCase):
+    def test_the_url_is_fetched_over_https_only(self) -> None:
+        for url in ("http://lists.example.test/list", "file:///etc/passwd", "lists.example.test"):
+            with self.subTest(url):
+                self.assertRaises(frappe.ValidationError, configure_settings, ip_blocklist_url=url)
+
+    def test_trusted_networks_are_addresses_or_networks(self) -> None:
+        for value in ("mailroom.example.test", "198.51.100.7/24", "300.1.1.1"):
+            with self.subTest(value):
+                self.assertRaises(
+                    frappe.ValidationError, configure_settings, ip_blocklist_trusted_networks=value
+                )
+        configure_settings(ip_blocklist_trusted_networks=" 198.51.100.0/24  \n\n2001:db8::1 ")
+        settings = frappe.get_single("Mailroom Settings")
+        self.assertEqual(settings.ip_blocklist_trusted_networks, "198.51.100.0/24\n2001:db8::1/128")
+
+    def test_a_change_reaches_every_running_node(self) -> None:
+        self.roll_out.reset_mock()
+        configure_settings(acme_contact_email="other@example.test")
+        self.roll_out.assert_not_called()  # another setting
+        configure_settings(ip_blocklist_trusted_networks="198.51.100.8")
+        self.roll_out.assert_called_once_with()
+        configure_settings(ip_blocklist_url="")
+        self.assertEqual(self.roll_out.call_count, 2)  # a blank URL removes the blocklist
+
+    def test_install_jobs(self) -> None:
+        pending = make_node(self.cluster, ipv4="203.0.113.11")
+        with patch(EXECUTE):
+            name = self.node.install_ip_blocklist()
+            jobs = frappe.get_all(
+                "Server Job", {"name": ("in", ip_blocklist.install_on_every_node())}, pluck="server"
+            )
+        job = frappe.get_doc("Server Job", name)
+        self.assertEqual((job.playbook, job.server), ("install-ip-blocklist.yml", self.node.name))
+        self.assertIn(self.node.name, jobs)
+        self.assertNotIn(pending.name, jobs)  # not provisioned yet: its provisioning installs it
+        frappe.set_user("Guest")
+        self.addCleanup(frappe.set_user, "Administrator")
+        self.assertRaises(frappe.PermissionError, self.node.install_ip_blocklist)
+
+
+class TestNodeScript(UnitTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.script = load_script()
+        self.loaded: list[str] = []
+        self.errors: list[str] = []  # what nft answers, in order; nothing means it loaded
+        self.enterContext(patch.object(self.script, "load", side_effect=self.load))
+
+    def load(self, ruleset: str) -> str:
+        self.loaded.append(ruleset)
+        return self.errors.pop(0) if self.errors else ""
+
+    def run_script(self, listed: list[str], trusted: tuple[str, ...] = ()) -> None:
+        config = {"url": URL, "ports": [993, 443], "trusted": list(trusted)}
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+            json.dump(config, file)
+            file.flush()
+            with patch.object(self.script, "fetch", return_value=listed):
+                self.script.main(file.name)
+
+    def test_the_script_runs_on_python_3_8(self) -> None:
+        ast.parse(ip_blocklist.SOURCE.read_text(), feature_version=(3, 8))
+
+    def test_only_new_inbound_connections_to_the_ports_are_dropped(self) -> None:
+        self.run_script(["192.0.2.0/24", "198.51.100.9/32", "2001:db8:1::/48"], trusted=("203.0.113.10",))
+        (ruleset,) = self.loaded
+        rules = [line for line in ruleset.splitlines() if line.startswith("add rule")]
+        self.assertEqual(
+            [rule.split(" incoming ")[1] for rule in rules],
+            [
+                'iifname "lo" accept',
+                "ip saddr @trusted4 accept",
+                "ip6 saddr @trusted6 accept",
+                "ct state new tcp dport { 993, 443 } ip saddr @blocked4 counter drop",
+                "ct state new tcp dport { 993, 443 } ip6 saddr @blocked6 counter drop",
+            ],
+        )
+        self.assertIn("hook input", ruleset)
+        self.assertNotIn("hook output", ruleset)  # the node still reaches every address
+        self.assertIn("flags interval, timeout; timeout 1d;", ruleset)  # the blocks end by themselves
+        table = "inet mailroom_ip_blocklist"
+        self.assertIn(f"add element {table} blocked4 {{ 192.0.2.0/24, 198.51.100.9/32 }}\n", ruleset)
+        self.assertIn(f"add element {table} blocked6 {{ 2001:db8:1::/48 }}\n", ruleset)
+        self.assertIn(f"add element {table} trusted4 {{ 203.0.113.10/32 }}\n", ruleset)
+        self.assertNotIn("add element inet mailroom_ip_blocklist trusted6", ruleset)  # nft refuses { }
+        # The old table goes in the same load, so there is no moment without blocks.
+        self.assertLess(ruleset.index("delete table"), ruleset.index("set blocked4"))
+
+    def test_overlapping_networks_are_merged(self) -> None:
+        networks = self.script.parse_networks(["192.0.2.0/24", "192.0.2.7/32", "192.0.3.0/24"])
+        self.assertEqual([str(network) for network in networks], ["192.0.2.0/23"])
+
+    def test_a_bad_list_keeps_the_old_blocks(self) -> None:
+        lists = {
+            "empty": [],
+            "too wide": ["192.0.2.0/24", "0.0.0.0/0"],
+            "too wide for IPv6": ["::/0"],
+        }
+        for label, listed in lists.items():
+            with self.subTest(label):
+                self.assertRaises(SystemExit, self.run_script, listed)
+        for listed in (["192.0.2.0/24", "not a network"], ["192.0.2.7/24"]):
+            with self.subTest(listed=listed):
+                self.assertRaises(ValueError, self.run_script, listed)
+        self.assertEqual(self.loaded, [])  # nft never ran
+
+    def test_a_refused_ruleset_fails_the_run(self) -> None:
+        self.errors = ["Error: syntax error"]
+        with self.assertRaises(SystemExit) as raised:
+            self.run_script(["192.0.2.0/24"])
+        self.assertEqual(raised.exception.code, "Error: syntax error")
+
+    def test_an_old_nft_deletes_the_table_first(self) -> None:
+        self.errors = ["Error: interval overlaps with an existing one"]
+        self.run_script(["192.0.2.0/24"])
+        self.assertEqual(len(self.loaded), 3)
+        self.assertEqual(self.loaded[1], "delete table inet mailroom_ip_blocklist\n")
+        self.assertEqual(self.loaded[2], self.loaded[0])
+
+    def test_the_list_is_fetched_over_https_only(self) -> None:
+        with patch.object(self.script.urllib.request, "urlopen") as urlopen:
+            self.assertRaises(SystemExit, self.script.fetch, "file:///etc/passwd")
+        urlopen.assert_not_called()

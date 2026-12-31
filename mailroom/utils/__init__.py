@@ -21,6 +21,8 @@ CONFIG_KEYS = (
     "outbound_scan_mode",
     "outbound_scan_reject_score",
     "rspamd_version",
+    "ip_blocklist_url",
+    "ip_blocklist_trusted_networks",
     "acme_directory_url",
     "acme_contact_email",
     "server_job_timeout",
