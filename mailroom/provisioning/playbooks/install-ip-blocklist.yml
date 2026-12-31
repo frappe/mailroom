@@ -1,0 +1,102 @@
+---
+# The IP blocklist: a timer that loads the listed networks into the node's own nftables table,
+# which drops their new connections to the client ports. Only Stalwart Nodes set
+# install_ip_blocklist; an Egress Gateway skips this play.
+- name: Install the IP blocklist
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    # The Install IP Blocklist job fails at the first task that fails. install-stalwart.yml sets
+    # ip_blocklist_required to false: there every failure is ignored and shows on its task, since
+    # the play runs before Stalwart is configured and the blocklist must not stop that.
+    - name: Install or remove the IP blocklist
+      when: install_ip_blocklist is defined
+      ignore_errors: "{{ not (ip_blocklist_required | default(true) | bool) }}"
+      block:
+        - name: Block the listed networks
+          when: install_ip_blocklist | bool
+          block:
+            - name: Install nftables
+              apt:
+                name:
+                  - nftables
+                  - ca-certificates
+                state: present
+                update_cache: true
+                cache_valid_time: 3600
+
+            - name: Create the IP blocklist directories
+              file:
+                path: "{{ item }}"
+                state: directory
+                mode: "0755"
+              loop: "{{ ip_blocklist_files.keys() | map('dirname') | unique | list }}"
+
+            - name: Write the IP blocklist files
+              copy:
+                content: "{{ item.value }}"
+                dest: "{{ item.key }}"
+                owner: root
+                group: root
+                mode: "0644"
+              loop: "{{ ip_blocklist_files | dict2items }}"
+              loop_control:
+                label: "{{ item.key }}"
+              register: ip_blocklist_written
+
+            - name: Reload systemd with the IP blocklist
+              when: ip_blocklist_written is changed
+              systemd:
+                daemon_reload: true
+
+            # Before the load, so a node whose first load fails still tries again by itself.
+            - name: Start the IP blocklist timer
+              systemd:
+                name: "{{ ip_blocklist_unit }}.timer"
+                state: started
+                enabled: true
+
+            # Restarted, so the run reads the files just written and not those of a run under
+            # way. A list that cannot be loaded shows here, not five minutes later in the journal.
+            - name: Load the IP blocklist
+              systemd:
+                name: "{{ ip_blocklist_unit }}.service"
+                state: restarted
+
+        # A node whose Mailroom has no IP Blocklist URL.
+        - name: Unblock the listed networks
+          when: not (install_ip_blocklist | bool)
+          block:
+            - name: Stop the IP blocklist timer
+              systemd:
+                name: "{{ item }}"
+                state: stopped
+                enabled: false
+              loop:
+                - "{{ ip_blocklist_unit }}.timer"
+                - "{{ ip_blocklist_unit }}.service"
+              failed_when: false  # no such unit
+
+            - name: Delete the IP blocklist files
+              file:
+                path: "{{ item }}"
+                state: absent
+              loop: "{{ ip_blocklist_files.keys() | list }}"
+              register: ip_blocklist_deleted
+
+            - name: Reload systemd without the IP blocklist
+              when: ip_blocklist_deleted is changed
+              systemd:
+                daemon_reload: true
+
+            # Nothing to delete is fine: nft answers "No such file or directory" for a table
+            # that is not there, and on a node without nft the command cannot run at all.
+            - name: Delete the IP blocklist table
+              command: nft delete table inet mailroom_ip_blocklist
+              register: ip_blocklist_table
+              changed_when: ip_blocklist_table.rc == 0
+              failed_when: >-
+                ip_blocklist_table.rc != 0
+                and 'No such file or directory' not in ip_blocklist_table.stderr
+                and ip_blocklist_table.msg | default('') != 'Error executing command.'

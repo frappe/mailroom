@@ -3,12 +3,14 @@
 
 import ipaddress
 import re
+from urllib.parse import urlsplit
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
+from mailroom.mail_service.cluster import ip_blocklist
 from mailroom.mail_service.tenancy.permissions import assert_can_be_tenant_user
 from mailroom.utils import clear_config_cache, validate_version
 
@@ -50,6 +52,8 @@ class MailroomSettings(Document):
         bounces_before_suppression: DF.Int
         dmarc_report_retention_days: DF.Int
         enable_telemetry: DF.Check
+        ip_blocklist_trusted_networks: DF.SmallText | None
+        ip_blocklist_url: DF.Data | None
         mail_service_tenant: DF.Link | None
         mail_usage_retention_days: DF.Int
         outbound_scan_mode: DF.Literal["Off", "Observe", "Enforce"]
@@ -93,6 +97,7 @@ class MailroomSettings(Document):
             (*DELIVERY_TEST_LIMITS, "bounces_before_suppression", "sending_review_window_days")
         )
         self.validate_blocklist_nameservers()
+        self.validate_ip_blocklist()
         self.validate_spamhaus_dqs_key()
         self.validate_telemetry()
         self.validate_tenant_mail_zone()
@@ -114,6 +119,18 @@ class MailroomSettings(Document):
             enqueue_roll_out_telemetry()
         if before:
             self.apply_outbound_scan_change(before)
+        # An unset field reads as None and a saved blank one as an empty string.
+        if before and any((before.get(f) or "") != (self.get(f) or "") for f in ip_blocklist.SETTINGS):
+            ip_blocklist.enqueue_install_on_every_node()
+            if self.ip_blocklist_url and not self.ip_blocklist_trusted_networks:
+                frappe.msgprint(
+                    _(
+                        "No Trusted Networks: if the IP blocklist lists this server or a Suite server,"
+                        " the nodes will refuse its connections."
+                    ),
+                    indicator="orange",
+                    alert=True,
+                )
         if before and cint(before.bounces_before_suppression) != cint(self.bounces_before_suppression):
             from mailroom.mail_service.cluster import suppression
 
@@ -171,6 +188,18 @@ class MailroomSettings(Document):
                 frappe.throw(_("Blocklist Nameserver {0} is not an IP address.").format(nameserver))
         self.blocklist_nameservers = "\n".join(nameservers)
 
+    def validate_ip_blocklist(self) -> None:
+        """A node fetches the URL as root every five minutes, so only over HTTPS."""
+
+        self.ip_blocklist_url = (self.ip_blocklist_url or "").strip()
+        if self.ip_blocklist_url and not is_https_url(self.ip_blocklist_url):
+            frappe.throw(_("The IP Blocklist URL must be an https:// URL without spaces, {{, {% or {#."))
+        try:
+            networks = ip_blocklist.parse_networks(self.ip_blocklist_trusted_networks)
+        except ValueError as error:
+            frappe.throw(_("Trusted Networks: {0}.").format(error))
+        self.ip_blocklist_trusted_networks = "\n".join(networks)
+
     def validate_spamhaus_dqs_key(self) -> None:
         """The key goes into DNS names as one label, so it may hold only letters and digits."""
 
@@ -203,3 +232,15 @@ class MailroomSettings(Document):
                     zone, cluster
                 )
             )
+
+
+def is_https_url(url: str) -> bool:
+    """One a node can fetch as written: its script wants a lowercase https://. Ansible would
+    read {{, {% or {# as a template."""
+
+    try:
+        hostname = urlsplit(url).hostname
+    except ValueError:  # such as an unclosed bracket
+        return False
+    is_plain = not re.search(r"\s", url) and not ip_blocklist.JINJA.search(url)
+    return url.startswith("https://") and bool(hostname) and is_plain

@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now
 
-from mailroom.mail_service.cluster import dns, plan, rspamd, server_token
+from mailroom.mail_service.cluster import dns, ip_blocklist, plan, rspamd, server_token
 from mailroom.mail_service.stalwart import forget_sessions, get_client, has_credentials
 from mailroom.mail_service.stalwart.credentials import Credential
 from mailroom.mail_service.stalwart.dialect import get_dialect
@@ -188,6 +188,7 @@ def build_node_variables(context: dict) -> dict:
     }
     variables.update(token_variables(context))
     variables.update(rspamd_variables(cluster))
+    variables.update(ip_blocklist.get_node_variables(cluster))
     if redis_secrets := rspamd.get_redis_secrets(cluster):
         variables["__secret_keys__"].append("rspamd_files")
         variables["__secret_values__"].extend(redis_secrets)

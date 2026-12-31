@@ -233,3 +233,8 @@
         direction: incoming
 
 - import_playbook: install-rspamd.yml
+# This play runs before Stalwart is configured, so nothing in it may stop a provisioning or an
+# upgrade: the blocklist is required only by its own job.
+- import_playbook: install-ip-blocklist.yml
+  vars:
+    ip_blocklist_required: false
