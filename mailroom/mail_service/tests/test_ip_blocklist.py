@@ -312,10 +312,26 @@ class TestNodeScript(UnitTestCase):
     def test_the_table_is_found_by_its_whole_name(self) -> None:
         listing = "table ip filter\ntable inet mailroom_ip_blocklist_old\n"
         with patch.object(self.script.subprocess, "run") as run:
+            run.return_value.returncode = 0
             run.return_value.stdout = listing
             self.assertFalse(self.list_tables())
             run.return_value.stdout = listing + "table inet mailroom_ip_blocklist\n"
             self.assertTrue(self.list_tables())
+
+    def test_an_nft_that_cannot_reach_the_kernel_says_so(self) -> None:
+        """Without nf_tables in the kernel nft exits with 3, and its one line is the run's error."""
+
+        error = "mnl.c:61: Unable to initialize Netlink socket: Protocol not supported\n"
+        with patch.object(self.script.subprocess, "run") as run:
+            run.return_value.returncode = 3
+            run.return_value.stderr = error
+            with self.assertRaises(SystemExit) as raised:
+                self.list_tables()
+            self.assertEqual(raised.exception.code, error.strip())
+            run.return_value.stderr = ""
+            with self.assertRaises(SystemExit) as raised:
+                self.list_tables()
+            self.assertEqual(raised.exception.code, "nft list tables failed with status 3")
 
     def test_overlapping_networks_are_merged(self) -> None:
         """nft refuses overlapping networks in one set."""

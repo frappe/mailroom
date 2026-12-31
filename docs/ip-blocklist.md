@@ -44,6 +44,7 @@ The playbook installs the `nftables` package, which Ubuntu 20.04 keeps in `unive
 | The list is empty, or covers a network wider than `/8` (IPv4) or `/16` (IPv6), in one entry or in entries that merge into one | The same: such a list is a mistake, not a block |
 | No good run for a day | The blocks end. A node that cannot reach the list does not block forever |
 | A reboot | The table is gone until the timer's first run, a minute or two after the network is up |
+| nft cannot reach the kernel | The run fails with `Unable to initialize Netlink socket: Protocol not supported` in the journal: the running kernel has no `nf_tables`. `modprobe nf_tables` says why. Seen on a virtual machine whose host starts it with a newer kernel than the modules on its disk, so `uname -r` is not in `/lib/modules`: installing that kernel's `linux-modules` package brings it back |
 | nft refuses the ruleset | The run fails with the first lines of nft's answer in the journal. Seen only in test namespaces: nft 1.0.6 and older could not load a list of 7,000 networks without real root, as on a node that is an unprivileged container, while 1.0.9 could |
 
 To see the state on a node:

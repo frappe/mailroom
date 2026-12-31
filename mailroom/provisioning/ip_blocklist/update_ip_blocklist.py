@@ -142,7 +142,9 @@ def shorten(error):
 
 
 def has_table():
-    tables = subprocess.run(["nft", "list", "tables"], check=True, encoding="utf-8", stdout=subprocess.PIPE)
+    tables = subprocess.run(["nft", "list", "tables"], encoding="utf-8", capture_output=True)
+    if tables.returncode:
+        sys.exit(shorten(tables.stderr) or f"nft list tables failed with status {tables.returncode}")
     return "table " + TABLE in tables.stdout.splitlines()
 
 
