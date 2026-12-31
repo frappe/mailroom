@@ -90,12 +90,13 @@
               systemd:
                 daemon_reload: true
 
-            # Nothing to delete is fine: nft answers 1 with "No such file or directory" for a
-            # table that is not there, and a node without nft cannot run the command (2).
+            # Nothing to delete is fine: nft answers "No such file or directory" for a table
+            # that is not there, and on a node without nft the command cannot run at all.
             - name: Delete the IP blocklist table
               command: nft delete table inet mailroom_ip_blocklist
               register: ip_blocklist_table
               changed_when: ip_blocklist_table.rc == 0
               failed_when: >-
-                ip_blocklist_table.rc == 1
+                ip_blocklist_table.rc != 0
                 and 'No such file or directory' not in ip_blocklist_table.stderr
+                and ip_blocklist_table.msg | default('') != 'Error executing command.'

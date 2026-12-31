@@ -41,10 +41,10 @@ The playbook installs the `nftables` package, which Ubuntu 20.04 keeps in `unive
 | --- | --- |
 | The URL cannot be fetched, redirects to anything but `https://`, or answers with more than 16 MiB | The run fails and the blocks of the last good run stay |
 | The answer is not `{"message": [...]}`, or an entry is not a network written as text: digits, hex letters, `.`, `:` and `/` only, with no host bits and no IPv6 scope | The same. One bad entry refuses the whole list |
-| The list is empty, or holds a network wider than `/8` (IPv4) or `/16` (IPv6) | The same: such a list is a mistake, not a block |
+| The list is empty, or covers a network wider than `/8` (IPv4) or `/16` (IPv6), in one entry or in entries that merge into one | The same: such a list is a mistake, not a block |
 | No good run for a day | The blocks end. A node that cannot reach the list does not block forever |
-| A reboot | The table is gone until the timer's first run, up to a minute after the network is up |
-| nft refuses the ruleset | The run fails with the first lines of nft's answer in the journal. Seen only in test namespaces: nft before 1.0.9 cannot load a list of 7,000 networks without real root, as on a node that is an unprivileged container |
+| A reboot | The table is gone until the timer's first run, a minute or two after the network is up |
+| nft refuses the ruleset | The run fails with the first lines of nft's answer in the journal. Seen only in test namespaces: nft 1.0.6 and older could not load a list of 7,000 networks without real root, as on a node that is an unprivileged container, while 1.0.9 could |
 
 To see the state on a node:
 
@@ -62,9 +62,9 @@ The counters in the chain start from zero on every run.
 
 A new node gets the blocklist when it is provisioned. A change of **IP Blocklist URL** or **Trusted Networks** queues a Server Job on every Provisioned, Active and Draining node. **Install IP Blocklist** on a Stalwart Node queues the job for that node.
 
-That job fails at the first blocklist task that fails, such as a list the node cannot load. A provisioning or upgrade job does not: the play runs before Stalwart is configured, so there every blocklist task that fails shows as Skipped with its error and the job goes on. The timer is started before the first load, so the node tries again every five minutes.
+That job fails when the blocklist cannot be installed or loaded. A provisioning or upgrade job does not: the play runs before Stalwart is configured, so there every blocklist task that fails shows as Skipped with its error and the job still succeeds. Read those tasks after provisioning a node: nothing else on the node's record says it has no blocklist. The timer is started before the first load, so a node whose files were written tries again every five minutes.
 
-A node's trusted networks are written by its last job. After a node is added to a cluster, changes its address or leaves, the cluster's other nodes keep their old list until **Install IP Blocklist** runs on them. Nodes do not connect to each other on the client ports, so this matters only for what else runs on a node's address.
+A node's trusted networks are written by its last job. After a node is added to a cluster, changes its address or leaves, the cluster's other nodes keep their old list until **Install IP Blocklist** runs on them. Mailroom sets up nothing that makes one node connect to another on the client ports, so this matters only for what else runs on a node's address.
 
 A blank URL removes the blocklist from Provisioned, Active and Draining nodes. A node in another status keeps its timer and its blocks until it is provisioned again.
 

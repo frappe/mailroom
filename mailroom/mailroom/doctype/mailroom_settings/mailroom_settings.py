@@ -242,4 +242,5 @@ def is_https_url(url: str) -> bool:
         hostname = urlsplit(url).hostname
     except ValueError:  # such as an unclosed bracket
         return False
-    return url.startswith("https://") and bool(hostname) and not re.search(r"\s|\{[{%#]", url)
+    is_plain = not re.search(r"\s", url) and not ip_blocklist.JINJA.search(url)
+    return url.startswith("https://") and bool(hostname) and is_plain

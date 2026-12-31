@@ -357,9 +357,12 @@ class TestNodeScript(UnitTestCase):
             with self.subTest(label):
                 self.assertRaises(SystemExit, self.run_script, listed)
         self.assertEqual(self.loaded, [])
-        # The width is that of an entry, not of what two entries merge into.
-        self.run_script(["10.0.0.0/8", "11.0.0.0/8"])
-        self.assertIn("blocked4 { 10.0.0.0/7 }\n", self.loaded.pop())
+        # Many narrow entries that merge into a wide network are as wrong as one wide entry.
+        self.assertRaises(SystemExit, self.run_script, ["10.0.0.0/8", "11.0.0.0/8"])
+        self.assertRaises(SystemExit, self.run_script, [f"{first}.0.0.0/8" for first in range(256)])
+        self.assertEqual(self.loaded, [])
+        self.run_script(["10.0.0.0/9", "10.128.0.0/9"])  # a /8 is the widest that loads
+        self.assertIn("blocked4 { 10.0.0.0/8 }\n", self.loaded.pop())
         for listed in (["192.0.2.0/24", "not a network"], ["192.0.2.7/24"]):
             with self.subTest(listed=listed):
                 self.assertRaises(ValueError, self.run_script, listed)

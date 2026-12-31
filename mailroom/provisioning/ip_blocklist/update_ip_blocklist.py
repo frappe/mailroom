@@ -23,7 +23,8 @@ MAX_ERROR_LINE_LENGTH = 300
 # Digits, hex letters and the separators of an address. ip_network also takes a number as an
 # address and, from Python 3.9 on, any text after a % as an IPv6 scope.
 NETWORK = re.compile(r"[0-9A-Fa-f:./]+")
-# A wider network than these is a mistake in the list, not a block: the old blocks stay.
+# A wider network than these, listed or merged from what is listed, is a mistake in the list and
+# not a block: the old blocks stay.
 WIDEST_PREFIX = {4: 8, 6: 16}
 TABLE = "inet mailroom_ip_blocklist"
 DELETE_TABLE = "delete table inet mailroom_ip_blocklist\n"
@@ -47,13 +48,14 @@ add rule inet mailroom_ip_blocklist incoming ct state new tcp dport { PORTS } ip
 def main(config_path):
     with open(config_path) as file:
         config = json.load(file)
-    blocked = parse_networks(fetch(config["url"]))
+    blocked = merge(parse_networks(fetch(config["url"])))
     if not blocked:
         sys.exit("The list is empty. The old blocks stay")
     for network in blocked:
         if network.prefixlen < WIDEST_PREFIX[network.version]:
-            sys.exit(f"The list holds {network}, which is too wide. The old blocks stay")
-    error = replace_table(get_ruleset(blocked, parse_networks(config["trusted"]), config["ports"]))
+            sys.exit(f"The list covers {network}, which is too wide. The old blocks stay")
+    trusted = merge(parse_networks(config["trusted"]))
+    error = replace_table(get_ruleset(blocked, trusted, config["ports"]))
     if error:
         sys.exit(shorten(error))
     print(f"Blocking {len(blocked)} networks")
@@ -94,14 +96,21 @@ def parse_networks(values):
     return networks
 
 
-def get_ruleset(blocked, trusted, ports):
-    """Networks that overlap are merged: nft refuses them in one set."""
+def merge(networks):
+    """Networks that overlap or touch become one: nft refuses overlapping ones in one set."""
 
+    return [
+        network
+        for version in (4, 6)
+        for network in ipaddress.collapse_addresses(n for n in networks if n.version == version)
+    ]
+
+
+def get_ruleset(blocked, trusted, ports):
     ruleset = RULESET.replace("PORTS", ", ".join(str(int(port)) for port in ports))
     for name, networks in (("blocked", blocked), ("trusted", trusted)):
         for version in (4, 6):
-            merged = ipaddress.collapse_addresses(n for n in networks if n.version == version)
-            elements = ", ".join(str(network) for network in merged)
+            elements = ", ".join(str(network) for network in networks if network.version == version)
             if elements:
                 ruleset += (
                     f"add element inet mailroom_ip_blocklist {name}{version} " + "{ " + elements + " }\n"
