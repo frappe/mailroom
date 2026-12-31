@@ -287,11 +287,9 @@ class TestEgress(IntegrationTestCase):
         with (
             patch.object(egress, "resync_cluster", side_effect=lambda cluster: steps.append("cluster")),
             patch.object(type(self.gateway), "push_config", side_effect=lambda: steps.append("gateway")),
-            patch.object(egress, "open_relay_port") as open_port,
         ):
-            egress.apply_pool_changes_job(pool.name, [self.gateway.name])
+            egress.apply_pool_changes_job(pool.name)
         self.assertEqual(steps, ["cluster", "gateway"])
-        open_port.assert_called_once()
 
         # A cluster that refuses the push leaves the gateways as they were, and says so on its form.
         steps.clear()
@@ -299,7 +297,7 @@ class TestEgress(IntegrationTestCase):
             patch.object(egress, "resync_cluster", side_effect=StalwartError("cluster down")),
             patch.object(type(self.gateway), "push_config", side_effect=lambda: steps.append("gateway")),
         ):
-            self.assertRaises(StalwartError, egress.apply_pool_changes_job, pool.name, [])
+            self.assertRaises(StalwartError, egress.apply_pool_changes_job, pool.name)
         self.assertEqual(steps, [])
         self.assertIn(
             "cluster down",
@@ -495,10 +493,10 @@ class TestEgress(IntegrationTestCase):
         self.assertEqual(role["name"], "egress")
         self.assertIn("metricsPush", role["tasks"]["taskTypes"])
         self.assertEqual(operations["Metrics"]["value"]["prometheus"], {"@type": "Disabled"})
-        self.assertEqual(role["listeners"], {"@type": "EnableAll"})  # the firewall limits exposure
+        self.assertEqual(role["listeners"], {"@type": "EnableAll"})  # the provider's firewall limits exposure
         # The gateway's own domain: its name, a certificate that also covers every pool hostname,
         # DKIM keys of its own (a domain shared between gateways would publish clashing selectors)
-        # and an MX at the cluster since a gateway's port 25 is firewalled.
+        # and an MX at the cluster since a gateway only relays.
         domain = operations["Domain"]["value"]["gateway"]
         self.assertEqual(domain["name"], self.gateway.hostname)
         self.assertEqual(
@@ -521,6 +519,8 @@ class TestEgress(IntegrationTestCase):
         variables = egress.build_gateway_variables({"gateway": self.gateway.name})
         self.assertEqual(variables["wait_ports"], [443, 2525])
         self.assertIn("STALWART_ROLE=egress", variables["env_normal"])
+        for mode in ("env_bootstrap", "env_recovery"):  # the setup listener is the gateway's alone
+            self.assertIn("STALWART_RECOVERY_MODE_BIND=127.0.0.1", variables[mode])
         self.assertIn(f"MAILROOM_TOKEN={self.gateway.mailroom_key}.", variables["env_normal"])
         self.assertIn("env_normal", variables["__secret_keys__"])
         self.assertIn(server_token.get_token(self.gateway), variables["__secret_values__"])
@@ -787,14 +787,14 @@ class TestEgress(IntegrationTestCase):
 
         with patch(target, return_value=True), patch.object(egress, "apply_pool_changes_job") as push_job:
             pool.verify_ptr(row.name)
-            push_job.assert_called_once_with(pool.name, [])
+            push_job.assert_called_once_with(pool.name)
             push_job.reset_mock()
             pool.verify_ptr(row.name)  # unchanged: nothing to push
             push_job.assert_not_called()
 
             row.db_set("ptr_verified", 0, update_modified=False)
             verify_all_ptr_records()
-            self.assertIn(call(pool.name, []), push_job.call_args_list)
+            self.assertIn(call(pool.name), push_job.call_args_list)
         self.assertEqual(self.strategy_source_ips(), {"p1": ["203.0.113.51"]})
 
     def test_pool_must_belong_to_the_cluster(self) -> None:

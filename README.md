@@ -78,8 +78,8 @@ bench --site yoursite install-app mailroom
 
 Installing Mailroom installs [Frappe Insights](https://github.com/frappe/insights) too, where the bench has it. Insights holds the telemetry that the servers of a deployed cluster push, so a deployed cluster cannot be created without it, and it cannot be uninstalled while one exists. A site with only [external clusters](#an-external-cluster) needs no Insights: `bench --site yoursite uninstall-app insights` removes it. Without Insights, Mailroom loads no telemetry and checks for no server alerts. Installing Insights again creates the telemetry data source.
 
-Ansible comes with the app: `pyproject.toml` pins it, with the `community.general` collection the
-firewall steps use, and Server Jobs run that copy even when the host has its own. The bench host
+Ansible comes with the app: `pyproject.toml` pins it, and Server Jobs run that copy even when the
+host has its own. The bench host
 only needs an SSH client (`apt install openssh-client`; Frappe Cloud installs it from
 `pyproject.toml`).
 
@@ -114,7 +114,7 @@ System Managers.
    node's hostname. Create a Stalwart Node (`n1.mail.bom.frappemail.com` with its IPv4), click
    **Verify SSH**, then **Provision**. The first Verify SSH records the server's host keys; every
    later connection must match them, and a changed address or port asks for a fresh verification. The job installs Stalwart and its CLI, sets up the system
-   service and firewall, starts Stalwart once to write the store settings, applies the cluster
+   service, starts Stalwart once to write the store settings, applies the cluster
    configuration (roles, coordinator, certificate provider, wildcard certificate, system settings),
    and restarts it normally with the temporary admin credential removed.
    A data store restored from another Stalwart is already initialised. The job then skips the
@@ -245,6 +245,8 @@ Mail from the matching sender domains is relayed to the gateway over an authenti
 connection and leaves from the pool's addresses. The `spf.c1.frappemail.com` record that customer
 domains include always lists every node and pool address, so SPF stays valid whichever path a
 message takes.
+
+Mailroom sets up no firewall on a server, and a job removes the ufw that earlier versions turned on. To filter, use the provider's firewall. A node needs SSH from the Mailroom server and ports 25, 465, 587, 143, 993, 110, 995, 443 and 4190 from everyone. A gateway needs SSH and 443, and each pool's relay port from the cluster's nodes only: Stalwart on a gateway listens on the other mail ports too, and nothing else closes them.
 
 A gateway sends only from addresses with **PTR Verified** set, because receivers reject mail from an IP whose reverse DNS does not match its EHLO hostname. The daily check and the **Verify PTR** button set it, but neither pushes the gateway: click **Sync Config** on the Egress Gateway afterwards. To send from an address without a verified PTR, set **Allow Without PTR** on it and save the pool. A gateway that has no ready address without an **Only for MX Hosts** list does not host the pool.
 

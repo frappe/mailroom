@@ -33,7 +33,7 @@ An Egress Gateway gets no blocklist: only the cluster's nodes reach its relay po
 | `/etc/mailroom/ip-blocklist.json` | The URL, the blocked ports and the trusted networks |
 | `mailroom-ip-blocklist.service` and `.timer` | Run the script at boot and every five minutes |
 
-The script replaces the table `inet mailroom_ip_blocklist` in one `nft` load, so a refresh leaves no moment without blocks. A table that is not there yet, on the first run and after a boot, is made by itself: nft 0.9.3 refuses to make and replace a table in one load. When nft 0.9.3 reports an interval overlap with the networks it is deleting, the script deletes the table in a load of its own and then makes it, with a moment without blocks between the two. The table has its own chain on the input hook, before ufw's rules, and ufw's rules stay as they are.
+The script replaces the table `inet mailroom_ip_blocklist` in one `nft` load, so a refresh leaves no moment without blocks. A table that is not there yet, on the first run and after a boot, is made by itself: nft 0.9.3 refuses to make and replace a table in one load. When nft 0.9.3 reports an interval overlap with the networks it is deleting, the script deletes the table in a load of its own and then makes it, with a moment without blocks between the two. The table has its own chain on the input hook and touches no other table, so a firewall of the server's own keeps its rules.
 
 The playbook installs the `nftables` package, which Ubuntu 20.04 keeps in `universe`. The install does not enable the package's own `nftables.service`. Leave it so: it loads `/etc/nftables.conf`, which starts with `flush ruleset`.
 

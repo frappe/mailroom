@@ -216,36 +216,20 @@ def current_route_expression(cluster: Document) -> dict:
 
 
 def apply_pool_changes(pool: Document) -> None:
-    """A pool changed: in a job after commit, so a remote failure never fails the save. The
-    gateways that newly host its relay port are worked out now, while the pool before the save is
-    known."""
+    """A pool changed: in a job after commit, so a remote failure never fails the save."""
 
-    before = pool.get_doc_before_save()
-    port_is_new = before is None or before.relay_port != pool.relay_port
-    hosted_before = set(before.gateway_names()) if before else set()
-    new_port_on = [
-        name
-        for name in pool.gateway_names()
-        if pool.relay_port and (port_is_new or name not in hosted_before)
-    ]
-    queue_pool_push(pool.name, new_port_on)
+    queue_pool_push(pool.name)
 
 
-def queue_pool_push(pool: str, new_port_on: list[str]) -> None:
+def queue_pool_push(pool: str) -> None:
     if frappe.flags.do_not_enqueue:
-        apply_pool_changes_job(pool, new_port_on)
+        apply_pool_changes_job(pool)
         return
     frappe.msgprint(_("The pool's configuration is pushed in the background."), alert=True)
-    frappe.enqueue(
-        apply_pool_changes_job,
-        pool=pool,
-        new_port_on=new_port_on,
-        queue="long",
-        enqueue_after_commit=True,
-    )
+    frappe.enqueue(apply_pool_changes_job, pool=pool, queue="long", enqueue_after_commit=True)
 
 
-def apply_pool_changes_job(pool: str, new_port_on: list[str]) -> None:
+def apply_pool_changes_job(pool: str) -> None:
     """The cluster's routes first, then every hosting gateway's listeners: a pool the cluster stops
     routing to is closed on the gateways only after. A cluster that refuses the push stops the job
     before any gateway changes."""
@@ -257,11 +241,8 @@ def apply_pool_changes_job(pool: str, new_port_on: list[str]) -> None:
         resync_cluster(doc.get_cluster())
     for gateway_name in doc.gateway_names():
         gateway = frappe.get_doc("Egress Gateway", gateway_name)
-        if gateway.status != "Active":
-            continue  # provisioning opens every port of every pool it hosts
-        gateway.push_config()
-        if gateway_name in new_port_on:
-            open_relay_port(gateway, doc.relay_port)
+        if gateway.status == "Active":  # provisioning pushes the whole plan
+            gateway.push_config()
 
 
 def queue_gateway_push(gateway: str) -> None:
@@ -286,21 +267,6 @@ def push_active_gateway(gateway: str) -> None:
     doc = frappe.get_doc("Egress Gateway", gateway)
     if doc.status == "Active":  # provisioning pushes the whole plan
         doc.push_config()
-
-
-def open_relay_port(gateway: Document, port: int) -> None:
-    """The listener is live once the config is pushed, but ufw on the gateway only learned the
-    ports it had at provisioning; a job opens the new one so mail does not queue silently."""
-
-    from mailroom.mailroom.doctype.server_job.server_job import create_server_job
-
-    create_server_job(
-        gateway,
-        "run-commands.yml",
-        title=f"Open relay port {port} on {gateway.name}",
-        context={"commands": [f"ufw allow {int(port)}/tcp"]},
-        variables_builder="mailroom.mail_service.cluster.bootstrap.build_command_variables",
-    )
 
 
 # --- gateway side --------------------------------------------------------------------------------
@@ -396,8 +362,8 @@ def gateway_plan(gateway: Document) -> list[dict]:
             "value": {
                 "defaultHostname": gateway.hostname,
                 "defaultDomainId": "#gateway",
-                # Published as the zone's MX: replies to notifications reach the cluster, whose
-                # port 25 is open, rather than a gateway's, which is firewalled.
+                # Published as the zone's MX: replies to notifications reach the cluster, which
+                # takes mail, rather than a gateway, which only relays.
                 "mailExchangers": plan.as_list([{"hostname": cluster.hostname, "priority": 10}]),
             },
         }
@@ -576,8 +542,8 @@ def gateway_defaults_plan() -> list[dict]:
             "@type": "EnableSome",
             "taskTypes": plan.as_set(["outboundMta", "taskQueueProcessing", "taskScheduler", "metricsPush"]),
         },
-        # Every listener stays on so management HTTPS keeps working; the firewall only opens 443
-        # and the relay ports.
+        # Every listener stays on so management HTTPS keeps working. Only 443 and the relay
+        # ports need to be reachable, which is for the provider's firewall to enforce.
         "listeners": {"@type": "EnableAll"},
     }
     # Plan labels are one namespace: "egress" already names the domain.
@@ -613,6 +579,7 @@ def gateway_env(gateway: Document, mode: str = "normal") -> dict[str, str]:
         return env
     env["STALWART_RECOVERY_ADMIN"] = f"{gateway.admin_username}:{gateway.get_password('admin_password')}"
     env["STALWART_RECOVERY_MODE_PORT"] = str(plan.BOOTSTRAP_PORT)
+    env["STALWART_RECOVERY_MODE_BIND"] = plan.RECOVERY_BIND
     if mode == "recovery":
         env["STALWART_RECOVERY_MODE"] = "1"
     return env
@@ -686,19 +653,14 @@ def build_gateway_variables(context: dict) -> dict:
     from mailroom.utils import get_config
 
     gateway = frappe.get_doc("Egress Gateway", context["gateway"])
-    relay_ports = sorted({p.relay_port for p in gateway.pools()})
     variables = {
         "node_hostname": gateway.hostname,
         "cluster_hostname": gateway.get_cluster().hostname,
-        "ssh_port": gateway.ssh_port or gateway.get_cluster().ssh_port,
         "stalwart_version": gateway.stalwart_version or get_config("stalwart_version"),
         "stalwart_url_template": get_config("stalwart_download_url_template"),
         "stalwart_cli_version": get_config("stalwart_cli_version"),
         "stalwart_cli_url_template": get_config("stalwart_cli_download_url_template"),
         "systemd_unit": plan.systemd_unit(),
-        "firewall_ports": [443],
-        "relay_ports": relay_ports,
-        "relay_sources": node_addresses(gateway.get_cluster()),
         "wait_ports": get_wait_ports(gateway),
         "recovery_port": plan.BOOTSTRAP_PORT,
         "admin_user": gateway.admin_username,
@@ -760,14 +722,3 @@ def check_gateway(gateway: Document) -> bool:
         gateway.set_status("Active")  # through set_status, so the pool hostnames list the gateway
         resync_cluster(gateway.get_cluster())
     return True
-
-
-def node_addresses(cluster: Document) -> list[str]:
-    """Every address a node of the cluster may send from: what a gateway's firewall admits."""
-
-    nodes = frappe.get_all(
-        "Stalwart Node",
-        {"cluster": cluster.name, "status": ["!=", "Disabled"]},
-        ["ipv4_address", "ipv6_address"],
-    )
-    return sorted({ip for node in nodes for ip in (node.ipv4_address, node.ipv6_address) if ip})

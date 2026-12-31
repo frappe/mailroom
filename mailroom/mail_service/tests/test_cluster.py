@@ -570,7 +570,7 @@ class TestStalwartCluster(IntegrationTestCase):
                     "title": "x",
                     "server_doctype": "Stalwart Node",
                     "server": node.name,
-                    "playbook": "run-commands.yml",
+                    "playbook": "restart-stalwart.yml",
                 }
             )
             with patch("mailroom.mailroom.doctype.server_job.server_job.ServerJob.enqueue"):
@@ -988,6 +988,8 @@ class TestStalwartCluster(IntegrationTestCase):
         self.assertNotIn("STALWART_RECOVERY_MODE", plan.node_env(node, "bootstrap"))
         for mode in ("bootstrap", "recovery"):
             self.assertNotIn("MAILROOM_TOKEN", plan.node_env(node, mode))
+            # No firewall is set up on the node, so the setup listener itself stays local.
+            self.assertEqual(plan.node_env(node, mode)["STALWART_RECOVERY_MODE_BIND"], "127.0.0.1")
         self.assertEqual(json.loads(frappe.as_json(plan.node_config(cluster)))["@type"], "PostgreSql")
         self.assertIn("EnvironmentFile=/etc/stalwart/stalwart.env", plan.systemd_unit())
 

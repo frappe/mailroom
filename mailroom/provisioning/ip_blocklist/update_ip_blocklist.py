@@ -28,7 +28,7 @@ NETWORK = re.compile(r"[0-9A-Fa-f:./]+")
 WIDEST_PREFIX = {4: 8, 6: 16}
 TABLE = "inet mailroom_ip_blocklist"
 DELETE_TABLE = "delete table inet mailroom_ip_blocklist\n"
-# The table is the node's own, so the rules of ufw stay as they are, and it runs before them.
+# The table is the node's own, so any other firewall's rules stay as they are, and it runs first.
 # nft 0.9.3 (Ubuntu 20.04) finds the sets only from "add rule", so the rules are not in the table.
 RULESET = """table inet mailroom_ip_blocklist {
   set blocked4 { type ipv4_addr; flags interval, timeout; timeout 1d; }

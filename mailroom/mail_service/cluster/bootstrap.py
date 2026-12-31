@@ -1,6 +1,5 @@
 """Node lifecycle: provisioning, bootstrap completion, health, draining and upgrades."""
 
-import re
 from typing import TYPE_CHECKING
 
 import frappe
@@ -126,29 +125,6 @@ def get_wait_ports(node: Document) -> list[int]:
     return [25, 443] if serves_clients(node) else []
 
 
-def run_commands(server: Document, commands: list[str], title: str) -> Document:
-    return create_server_job(
-        server,
-        "run-commands.yml",
-        title=title,
-        context={"commands": commands},
-        variables_builder="mailroom.mail_service.cluster.bootstrap.build_command_variables",
-    )
-
-
-# The only ad-hoc commands a job may run on a server: opening a firewall port. The job's context
-# is stored on a row operators can write, so the shape is checked here, not trusted.
-ALLOWED_COMMANDS = (re.compile(r"^ufw allow \d{1,5}/tcp$"),)
-
-
-def build_command_variables(context: dict) -> dict:
-    commands = [str(c) for c in context.get("commands") or []]
-    for command in commands:
-        if not any(pattern.match(command) for pattern in ALLOWED_COMMANDS):
-            frappe.throw(_("Command {0} is not one a Server Job may run.").format(command))
-    return {"commands": commands}
-
-
 def build_node_variables(context: dict) -> dict:
     """Everything the node playbooks need; secrets are listed so the job snapshot redacts them."""
 
@@ -157,13 +133,11 @@ def build_node_variables(context: dict) -> dict:
     variables = {
         "node_hostname": node.hostname,
         "cluster_hostname": cluster.hostname,
-        "ssh_port": node.ssh_port or cluster.ssh_port,
         "stalwart_version": cluster.stalwart_version or get_config("stalwart_version"),
         "stalwart_url_template": get_config("stalwart_download_url_template"),
         "stalwart_cli_version": get_config("stalwart_cli_version"),
         "stalwart_cli_url_template": get_config("stalwart_cli_download_url_template"),
         "systemd_unit": plan.systemd_unit(),
-        "firewall_ports": list(plan.FIREWALL_PORTS),
         "wait_ports": get_wait_ports(node),
         "recovery_port": plan.BOOTSTRAP_PORT,
         "admin_user": cluster.admin_username,

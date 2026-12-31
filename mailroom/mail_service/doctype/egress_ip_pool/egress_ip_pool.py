@@ -196,7 +196,7 @@ def verify_address_ptr(row) -> bool:
     if isinstance(row, Document):
         row.ptr_verified = cint(ok)
     # The gateways send only from addresses with a verified PTR, so their plan changed.
-    egress.queue_pool_push(row.parent, [])
+    egress.queue_pool_push(row.parent)
     return ok
 
 

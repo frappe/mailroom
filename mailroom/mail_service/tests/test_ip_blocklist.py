@@ -100,10 +100,6 @@ class TestNodeFiles(IpBlocklistTestCase):
         ).insert()
         self.assertNotIn("install_ip_blocklist", egress.build_gateway_variables({"gateway": gateway.name}))
 
-        for playbook in ("bootstrap-cluster.yml", "configure-node.yml", "upgrade-stalwart.yml"):
-            with self.subTest(playbook):
-                names = playbook_task_names(playbook)
-                self.assertLess(names.index("Enable the firewall"), names.index("Load the IP blocklist"))
         names = playbook_task_names(ip_blocklist.PLAYBOOK)
         # The timer before the load, so a node whose first load fails tries again by itself.
         order = [

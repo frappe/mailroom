@@ -29,11 +29,13 @@ if TYPE_CHECKING:
     from frappe.model.document import Document
 
 BOOTSTRAP_PORT = 8080
+# Only the server itself reaches the bootstrap and recovery listener. Stalwart before 1.2.0
+# ignores this and listens on every address.
+RECOVERY_BIND = "127.0.0.1"
 API_KEY_DESCRIPTION = "mailroom"
 DISABLED_ROLE_DESCRIPTION = "mailroom-disabled"
 # The role every account and group of a tenant in that status has. It grants nothing.
 STATUS_ROLES = {"Suspended": "mailroom-suspended", "Archived": "mailroom-archived"}
-FIREWALL_PORTS = (25, 465, 587, 143, 993, 110, 995, 443, 4190)
 SECRET_MARKER = "***"
 # Stalwart's default senders on the default domain: SPF, DKIM, DMARC and TLS reports, then DSNs
 # and Sieve messages.
@@ -606,6 +608,7 @@ def node_env(node: Document, mode: str = "normal") -> dict[str, str]:
 
     env["STALWART_RECOVERY_ADMIN"] = f"{cluster.admin_username}:{cluster.get_password('admin_password')}"
     env["STALWART_RECOVERY_MODE_PORT"] = str(BOOTSTRAP_PORT)
+    env["STALWART_RECOVERY_MODE_BIND"] = RECOVERY_BIND
     if mode == "recovery":
         env["STALWART_RECOVERY_MODE"] = "1"
     return env

@@ -91,7 +91,7 @@ You need a VPS:
 
 - Debian or Ubuntu, with a public IPv4 address.
 - SSH as `root`, or as a user with passwordless `sudo`.
-- Inbound ports 25, 465, 587, 143, 993, 110, 995, 443 and 4190 open at the provider. The provisioning job sets the server's own firewall.
+- Inbound ports 25, 465, 587, 143, 993, 110, 995, 443 and 4190 open at the provider. Mailroom sets up no firewall on the server itself.
 - Outbound port 25 open. Many providers block it on new accounts. Ask them to open it.
 
 Then set up the cluster:
