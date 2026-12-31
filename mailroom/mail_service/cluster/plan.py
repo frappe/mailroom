@@ -29,9 +29,6 @@ if TYPE_CHECKING:
     from frappe.model.document import Document
 
 BOOTSTRAP_PORT = 8080
-# Only the server itself reaches the bootstrap and recovery listener. Stalwart before 1.2.0
-# ignores this and listens on every address.
-RECOVERY_BIND = "127.0.0.1"
 API_KEY_DESCRIPTION = "mailroom"
 DISABLED_ROLE_DESCRIPTION = "mailroom-disabled"
 # The role every account and group of a tenant in that status has. It grants nothing.
@@ -191,7 +188,6 @@ def cluster_plan(cluster: Document) -> list[dict]:
     plan: list[dict] = [
         {"@type": "update", "object": "Coordinator", "value": {"@type": cluster.coordinator or "Disabled"}},
         *defaults_plan(),
-        http_listener_operation(),
         tracer_operation(),
         *telemetry_operations(cluster),
     ]
@@ -443,22 +439,6 @@ def recovery_plan(cluster: Document) -> list[dict]:
     return operations
 
 
-def http_listener_operation() -> dict:
-    """Stalwart's default plain HTTP listener, kept to the server itself: it serves the admin
-    interface and the mail API without TLS, on every address. A restart applies the new bind, a
-    reload does not. A recovery start has a listener of its own and does not read this one.
-    """
-
-    listener = {
-        "name": "http",
-        "protocol": "http",
-        "bind": as_set([f"{RECOVERY_BIND}:{BOOTSTRAP_PORT}"]),
-        "useTls": False,
-        "implicitTls": False,
-    }
-    return {"@type": "upsert", "object": "NetworkListener", "matchOn": ["name"], "value": {"http": listener}}
-
-
 def unlink_certificates_plan(cluster: Document) -> list[dict]:
     """Clears the default certificate, which Stalwart refuses to delete while it is linked.
 
@@ -625,7 +605,6 @@ def node_env(node: Document, mode: str = "normal") -> dict[str, str]:
 
     env["STALWART_RECOVERY_ADMIN"] = f"{cluster.admin_username}:{cluster.get_password('admin_password')}"
     env["STALWART_RECOVERY_MODE_PORT"] = str(BOOTSTRAP_PORT)
-    env["STALWART_RECOVERY_MODE_BIND"] = RECOVERY_BIND
     if mode == "recovery":
         env["STALWART_RECOVERY_MODE"] = "1"
     return env

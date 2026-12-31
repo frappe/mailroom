@@ -393,15 +393,10 @@ def gateway_plan(gateway: Document) -> list[dict]:
             },
         }
     )
-    operations.append(
-        {
-            "@type": "upsert",
-            "object": "NetworkListener",
-            "matchOn": ["name"],
-            "value": plan.http_listener_operation()["value"] | listeners,
-        }
-    )
     if listeners:
+        operations.append(
+            {"@type": "upsert", "object": "NetworkListener", "matchOn": ["name"], "value": listeners}
+        )
         operations.append(
             {"@type": "upsert", "object": "MtaConnectionStrategy", "matchOn": ["name"], "value": strategies}
         )
@@ -584,7 +579,6 @@ def gateway_env(gateway: Document, mode: str = "normal") -> dict[str, str]:
         return env
     env["STALWART_RECOVERY_ADMIN"] = f"{gateway.admin_username}:{gateway.get_password('admin_password')}"
     env["STALWART_RECOVERY_MODE_PORT"] = str(plan.BOOTSTRAP_PORT)
-    env["STALWART_RECOVERY_MODE_BIND"] = plan.RECOVERY_BIND
     if mode == "recovery":
         env["STALWART_RECOVERY_MODE"] = "1"
     return env
