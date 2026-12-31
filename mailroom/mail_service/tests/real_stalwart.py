@@ -37,6 +37,8 @@ PROBE_SENDER = "probe@outside.example.net"
 # Every start fetches the web interface from GitHub before it listens: a second, or half a minute.
 START_TIMEOUT = 90
 SETTLE_TIMEOUT = 60
+# Stalwart queues a bounce notice a moment after the message it is about has left the queue.
+SETTLE_QUIET = 1
 FINISHED = {"Completed", "PermanentFailure"}
 JMAP_MAIL = "urn:ietf:params:jmap:mail"
 JMAP_USING = ["urn:ietf:params:jmap:core", JMAP_MAIL, "urn:ietf:params:jmap:submission"]
@@ -306,9 +308,20 @@ class RealStalwart:
 
     def settle(self) -> None:
         """Waits until no queued recipient is left to try: each was then delivered here, handed to
-        the sink, or bounced with a notice that went the same ways."""
+        the sink, or bounced with a notice that went the same ways. The queue has to stay that way
+        for a moment: between a message and its bounce notice it is empty."""
 
-        wait_for(self.is_settled, "the queue to settle", SETTLE_TIMEOUT)
+        quiet_since = None
+
+        def is_quiet() -> bool:
+            nonlocal quiet_since
+            if not self.is_settled():
+                quiet_since = None
+                return False
+            quiet_since = quiet_since or time.monotonic()
+            return time.monotonic() - quiet_since >= SETTLE_QUIET
+
+        wait_for(is_quiet, "the queue to settle", SETTLE_TIMEOUT)
 
     def is_settled(self) -> bool:
         # 1.0 keeps a finished message queued until its next retry time, a minute on.
