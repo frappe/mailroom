@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import frappe
 from frappe import _
 
-from mailroom.mail_service.cluster import plan, server_token
+from mailroom.mail_service.cluster import server_token
 from mailroom.mailroom.doctype.server_job.server_job import create_server_job
 from mailroom.utils import get_config
 
@@ -26,7 +26,7 @@ SCRIPT_PATH = "/usr/local/lib/mailroom/update_ip_blocklist.py"
 CONFIG_PATH = "/etc/mailroom/ip-blocklist.json"
 UNIT = "mailroom-ip-blocklist"
 # Where people sign in. Port 25 stays open: a listed mail server would only see its mail time out.
-BLOCKED_PORTS = tuple(port for port in plan.FIREWALL_PORTS if port != 25)
+BLOCKED_PORTS = (465, 587, 143, 993, 110, 995, 443, 4190)
 SETTINGS = ("ip_blocklist_url", "ip_blocklist_trusted_networks")
 # Digits, hex letters and the separators of an address. ip_network also takes any text after a %
 # as an IPv6 scope, which a node cannot use and Ansible could read as a template.

@@ -25,7 +25,6 @@
           - curl
           - gzip
           - tar
-          - ufw
           - xz-utils
         state: present
         update_cache: true
@@ -197,40 +196,13 @@
         name: stalwart
         enabled: true
 
-    - name: Allow SSH through the firewall
-      community.general.ufw:
-        rule: allow
-        port: "{{ ssh_port }}"
-        proto: tcp
-
-    - name: Allow mail and HTTPS ports
-      community.general.ufw:
-        rule: allow
-        port: "{{ item }}"
-        proto: tcp
-      loop: "{{ firewall_ports }}"
-
-    # A gateway's relay listeners take mail from the cluster's nodes and nobody else.
-    - name: Allow relay ports from the cluster's nodes
-      community.general.ufw:
-        rule: allow
-        from_ip: "{{ item.1 }}"
-        port: "{{ item.0 }}"
-        proto: tcp
-      loop: "{{ (relay_ports | default([])) | product(relay_sources | default([])) | list }}"
-
-    - name: Keep the bootstrap and recovery port local
-      community.general.ufw:
-        rule: allow
-        from_ip: 127.0.0.1
-        port: "{{ recovery_port }}"
-        proto: tcp
-
-    - name: Enable the firewall
-      community.general.ufw:
-        state: enabled
-        policy: deny
-        direction: incoming
+    # Provisioning used to turn ufw on. A firewall is now the server provider's to hold, and the
+    # rules ufw kept would refuse a relay port or a node added since. Removing it unloads them.
+    - name: Remove the ufw of earlier provisioning
+      apt:
+        name: ufw
+        state: absent
+        purge: true
 
 - import_playbook: install-rspamd.yml
 # This play runs before Stalwart is configured, so nothing in it may stop a provisioning or an

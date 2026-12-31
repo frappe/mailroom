@@ -18,7 +18,6 @@ from mailroom.utils import assert_test_host, get_config, log_exception
 # run any callable in the bench as the worker.
 VARIABLES_BUILDERS = (
     "mailroom.mail_service.cluster.bootstrap.build_node_variables",
-    "mailroom.mail_service.cluster.bootstrap.build_command_variables",
     "mailroom.mail_service.cluster.bootstrap.build_restart_variables",
     "mailroom.mail_service.cluster.egress.build_gateway_variables",
     "mailroom.mail_service.cluster.egress.build_gateway_restart_variables",

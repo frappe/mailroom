@@ -570,7 +570,7 @@ class TestStalwartCluster(IntegrationTestCase):
                     "title": "x",
                     "server_doctype": "Stalwart Node",
                     "server": node.name,
-                    "playbook": "run-commands.yml",
+                    "playbook": "restart-stalwart.yml",
                 }
             )
             with patch("mailroom.mailroom.doctype.server_job.server_job.ServerJob.enqueue"):
