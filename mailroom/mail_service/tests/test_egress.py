@@ -230,7 +230,8 @@ class TestEgress(IntegrationTestCase):
         # A pool without an address that is ready to send has no listener: waiting for its port
         # would fail a restart that worked. Provisioning and upgrades wait for the same ports.
         pool.addresses[0].db_set("ptr_verified", 0, update_modified=False)
-        self.assertNotIn("NetworkListener", [op["object"] for op in egress.gateway_plan(self.gateway)])
+        listeners = next(op for op in egress.gateway_plan(self.gateway) if op["object"] == "NetworkListener")
+        self.assertEqual(list(listeners["value"]), ["http"])
         for build in (egress.build_gateway_restart_variables, egress.build_gateway_variables):
             self.assertEqual(build({"gateway": self.gateway.name})["wait_ports"], [443])
 
@@ -470,6 +471,8 @@ class TestEgress(IntegrationTestCase):
             for op in egress.gateway_plan(frappe.get_doc("Egress Gateway", self.gateway.name))
         }
 
+        # Plain HTTP is for the gateway itself; only the relay listener is for the cluster's nodes.
+        self.assertEqual(operations["NetworkListener"]["value"]["http"]["bind"], {"127.0.0.1:8080": True})
         listener = operations["NetworkListener"]["value"]["relay-p1"]
         self.assertEqual(
             (listener["protocol"], listener["bind"], listener["useTls"]),
@@ -660,7 +663,7 @@ class TestEgress(IntegrationTestCase):
             pool.save()
         pool.addresses[0].db_set("ptr_verified", 0, update_modified=False)
         operations = self.plan_by_object(self.gateway)
-        self.assertNotIn("NetworkListener", operations)
+        self.assertEqual(list(operations["NetworkListener"]["value"]), ["http"])
         self.assertEqual(
             operations["MtaOutboundStrategy"]["value"]["connection"], {"match": {}, "else": "'default'"}
         )

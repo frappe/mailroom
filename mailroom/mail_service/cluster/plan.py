@@ -191,6 +191,7 @@ def cluster_plan(cluster: Document) -> list[dict]:
     plan: list[dict] = [
         {"@type": "update", "object": "Coordinator", "value": {"@type": cluster.coordinator or "Disabled"}},
         *defaults_plan(),
+        http_listener_operation(),
         tracer_operation(),
         *telemetry_operations(cluster),
     ]
@@ -440,6 +441,22 @@ def recovery_plan(cluster: Document) -> list[dict]:
     if cluster.remove_existing_certificates:
         operations.insert(0, {"@type": "destroy", "object": "Certificate"})  # no filter: every one
     return operations
+
+
+def http_listener_operation() -> dict:
+    """Stalwart's default plain HTTP listener, kept to the server itself: it serves the admin
+    interface and the mail API without TLS, on every address. A restart applies the new bind, a
+    reload does not. A recovery start has a listener of its own and does not read this one.
+    """
+
+    listener = {
+        "name": "http",
+        "protocol": "http",
+        "bind": as_set([f"{RECOVERY_BIND}:{BOOTSTRAP_PORT}"]),
+        "useTls": False,
+        "implicitTls": False,
+    }
+    return {"@type": "upsert", "object": "NetworkListener", "matchOn": ["name"], "value": {"http": listener}}
 
 
 def unlink_certificates_plan(cluster: Document) -> list[dict]:

@@ -393,10 +393,15 @@ def gateway_plan(gateway: Document) -> list[dict]:
             },
         }
     )
+    operations.append(
+        {
+            "@type": "upsert",
+            "object": "NetworkListener",
+            "matchOn": ["name"],
+            "value": plan.http_listener_operation()["value"] | listeners,
+        }
+    )
     if listeners:
-        operations.append(
-            {"@type": "upsert", "object": "NetworkListener", "matchOn": ["name"], "value": listeners}
-        )
         operations.append(
             {"@type": "upsert", "object": "MtaConnectionStrategy", "matchOn": ["name"], "value": strategies}
         )
