@@ -91,12 +91,13 @@ def get_trusted_networks(cluster: Document) -> list[str]:
         {"cluster": cluster.name, "status": ("!=", "Disabled")},
         ["ipv4_address", "ipv6_address"],
     )
-    addresses = {ip for node in nodes for ip in (node.ipv4_address, node.ipv6_address) if ip}
-    return sorted(addresses | set(parse_networks(get_config("ip_blocklist_trusted_networks"))))
+    addresses = [ip for node in nodes for ip in (node.ipv4_address, node.ipv6_address) if ip]
+    named = parse_networks(get_config("ip_blocklist_trusted_networks"))
+    return sorted({*parse_networks(" ".join(addresses)), *named})
 
 
 def parse_networks(text: str | None) -> list[str]:
-    """One network or address a line; a bad one raises ValueError."""
+    """Networks from text that holds one network or address a line; a bad one raises ValueError."""
 
     return [str(ipaddress.ip_network(line)) for line in (text or "").split()]
 

@@ -43,11 +43,15 @@
           systemd:
             daemon_reload: true
 
+        # Restarted, so the run reads the files just written and not those of a run under way.
         # A list that cannot be loaded fails the job here, not five minutes later in the journal.
+        # install-stalwart.yml does not require the load: provisioning a node does not wait for
+        # the list's server, and the timer tries again.
         - name: Load the IP blocklist
           systemd:
             name: "{{ ip_blocklist_unit }}.service"
-            state: started
+            state: restarted
+          ignore_errors: "{{ not (ip_blocklist_load_required | default(true) | bool) }}"
 
         - name: Start the IP blocklist timer
           systemd:

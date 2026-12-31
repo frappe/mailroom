@@ -16,6 +16,7 @@ import sys
 import urllib.request
 
 REQUEST_TIMEOUT_SECONDS = 20
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # a list of 7,000 networks is about 130 kB
 # A wider network than these is a mistake in the list, not a block: the old blocks stay.
 WIDEST_PREFIX = {4: 8, 6: 16}
 # The table is the node's own, so the rules of ufw stay as they are, and it runs before them.
@@ -59,14 +60,23 @@ def fetch(url):
         sys.exit("The IP blocklist URL must start with https://")
     request = urllib.request.Request(url, headers={"User-Agent": "mailroom-ip-blocklist"})
     with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-        return json.load(response)["message"]
+        if not response.geturl().startswith("https://"):
+            sys.exit("The IP blocklist URL redirects away from https://. The old blocks stay")
+        body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        sys.exit("The list is too large. The old blocks stay")
+    listed = json.loads(body)["message"]
+    if not isinstance(listed, list):
+        sys.exit("The list is not a JSON list. The old blocks stay")
+    return listed
 
 
 def parse_networks(values):
-    """A bad entry raises here, before it reaches nft. Networks that overlap are merged: nft
-    refuses them in one set."""
+    """A bad entry raises here, before it reaches nft: only text is read as a network, since a
+    number is an address to ``ip_network``. Networks that overlap are merged: nft refuses them in
+    one set."""
 
-    networks = [ipaddress.ip_network(value) for value in values]
+    networks = [ipaddress.ip_network(str(value)) for value in values]
     return [
         network
         for version in (4, 6)

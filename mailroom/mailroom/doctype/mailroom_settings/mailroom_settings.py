@@ -119,7 +119,8 @@ class MailroomSettings(Document):
             enqueue_roll_out_telemetry()
         if before:
             self.apply_outbound_scan_change(before)
-        if before and any(before.get(field) != self.get(field) for field in ip_blocklist.SETTINGS):
+        # An unset field reads as None and a saved blank one as an empty string.
+        if before and any((before.get(f) or "") != (self.get(f) or "") for f in ip_blocklist.SETTINGS):
             ip_blocklist.enqueue_install_on_every_node()
         if before and cint(before.bounces_before_suppression) != cint(self.bounces_before_suppression):
             from mailroom.mail_service.cluster import suppression
@@ -182,9 +183,8 @@ class MailroomSettings(Document):
         """A node fetches the URL as root every five minutes, so only over HTTPS."""
 
         self.ip_blocklist_url = (self.ip_blocklist_url or "").strip()
-        url = urlsplit(self.ip_blocklist_url)
-        if self.ip_blocklist_url and (url.scheme != "https" or not url.hostname):
-            frappe.throw(_("The IP Blocklist URL must start with https://."))
+        if self.ip_blocklist_url and not is_https_url(self.ip_blocklist_url):
+            frappe.throw(_("The IP Blocklist URL must be an https:// URL without spaces, {{, {% or {#."))
         try:
             networks = ip_blocklist.parse_networks(self.ip_blocklist_trusted_networks)
         except ValueError as error:
@@ -223,3 +223,13 @@ class MailroomSettings(Document):
                     zone, cluster
                 )
             )
+
+
+def is_https_url(url: str) -> bool:
+    """One a node can fetch as written. Ansible would read {{, {% or {# as a template."""
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # such as an unclosed bracket
+        return False
+    return parts.scheme == "https" and bool(parts.hostname) and not re.search(r"\s|\{[{%#]", url)

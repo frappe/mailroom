@@ -6,15 +6,16 @@ import importlib.util
 import json
 import re
 import tempfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import frappe
+import yaml
 from frappe.tests import UnitTestCase
 
 from mailroom.mail_service.cluster import bootstrap, egress, ip_blocklist
 from mailroom.mail_service.tests.fixtures import make_node
 from mailroom.mail_service.tests.test_tenant_api import TenantApiTestCase
-from mailroom.provisioning.ansible import playbook_task_names
+from mailroom.provisioning.ansible import playbook_path, playbook_task_names
 from mailroom.tests.fixtures import configure_settings
 
 EXECUTE = "mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"
@@ -51,7 +52,7 @@ class TestNodeFiles(IpBlocklistTestCase):
         self.assertEqual(config["url"], URL)
         self.assertEqual(config["ports"], [465, 587, 143, 993, 110, 995, 443, 4190])  # port 25 stays open
         # The cluster's own node, then what the settings name.
-        self.assertEqual(config["trusted"], ["198.51.100.7/32", "2001:db8:5::/48", "203.0.113.10"])
+        self.assertEqual(config["trusted"], ["198.51.100.7/32", "2001:db8:5::/48", "203.0.113.10/32"])
         self.assertIn(
             f"ExecStart=/usr/bin/python3 {ip_blocklist.SCRIPT_PATH} {ip_blocklist.CONFIG_PATH}",
             files[SERVICE],
@@ -64,11 +65,11 @@ class TestNodeFiles(IpBlocklistTestCase):
 
     def test_a_disabled_node_is_not_trusted(self) -> None:
         other = make_node(self.cluster, ipv4="203.0.113.11", ipv6_address="2001:db8::11")
-        self.assertIn("2001:db8::11", ip_blocklist.get_trusted_networks(self.cluster))
+        self.assertIn("2001:db8::11/128", ip_blocklist.get_trusted_networks(self.cluster))
         other.db_set("status", "Disabled")
         trusted = ip_blocklist.get_trusted_networks(self.cluster)
-        self.assertNotIn("203.0.113.11", trusted)
-        self.assertNotIn("2001:db8::11", trusted)
+        self.assertNotIn("203.0.113.11/32", trusted)
+        self.assertNotIn("2001:db8::11/128", trusted)
 
     def test_only_a_node_blocks_the_listed_networks(self) -> None:
         variables = bootstrap.build_node_variables({"node": self.node.name})
@@ -100,6 +101,27 @@ class TestNodeFiles(IpBlocklistTestCase):
         ]
         self.assertEqual(sorted(order, key=names.index), order)
 
+    def test_only_the_install_job_needs_the_list_to_load(self) -> None:
+        """Provisioning and upgrades import the play: the list's server being down must not fail
+        them, while the job an operator starts for the blocklist says so."""
+
+        with open(playbook_path("install-stalwart.yml")) as file:
+            imports = [play for play in yaml.safe_load(file) if "import_playbook" in play]
+        (imported,) = [play for play in imports if play["import_playbook"] == ip_blocklist.PLAYBOOK]
+        self.assertEqual(imported["vars"], {"ip_blocklist_load_required": False})
+
+        with open(playbook_path(ip_blocklist.PLAYBOOK)) as file:
+            (play,) = yaml.safe_load(file)
+        tasks = {task["name"]: task for block in play["tasks"] for task in block["block"]}
+        load = tasks["Load the IP blocklist"]
+        self.assertEqual(load["systemd"]["state"], "restarted")  # a fresh run of the files just written
+        self.assertEqual(
+            load["ignore_errors"], "{{ not (ip_blocklist_load_required | default(true) | bool) }}"
+        )
+        self.assertNotIn(
+            "ip_blocklist_load_required", bootstrap.build_node_variables({"node": self.node.name})
+        )
+
     def test_a_blank_url_removes_the_blocklist(self) -> None:
         configure_settings(ip_blocklist_url="")
         variables = bootstrap.build_node_variables({"node": self.node.name})
@@ -117,7 +139,16 @@ class TestNodeFiles(IpBlocklistTestCase):
 
 class TestSettings(IpBlocklistTestCase):
     def test_the_url_is_fetched_over_https_only(self) -> None:
-        for url in ("http://lists.example.test/list", "file:///etc/passwd", "lists.example.test"):
+        urls = (
+            "http://lists.example.test/list",
+            "file:///etc/passwd",
+            "lists.example.test",
+            "https://",
+            "https://[lists.example.test/list",  # urlsplit raises
+            "https://lists.example.test/a list",
+            "https://lists.example.test/{{ lookup }}",  # Ansible would read it as a template
+        )
+        for url in urls:
             with self.subTest(url):
                 self.assertRaises(frappe.ValidationError, configure_settings, ip_blocklist_url=url)
 
@@ -139,6 +170,15 @@ class TestSettings(IpBlocklistTestCase):
         self.roll_out.assert_called_once_with()
         configure_settings(ip_blocklist_url="")
         self.assertEqual(self.roll_out.call_count, 2)  # a blank URL removes the blocklist
+
+    def test_a_site_without_a_blocklist_queues_nothing(self) -> None:
+        """A field never saved reads as None, and the first save stores it blank."""
+
+        frappe.db.delete("Singles", {"doctype": "Mailroom Settings", "field": ("in", ip_blocklist.SETTINGS)})
+        self.roll_out.reset_mock()
+        for email in ("first@example.test", "second@example.test"):
+            configure_settings(acme_contact_email=email)
+        self.roll_out.assert_not_called()
 
     def test_install_jobs(self) -> None:
         pending = make_node(self.cluster, ipv4="203.0.113.11")
@@ -235,7 +275,29 @@ class TestNodeScript(UnitTestCase):
         self.assertEqual(self.loaded[1], "delete table inet mailroom_ip_blocklist\n")
         self.assertEqual(self.loaded[2], self.loaded[0])
 
+    def fetch(self, body: bytes, final_url: str = URL) -> list:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.geturl.return_value = final_url
+        response.read.side_effect = lambda size: body[:size]
+        with patch.object(self.script.urllib.request, "urlopen", return_value=response):
+            return self.script.fetch(URL)
+
     def test_the_list_is_fetched_over_https_only(self) -> None:
         with patch.object(self.script.urllib.request, "urlopen") as urlopen:
             self.assertRaises(SystemExit, self.script.fetch, "file:///etc/passwd")
         urlopen.assert_not_called()
+        self.assertEqual(self.fetch(b'{"message": ["192.0.2.0/24"]}'), ["192.0.2.0/24"])
+        self.assertRaises(  # a redirect to plain HTTP
+            SystemExit, self.fetch, b'{"message": ["192.0.2.0/24"]}', "http://lists.example.test/list"
+        )
+
+    def test_a_reply_that_is_not_a_list_of_networks_is_refused(self) -> None:
+        self.assertRaises(SystemExit, self.fetch, b'{"message": {"192.0.2.0/24": 1}}')
+        self.assertRaises(SystemExit, self.fetch, b'{"message": "192.0.2.0/24"}')
+        self.assertRaises(KeyError, self.fetch, b'{"exc": "Server Error"}')
+        self.assertRaises(ValueError, self.fetch, b"<html>Bad Gateway</html>")
+        with patch.object(self.script, "MAX_RESPONSE_BYTES", 16):
+            self.assertRaises(SystemExit, self.fetch, b'{"message": ["192.0.2.0/24"]}')
+        # ip_network reads a number as an address; the list holds text.
+        self.assertRaises(ValueError, self.script.parse_networks, [3232235777])

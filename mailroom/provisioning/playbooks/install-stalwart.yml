@@ -234,3 +234,5 @@
 
 - import_playbook: install-rspamd.yml
 - import_playbook: install-ip-blocklist.yml
+  vars:
+    ip_blocklist_load_required: false
