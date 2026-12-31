@@ -203,6 +203,8 @@ class TestNodeScript(UnitTestCase):
         self.loaded: list[str] = []
         self.errors: list[str] = []  # what nft answers, in order; nothing means it loaded
         self.enterContext(patch.object(self.script, "load", side_effect=self.load))
+        self.list_tables = self.script.has_table  # the real one
+        self.has_table = self.enterContext(patch.object(self.script, "has_table", return_value=True))
 
     def load(self, ruleset: str) -> str:
         self.loaded.append(ruleset)
@@ -242,7 +244,26 @@ class TestNodeScript(UnitTestCase):
         self.assertIn(f"add element {table} trusted4 {{ 203.0.113.10/32 }}\n", ruleset)
         self.assertNotIn("add element inet mailroom_ip_blocklist trusted6", ruleset)  # nft refuses { }
         # The old table goes in the same load, so there is no moment without blocks.
-        self.assertLess(ruleset.index("delete table"), ruleset.index("set blocked4"))
+        self.assertTrue(ruleset.startswith("delete table inet mailroom_ip_blocklist\ntable inet"))
+
+    def test_a_missing_table_is_made_by_itself(self) -> None:
+        """The first run and each boot: nft 0.9.3 refuses to delete a table in the load that
+        makes it."""
+
+        self.has_table.return_value = False
+        self.run_script(["192.0.2.0/24"])
+        (ruleset,) = self.loaded
+        self.assertNotIn("delete table", ruleset)
+        self.assertTrue(ruleset.startswith("table inet mailroom_ip_blocklist {"))
+        self.assertIn("add element inet mailroom_ip_blocklist blocked4 { 192.0.2.0/24 }\n", ruleset)
+
+    def test_the_table_is_found_by_its_whole_name(self) -> None:
+        listing = "table ip filter\ntable inet mailroom_ip_blocklist_old\n"
+        with patch.object(self.script.subprocess, "run") as run:
+            run.return_value.stdout = listing
+            self.assertFalse(self.list_tables())
+            run.return_value.stdout = listing + "table inet mailroom_ip_blocklist\n"
+            self.assertTrue(self.list_tables())
 
     def test_overlapping_networks_are_merged(self) -> None:
         networks = self.script.parse_networks(["192.0.2.0/24", "192.0.2.7/32", "192.0.3.0/24"])
@@ -273,7 +294,7 @@ class TestNodeScript(UnitTestCase):
         self.run_script(["192.0.2.0/24"])
         self.assertEqual(len(self.loaded), 3)
         self.assertEqual(self.loaded[1], "delete table inet mailroom_ip_blocklist\n")
-        self.assertEqual(self.loaded[2], self.loaded[0])
+        self.assertEqual("delete table inet mailroom_ip_blocklist\n" + self.loaded[2], self.loaded[0])
 
     def fetch(self, body: bytes, final_url: str = URL) -> list:
         response = MagicMock()

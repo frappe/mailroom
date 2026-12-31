@@ -19,13 +19,11 @@ REQUEST_TIMEOUT_SECONDS = 20
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # a list of 7,000 networks is about 130 kB
 # A wider network than these is a mistake in the list, not a block: the old blocks stay.
 WIDEST_PREFIX = {4: 8, 6: 16}
+TABLE = "inet mailroom_ip_blocklist"
+DELETE_TABLE = "delete table inet mailroom_ip_blocklist\n"
 # The table is the node's own, so the rules of ufw stay as they are, and it runs before them.
 # nft 0.9.3 (Ubuntu 20.04) finds the sets only from "add rule", so the rules are not in the table.
-# Linux 5.4 keeps removed networks when a set is flushed and filled at once, so the table is made
-# again on each run.
-RULESET = """table inet mailroom_ip_blocklist { }
-delete table inet mailroom_ip_blocklist
-table inet mailroom_ip_blocklist {
+RULESET = """table inet mailroom_ip_blocklist {
   set blocked4 { type ipv4_addr; flags interval, timeout; timeout 1d; }
   set blocked6 { type ipv6_addr; flags interval, timeout; timeout 1d; }
   set trusted4 { type ipv4_addr; flags interval; }
@@ -97,14 +95,27 @@ def get_ruleset(blocked, trusted, ports):
 
 
 def replace_table(ruleset):
-    """nft loads all of the ruleset or nothing, so the old blocks stay after an error."""
+    """nft loads all of a ruleset or nothing, so the old blocks stay after an error.
 
-    error = load(ruleset)
+    The table is deleted and made again in one load, so there is no moment without blocks:
+    Linux 5.4 keeps removed networks when a set is flushed and filled at once. A table that is
+    not there yet, as on the first run and after a boot, is made by itself: nft 0.9.3 refuses to
+    make, delete and make a table in one load.
+    """
+
+    if not has_table():
+        return load(ruleset)
+    error = load(DELETE_TABLE + ruleset)
     # nft 0.9.3 can compare the new networks with the ones it deletes. Then they go first.
     if "interval overlaps" in error:
-        load("delete table inet mailroom_ip_blocklist\n")
+        load(DELETE_TABLE)
         error = load(ruleset)
     return error
+
+
+def has_table():
+    tables = subprocess.run(["nft", "list", "tables"], check=True, encoding="utf-8", stdout=subprocess.PIPE)
+    return "table " + TABLE in tables.stdout.splitlines()
 
 
 def load(ruleset):
