@@ -122,6 +122,15 @@ class MailroomSettings(Document):
         # An unset field reads as None and a saved blank one as an empty string.
         if before and any((before.get(f) or "") != (self.get(f) or "") for f in ip_blocklist.SETTINGS):
             ip_blocklist.enqueue_install_on_every_node()
+            if self.ip_blocklist_url and not self.ip_blocklist_trusted_networks:
+                frappe.msgprint(
+                    _(
+                        "No Trusted Networks: if the IP blocklist lists this server or a Suite server,"
+                        " the nodes will refuse its connections."
+                    ),
+                    indicator="orange",
+                    alert=True,
+                )
         if before and cint(before.bounces_before_suppression) != cint(self.bounces_before_suppression):
             from mailroom.mail_service.cluster import suppression
 
@@ -226,10 +235,11 @@ class MailroomSettings(Document):
 
 
 def is_https_url(url: str) -> bool:
-    """One a node can fetch as written. Ansible would read {{, {% or {# as a template."""
+    """One a node can fetch as written: its script wants a lowercase https://. Ansible would
+    read {{, {% or {# as a template."""
 
     try:
-        parts = urlsplit(url)
+        hostname = urlsplit(url).hostname
     except ValueError:  # such as an unclosed bracket
         return False
-    return parts.scheme == "https" and bool(parts.hostname) and not re.search(r"\s|\{[{%#]", url)
+    return url.startswith("https://") and bool(hostname) and not re.search(r"\s|\{[{%#]", url)

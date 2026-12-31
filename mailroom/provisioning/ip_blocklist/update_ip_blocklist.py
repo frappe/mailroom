@@ -11,12 +11,18 @@ Ansible reads this file as a template, so it holds no doubled brace.
 
 import ipaddress
 import json
+import re
 import subprocess
 import sys
 import urllib.request
 
 REQUEST_TIMEOUT_SECONDS = 20
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # a list of 7,000 networks is about 130 kB
+MAX_ERROR_LINES = 5  # nft repeats the line it refuses, and a line of networks is about 100 kB
+MAX_ERROR_LINE_LENGTH = 300
+# Digits, hex letters and the separators of an address. ip_network also takes a number as an
+# address and, from Python 3.9 on, any text after a % as an IPv6 scope.
+NETWORK = re.compile(r"[0-9A-Fa-f:./]+")
 # A wider network than these is a mistake in the list, not a block: the old blocks stay.
 WIDEST_PREFIX = {4: 8, 6: 16}
 TABLE = "inet mailroom_ip_blocklist"
@@ -42,24 +48,32 @@ def main(config_path):
     with open(config_path) as file:
         config = json.load(file)
     blocked = parse_networks(fetch(config["url"]))
+    if not blocked:
+        sys.exit("The list is empty. The old blocks stay")
     for network in blocked:
         if network.prefixlen < WIDEST_PREFIX[network.version]:
             sys.exit(f"The list holds {network}, which is too wide. The old blocks stay")
-    if not blocked:
-        sys.exit("The list is empty. The old blocks stay")
     error = replace_table(get_ruleset(blocked, parse_networks(config["trusted"]), config["ports"]))
     if error:
-        sys.exit(error)
+        sys.exit(shorten(error))
     print(f"Blocking {len(blocked)} networks")
+
+
+class HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another https:// URL. urllib raises any other as an HTTPError."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        if not new_url.startswith("https://"):
+            return None
+        return super().redirect_request(request, response, code, message, headers, new_url)
 
 
 def fetch(url):
     if not url.startswith("https://"):
         sys.exit("The IP blocklist URL must start with https://")
     request = urllib.request.Request(url, headers={"User-Agent": "mailroom-ip-blocklist"})
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-        if not response.geturl().startswith("https://"):
-            sys.exit("The IP blocklist URL redirects away from https://. The old blocks stay")
+    opener = urllib.request.build_opener(HttpsRedirects)
+    with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         body = response.read(MAX_RESPONSE_BYTES + 1)
     if len(body) > MAX_RESPONSE_BYTES:
         sys.exit("The list is too large. The old blocks stay")
@@ -70,23 +84,24 @@ def fetch(url):
 
 
 def parse_networks(values):
-    """A bad entry raises here, before it reaches nft: only text is read as a network, since a
-    number is an address to ``ip_network``. Networks that overlap are merged: nft refuses them in
-    one set."""
+    """A bad entry raises here, so nothing but networks reaches nft."""
 
-    networks = [ipaddress.ip_network(str(value)) for value in values]
-    return [
-        network
-        for version in (4, 6)
-        for network in ipaddress.collapse_addresses(n for n in networks if n.version == version)
-    ]
+    networks = []
+    for value in values:
+        if not isinstance(value, str) or not NETWORK.fullmatch(value):
+            raise ValueError(f"{value!r} is not a network")
+        networks.append(ipaddress.ip_network(value))
+    return networks
 
 
 def get_ruleset(blocked, trusted, ports):
+    """Networks that overlap are merged: nft refuses them in one set."""
+
     ruleset = RULESET.replace("PORTS", ", ".join(str(int(port)) for port in ports))
     for name, networks in (("blocked", blocked), ("trusted", trusted)):
         for version in (4, 6):
-            elements = ", ".join(str(network) for network in networks if network.version == version)
+            merged = ipaddress.collapse_addresses(n for n in networks if n.version == version)
+            elements = ", ".join(str(network) for network in merged)
             if elements:
                 ruleset += (
                     f"add element inet mailroom_ip_blocklist {name}{version} " + "{ " + elements + " }\n"
@@ -111,6 +126,10 @@ def replace_table(ruleset):
         load(DELETE_TABLE)
         error = load(ruleset)
     return error
+
+
+def shorten(error):
+    return "\n".join(line[:MAX_ERROR_LINE_LENGTH] for line in error.splitlines()[:MAX_ERROR_LINES])
 
 
 def has_table():

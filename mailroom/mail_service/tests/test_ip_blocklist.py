@@ -5,6 +5,9 @@ import ast
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +25,16 @@ EXECUTE = "mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"
 URL = "https://lists.example.test/api/method/ip_blocklist.get"
 SERVICE = f"/etc/systemd/system/{ip_blocklist.UNIT}.service"
 TIMER = f"/etc/systemd/system/{ip_blocklist.UNIT}.timer"
+
+
+def named_tasks(tasks: list[dict]) -> dict[str, dict]:
+    """Every task of a play by its name, blocks included and looked into."""
+
+    found = {}
+    for task in tasks:
+        found[task["name"]] = task
+        found.update(named_tasks(task.get("block") or []))
+    return found
 
 
 def load_script():
@@ -92,35 +105,59 @@ class TestNodeFiles(IpBlocklistTestCase):
                 names = playbook_task_names(playbook)
                 self.assertLess(names.index("Enable the firewall"), names.index("Load the IP blocklist"))
         names = playbook_task_names(ip_blocklist.PLAYBOOK)
+        # The timer before the load, so a node whose first load fails tries again by itself.
         order = [
             "Install nftables",
             "Write the IP blocklist files",
             "Reload systemd with the IP blocklist",
-            "Load the IP blocklist",
             "Start the IP blocklist timer",
+            "Load the IP blocklist",
         ]
         self.assertEqual(sorted(order, key=names.index), order)
 
-    def test_only_the_install_job_needs_the_list_to_load(self) -> None:
-        """Provisioning and upgrades import the play: the list's server being down must not fail
-        them, while the job an operator starts for the blocklist says so."""
+    def test_only_the_install_job_needs_the_blocklist(self) -> None:
+        """install-stalwart.yml imports the play before Stalwart is configured: nothing in it may
+        stop a provisioning or an upgrade, while the job an operator starts for the blocklist
+        fails when the blocklist does."""
 
         with open(playbook_path("install-stalwart.yml")) as file:
             imports = [play for play in yaml.safe_load(file) if "import_playbook" in play]
         (imported,) = [play for play in imports if play["import_playbook"] == ip_blocklist.PLAYBOOK]
-        self.assertEqual(imported["vars"], {"ip_blocklist_load_required": False})
+        self.assertEqual(imported["vars"], {"ip_blocklist_required": False})
+        for playbook in ("bootstrap-cluster.yml", "configure-node.yml", "upgrade-stalwart.yml"):
+            with self.subTest(playbook):  # what the play must not stop comes after it
+                names = playbook_task_names(playbook)
+                self.assertNotIn("IP blocklist", names[-1])
 
         with open(playbook_path(ip_blocklist.PLAYBOOK)) as file:
             (play,) = yaml.safe_load(file)
-        tasks = {task["name"]: task for block in play["tasks"] for task in block["block"]}
-        load = tasks["Load the IP blocklist"]
-        self.assertEqual(load["systemd"]["state"], "restarted")  # a fresh run of the files just written
+        (whole,) = play["tasks"]  # one block, so the switch covers the install and the removal
+        self.assertEqual(whole["when"], "install_ip_blocklist is defined")  # a gateway skips it all
+        self.assertEqual(whole["ignore_errors"], "{{ not (ip_blocklist_required | default(true) | bool) }}")
+        tasks = named_tasks(play["tasks"])
         self.assertEqual(
-            load["ignore_errors"], "{{ not (ip_blocklist_load_required | default(true) | bool) }}"
+            sorted(tasks),
+            sorted(
+                [
+                    whole["name"],
+                    *[b["name"] for b in whole["block"]],
+                    *playbook_task_names(ip_blocklist.PLAYBOOK),
+                ]
+            ),
         )
-        self.assertNotIn(
-            "ip_blocklist_load_required", bootstrap.build_node_variables({"node": self.node.name})
-        )
+        self.assertTrue(all("ignore_errors" not in task for name, task in tasks.items() if task is not whole))
+        # A fresh run of the files just written, not the end of one under way.
+        self.assertEqual(tasks["Load the IP blocklist"]["systemd"]["state"], "restarted")
+        self.assertNotIn("ip_blocklist_required", bootstrap.build_node_variables({"node": self.node.name}))
+
+    def test_no_file_may_hold_a_template(self) -> None:
+        """Ansible renders a template on the Mailroom server, so one in a file would run there."""
+
+        with patch.object(ip_blocklist, "get_trusted_networks", return_value=["{{ lookup('pipe', 'id') }}"]):
+            self.assertRaises(frappe.ValidationError, ip_blocklist.get_files, self.cluster)
+            self.assertRaises(
+                frappe.ValidationError, bootstrap.build_node_variables, {"node": self.node.name}
+            )
 
     def test_a_blank_url_removes_the_blocklist(self) -> None:
         configure_settings(ip_blocklist_url="")
@@ -147,13 +184,21 @@ class TestSettings(IpBlocklistTestCase):
             "https://[lists.example.test/list",  # urlsplit raises
             "https://lists.example.test/a list",
             "https://lists.example.test/{{ lookup }}",  # Ansible would read it as a template
+            "HTTPS://lists.example.test/list",  # the node script wants it as written
         )
         for url in urls:
             with self.subTest(url):
                 self.assertRaises(frappe.ValidationError, configure_settings, ip_blocklist_url=url)
 
     def test_trusted_networks_are_addresses_or_networks(self) -> None:
-        for value in ("mailroom.example.test", "198.51.100.7/24", "300.1.1.1"):
+        values = (
+            "mailroom.example.test",
+            "198.51.100.7/24",
+            "300.1.1.1",
+            "fe80::%eth0/64",  # a scope means nothing to a node's firewall
+            "fe80::%{{lookup('pipe','id')}}/64",  # and Ansible would read this one as a template
+        )
+        for value in values:
             with self.subTest(value):
                 self.assertRaises(
                     frappe.ValidationError, configure_settings, ip_blocklist_trusted_networks=value
@@ -170,6 +215,13 @@ class TestSettings(IpBlocklistTestCase):
         self.roll_out.assert_called_once_with()
         configure_settings(ip_blocklist_url="")
         self.assertEqual(self.roll_out.call_count, 2)  # a blank URL removes the blocklist
+
+    def test_a_blocklist_without_trusted_networks_warns(self) -> None:
+        with patch.object(frappe, "msgprint") as msgprint:
+            configure_settings(ip_blocklist_trusted_networks="198.51.100.8")
+            msgprint.assert_not_called()
+            configure_settings(ip_blocklist_trusted_networks="")
+            self.assertIn("No Trusted Networks", msgprint.call_args.args[0])
 
     def test_a_site_without_a_blocklist_queues_nothing(self) -> None:
         """A field never saved reads as None, and the first save stores it blank."""
@@ -266,8 +318,34 @@ class TestNodeScript(UnitTestCase):
             self.assertTrue(self.list_tables())
 
     def test_overlapping_networks_are_merged(self) -> None:
-        networks = self.script.parse_networks(["192.0.2.0/24", "192.0.2.7/32", "192.0.3.0/24"])
-        self.assertEqual([str(network) for network in networks], ["192.0.2.0/23"])
+        """nft refuses overlapping networks in one set."""
+
+        self.run_script(
+            ["192.0.2.0/24", "192.0.2.7/32", "192.0.3.0/24"], trusted=("203.0.113.0/25", "203.0.113.9")
+        )
+        (ruleset,) = self.loaded
+        self.assertIn("blocked4 { 192.0.2.0/23 }\n", ruleset)
+        self.assertIn("trusted4 { 203.0.113.0/25 }\n", ruleset)
+
+    def test_only_networks_reach_nft(self) -> None:
+        """ip_network takes a number as an address and, from Python 3.9 on, any text after a %
+        as an IPv6 scope."""
+
+        entries = (
+            3232235777,
+            True,
+            None,
+            ["192.0.2.0/24"],
+            "fe80::%eth0/64",
+            "fe80::1%x }\nflush ruleset\n#",
+            "192.0.2.0/24 ",
+            "",
+        )
+        for entry in entries:
+            with self.subTest(entry=entry):
+                self.assertRaises(ValueError, self.run_script, ["192.0.2.0/24", entry])
+                self.assertRaises(ValueError, self.run_script, ["192.0.2.0/24"], (entry,))
+        self.assertEqual(self.loaded, [])
 
     def test_a_bad_list_keeps_the_old_blocks(self) -> None:
         lists = {
@@ -278,6 +356,10 @@ class TestNodeScript(UnitTestCase):
         for label, listed in lists.items():
             with self.subTest(label):
                 self.assertRaises(SystemExit, self.run_script, listed)
+        self.assertEqual(self.loaded, [])
+        # The width is that of an entry, not of what two entries merge into.
+        self.run_script(["10.0.0.0/8", "11.0.0.0/8"])
+        self.assertIn("blocked4 { 10.0.0.0/7 }\n", self.loaded.pop())
         for listed in (["192.0.2.0/24", "not a network"], ["192.0.2.7/24"]):
             with self.subTest(listed=listed):
                 self.assertRaises(ValueError, self.run_script, listed)
@@ -289,6 +371,18 @@ class TestNodeScript(UnitTestCase):
             self.run_script(["192.0.2.0/24"])
         self.assertEqual(raised.exception.code, "Error: syntax error")
 
+    def test_a_refusal_is_short_in_the_journal(self) -> None:
+        """nft repeats the line it refuses, and a line of networks is about 100 kB."""
+
+        self.errors = [
+            "\n".join(["/dev/stdin:9:1-2: Error: syntax error", "add element " + "1.2.3.4, " * 9000] * 9)
+        ]
+        with self.assertRaises(SystemExit) as raised:
+            self.run_script(["192.0.2.0/24"])
+        message = raised.exception.code
+        self.assertTrue(message.startswith("/dev/stdin:9:1-2: Error: syntax error\nadd element 1.2.3.4"))
+        self.assertLess(len(message), 2000)
+
     def test_an_old_nft_deletes_the_table_first(self) -> None:
         self.errors = ["Error: interval overlaps with an existing one"]
         self.run_script(["192.0.2.0/24"])
@@ -296,22 +390,36 @@ class TestNodeScript(UnitTestCase):
         self.assertEqual(self.loaded[1], "delete table inet mailroom_ip_blocklist\n")
         self.assertEqual("delete table inet mailroom_ip_blocklist\n" + self.loaded[2], self.loaded[0])
 
-    def fetch(self, body: bytes, final_url: str = URL) -> list:
+    def fetch(self, body: bytes) -> list:
         response = MagicMock()
         response.__enter__.return_value = response
-        response.geturl.return_value = final_url
         response.read.side_effect = lambda size: body[:size]
-        with patch.object(self.script.urllib.request, "urlopen", return_value=response):
-            return self.script.fetch(URL)
+        with patch.object(self.script.urllib.request, "build_opener") as build_opener:
+            build_opener.return_value.open.return_value = response
+            listed = self.script.fetch(URL)
+        build_opener.assert_called_once_with(self.script.HttpsRedirects)
+        return listed
 
     def test_the_list_is_fetched_over_https_only(self) -> None:
-        with patch.object(self.script.urllib.request, "urlopen") as urlopen:
-            self.assertRaises(SystemExit, self.script.fetch, "file:///etc/passwd")
-        urlopen.assert_not_called()
+        with patch.object(self.script.urllib.request, "build_opener") as build_opener:
+            for url in ("file:///etc/passwd", "http://lists.example.test/list", "HTTPS://lists.example.test"):
+                self.assertRaises(SystemExit, self.script.fetch, url)
+        build_opener.assert_not_called()
         self.assertEqual(self.fetch(b'{"message": ["192.0.2.0/24"]}'), ["192.0.2.0/24"])
-        self.assertRaises(  # a redirect to plain HTTP
-            SystemExit, self.fetch, b'{"message": ["192.0.2.0/24"]}', "http://lists.example.test/list"
+
+        # A redirect is followed only to https://; urllib raises the others as an HTTPError.
+        redirects = self.script.HttpsRedirects()
+        request = self.script.urllib.request.Request(URL)
+        for target in (
+            "http://lists.example.test/list",
+            "ftp://lists.example.test/list",
+            "file:///etc/passwd",
+        ):
+            self.assertIsNone(redirects.redirect_request(request, None, 302, "Found", {}, target))
+        followed = redirects.redirect_request(
+            request, None, 302, "Found", {}, "https://other.example.test/list"
         )
+        self.assertEqual(followed.full_url, "https://other.example.test/list")
 
     def test_a_reply_that_is_not_a_list_of_networks_is_refused(self) -> None:
         self.assertRaises(SystemExit, self.fetch, b'{"message": {"192.0.2.0/24": 1}}')
@@ -320,5 +428,48 @@ class TestNodeScript(UnitTestCase):
         self.assertRaises(ValueError, self.fetch, b"<html>Bad Gateway</html>")
         with patch.object(self.script, "MAX_RESPONSE_BYTES", 16):
             self.assertRaises(SystemExit, self.fetch, b'{"message": ["192.0.2.0/24"]}')
-        # ip_network reads a number as an address; the list holds text.
-        self.assertRaises(ValueError, self.script.parse_networks, [3232235777])
+
+
+NAMESPACE = ("unshare", "--user", "--map-root-user", "--net")
+# Runs the script once for each list, in one namespace, then prints the table.
+DRIVER = """
+import importlib.util, json, subprocess, sys
+spec = importlib.util.spec_from_file_location("update_ip_blocklist", sys.argv[1])
+script = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(script)
+for listed in json.loads(sys.argv[3]):
+    script.fetch = lambda url, listed=listed: listed
+    script.main(sys.argv[2])
+sys.stdout.flush()
+subprocess.run(["nft", "list", "table", "inet", "mailroom_ip_blocklist"], check=True)
+"""
+
+
+class TestRealNft(UnitTestCase):
+    """The ruleset through the machine's own nft, in a network namespace of its own. Mocks cannot
+    tell what an nft refuses: 0.9.3 refused to make and replace the table in one load."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        usable = shutil.which("nft") and shutil.which("unshare")
+        if (
+            not usable
+            or subprocess.run([*NAMESPACE, "nft", "list", "tables"], capture_output=True).returncode
+        ):
+            self.skipTest("needs nft and an unprivileged network namespace")
+
+    def test_nft_makes_the_table_and_then_replaces_it(self) -> None:
+        lists = [["192.0.2.0/24", "198.51.100.0/24", "2001:db8:1::/48"], ["192.0.2.0/24", "192.0.2.128/25"]]
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as config:
+            json.dump({"url": URL, "ports": [993, 443], "trusted": ["203.0.113.10/32"]}, config)
+            config.flush()
+            command = [sys.executable, "-c", DRIVER, str(ip_blocklist.SOURCE), config.name, json.dumps(lists)]
+            result = subprocess.run([*NAMESPACE, *command], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("Blocking "), 2)
+        table = result.stdout.split("Blocking ")[-1]
+        self.assertIn("192.0.2.0/24", table)
+        self.assertIn("203.0.113.10", table)
+        self.assertNotIn("198.51.100.0/24", table)  # off the list, so off the node
+        self.assertNotIn("2001:db8:1::/48", table)
+        self.assertEqual(table.count("counter packets 0 bytes 0 drop"), 2)  # the rules are there once

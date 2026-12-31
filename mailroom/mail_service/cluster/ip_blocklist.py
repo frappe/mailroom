@@ -5,10 +5,12 @@ them while the URL is blank."""
 
 import ipaddress
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import frappe
+from frappe import _
 
 from mailroom.mail_service.cluster import plan, server_token
 from mailroom.mailroom.doctype.server_job.server_job import create_server_job
@@ -26,6 +28,10 @@ UNIT = "mailroom-ip-blocklist"
 # Where people sign in. Port 25 stays open: a listed mail server would only see its mail time out.
 BLOCKED_PORTS = tuple(port for port in plan.FIREWALL_PORTS if port != 25)
 SETTINGS = ("ip_blocklist_url", "ip_blocklist_trusted_networks")
+# Digits, hex letters and the separators of an address. ip_network also takes any text after a %
+# as an IPv6 scope, which a node cannot use and Ansible could read as a template.
+NETWORK = re.compile(r"[0-9A-Fa-f:./]+")
+JINJA = re.compile(r"\{[{%#]")
 
 SERVICE = f"""[Unit]
 Description=Block the networks of Mailroom's IP blocklist
@@ -67,19 +73,23 @@ def get_node_variables(cluster: Document) -> dict:
 
 
 def get_files(cluster: Document) -> dict[str, str]:
-    """``{path: content}`` of every file the playbook writes, or deletes while the URL is blank."""
+    """``{path: content}`` of every file the playbook writes, or deletes while the URL is blank.
+    Ansible reads each as a template, and a template runs on the Mailroom server."""
 
     config = {
         "url": get_config("ip_blocklist_url") or "",
         "ports": list(BLOCKED_PORTS),
         "trusted": get_trusted_networks(cluster),
     }
-    return {
+    files = {
         SCRIPT_PATH: SOURCE.read_text(),
         CONFIG_PATH: json.dumps(config, indent=1) + "\n",
         f"/etc/systemd/system/{UNIT}.service": SERVICE,
         f"/etc/systemd/system/{UNIT}.timer": TIMER,
     }
+    if any(JINJA.search(content) for content in files.values()):
+        frappe.throw(_("The IP blocklist files cannot hold {{, {% or {#: Ansible reads them as a template."))
+    return files
 
 
 def get_trusted_networks(cluster: Document) -> list[str]:
@@ -99,7 +109,12 @@ def get_trusted_networks(cluster: Document) -> list[str]:
 def parse_networks(text: str | None) -> list[str]:
     """Networks from text that holds one network or address a line; a bad one raises ValueError."""
 
-    return [str(ipaddress.ip_network(line)) for line in (text or "").split()]
+    networks = []
+    for line in (text or "").split():
+        if not NETWORK.fullmatch(line):
+            raise ValueError(f"{line!r} is not an address or a network")
+        networks.append(str(ipaddress.ip_network(line)))
+    return networks
 
 
 def install(node: Document) -> Document:
