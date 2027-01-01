@@ -7,7 +7,7 @@ Module `mailroom.api.telemetry`. Each Stalwart node and egress gateway pushes it
 | `telemetry.webhook` | POST | Stalwart | Stages a batch of events |
 | `telemetry.otlp` | POST | Stalwart | Stages one OTLP metrics push |
 
-Stalwart's sending-usage WebHook, `mailroom.api.send_usage.record`, goes through the same auth hook with the Mailroom token of the calling node or gateway, whether telemetry is on or not. See [Sending limits](../sending-limits.md).
+Stalwart's sending-usage WebHook, `mailroom.api.send_usage.record`, goes through the same auth hook with the Mailroom token of the calling node or gateway, whether telemetry is on or not. See [Sending limits](../sending-limits.md). So does `mailroom.api.ip_blocklist.report`, where each node's IP blocklist script reports its runs. See [IP blocklist](../ip-blocklist.md#monitoring).
 
 ## Authentication
 
@@ -23,7 +23,7 @@ The WebHooks, the OTLP push and the sending-usage WebHook read the variable on t
 Authorization: Bearer <key>.<secret>
 ```
 
-The token opens only `webhook`, `otlp` and the sending-usage WebHook, and runs as a user without any role. The server record gives every row its `source` (`stalwart`), `host_ip` (the server's IPv4 address) and `hostname`. The request carries none of them. With **Enable Telemetry** off, every `webhook` and `otlp` request gets a 401. **Rotate Mailroom Token** on a node or gateway form replaces the secret at once and queues a job that writes it to the server and restarts Stalwart. Until the job ends, Stalwart sends the old token, gets a 401 and tries again.
+The token opens only `webhook`, `otlp`, `outbound_scans`, the sending-usage WebHook and the IP blocklist report, and runs as a user without any role. The server record gives every row its `source` (`stalwart`), `host_ip` (the server's IPv4 address) and `hostname`. The request carries none of them. With **Enable Telemetry** off, every `webhook` and `otlp` request gets a 401. **Rotate Mailroom Token** on a node or gateway form replaces the secret at once and queues a job that writes it to the server and restarts Stalwart. Until the job ends, Stalwart sends the old token, gets a 401 and tries again.
 
 ## WebHook
 
@@ -98,5 +98,7 @@ Every five minutes Mailroom checks the telemetry and keeps a **Server Alert** re
 | Metrics Silent | A server that pushed metrics in the last day pushed none for **Silent After (Minutes)**, 30 by default. OTLP pushes every interval even on an idle server. The alert stays open until a newer push proves the server is back, even once the retention has deleted its last rows |
 | Outbound Scan Silent | An Active or Draining node with the current outbound scanner had no check-in from its scan shipper for **Silent After (Minutes)**. The shipper checks in every minute, records or not. The check-ins are in the cache the forms read: a node the cache lost opens nothing, and keeps an open alert until it checks in again. Nothing is checked while telemetry or the scan is off |
 | Error Rate | A server logged at least **Errors per Hour Alert** error events in the last hour, 100 by default. Stalwart pushes only the listed events, so a share of all events would mean nothing. Events come only when something happens, so a quiet events feed raises no alert |
+
+A Blocklisted alert comes from the hourly [blocklist check](../../README.md#the-pieces) of the sending addresses, and an IP Blocklist Failing alert from the run reports of each node's [IP blocklist](../ip-blocklist.md#monitoring). Neither reads the telemetry, so both work without Insights.
 
 Resolve a silence alert by hand when the server was taken out of service. It then stays resolved until the server reports again. **Server Alert Recipients** get a mail when an alert opens and when it resolves. With no recipients, the records are kept and nobody is mailed.

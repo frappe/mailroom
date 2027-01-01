@@ -37,6 +37,13 @@
   "outbound_scanner_installed",
   "column_break_outbound_scanner",
   "outbound_scanner_digest",
+  "ip_blocklist_section",
+  "ip_blocklist_loaded_at",
+  "ip_blocklist_networks",
+  "ip_blocklist_has_table",
+  "column_break_ip_blocklist",
+  "ip_blocklist_reported_at",
+  "ip_blocklist_error",
   "state_section",
   "node_id",
   "provisioned_at",
@@ -268,6 +275,57 @@
    "read_only": 1
   },
   {
+   "collapsible": 1,
+   "fieldname": "ip_blocklist_section",
+   "fieldtype": "Section Break",
+   "label": "IP Blocklist"
+  },
+  {
+   "description": "When the node last loaded the list. Its blocks end a day later.",
+   "fieldname": "ip_blocklist_loaded_at",
+   "fieldtype": "Datetime",
+   "label": "IP Blocklist Loaded At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "The networks the last good run blocks, after merging.",
+   "fieldname": "ip_blocklist_networks",
+   "fieldtype": "Int",
+   "label": "IP Blocklist Networks",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Whether the node held its nftables table at the last report.",
+   "fieldname": "ip_blocklist_has_table",
+   "fieldtype": "Check",
+   "label": "IP Blocklist Has Table",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_ip_blocklist",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "When the node's script last reported a run, good or failed. It runs every five minutes.",
+   "fieldname": "ip_blocklist_reported_at",
+   "fieldtype": "Datetime",
+   "label": "IP Blocklist Reported At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Why the last reported run failed. Empty after a good run.",
+   "fieldname": "ip_blocklist_error",
+   "fieldtype": "Small Text",
+   "label": "IP Blocklist Error",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "state_section",
    "fieldtype": "Section Break",
    "label": "State"
@@ -311,7 +369,7 @@
    "link_fieldname": "managed_by"
   }
  ],
- "modified": "2026-11-05 23:00:00.000000",
+ "modified": "2027-01-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Mail Service",
  "name": "Stalwart Node",

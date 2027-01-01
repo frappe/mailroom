@@ -236,9 +236,12 @@ class TestTelemetryInstall(IntegrationTestCase):
         self.assertEqual(jobs_after(True), [])
 
     def indicators(self, server) -> dict[str, tuple[str, str]]:
+        """The telemetry ones; a node's IP blocklist has its own tests."""
+
         return {
             item["stream"]: (item["state"], item["text"])
             for item in status.server_status(server)["indicators"]
+            if item["stream"] != status.IP_BLOCKLIST
         }
 
     def test_each_kind_of_telemetry_has_its_own_indicator(self) -> None:
@@ -315,7 +318,9 @@ class TestTelemetryInstall(IntegrationTestCase):
         short_name = self.node.hostname.removesuffix(f".{self.cluster.hostname}")
         self.assertEqual(summary[status.METRICS]["text"], f"Metrics: 1 reporting, 1 silent ({short_name})")
         self.assertEqual(summary[status.EVENTS]["state"], "unknown")
-        self.assertEqual(set(summary), {status.METRICS, status.EVENTS, status.SCAN_CHECK_IN})
+        self.assertEqual(
+            set(summary), {status.METRICS, status.EVENTS, status.SCAN_CHECK_IN, status.IP_BLOCKLIST}
+        )
         self.assertEqual(
             status.get_server_status("Stalwart Node", self.node.name)["hostname"], self.node.hostname
         )

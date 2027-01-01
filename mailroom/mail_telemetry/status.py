@@ -3,6 +3,9 @@ and the node, gateway and cluster forms show one indicator per kind.
 
 Metrics and the scan shipper send on a schedule, so a gap past the silence window is a fault.
 Events come only when something happens, so a quiet server is normal.
+
+A node's IP blocklist is not telemetry: its script reports each run to ``mailroom.api.ip_blocklist``
+whether telemetry is on or not, and the node record keeps the last report.
 """
 
 from datetime import datetime, timedelta
@@ -12,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime, pretty_date
 
-from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_service.cluster import rspamd, server_token
 from mailroom.mail_service.cluster.telemetry import get_reporting_servers
 from mailroom.utils import get_config
 
@@ -27,10 +30,20 @@ SCAN_RECORDS = "scan_records"  # a shipper request that carried records
 STREAMS = (METRICS, EVENTS, SCAN_CHECK_IN, SCAN_RECORDS)
 SERVER_DOCTYPES = ("Stalwart Node", "Egress Gateway")
 DEFAULT_SILENCE_MINUTES = 30  # the settings' default, used until the site has it
-STATES = ("silent", "outdated", "unknown", "quiet", "off", "ok")  # worst first
+STATES = ("silent", "failed", "outdated", "unknown", "quiet", "off", "ok")  # worst first
 TELEMETRY = "telemetry"  # the one indicator while telemetry is off
+IP_BLOCKLIST = "ip_blocklist"
+IP_BLOCKLIST_FIELDS = (
+    "ip_blocklist_reported_at",
+    "ip_blocklist_loaded_at",
+    "ip_blocklist_networks",
+    "ip_blocklist_has_table",
+    "ip_blocklist_error",
+)
+BLOCKS_LAST = timedelta(days=1)  # the timeout of the sets on the node
 COLORS = {
     "silent": "red",
+    "failed": "red",
     "outdated": "orange",
     "unknown": "blue",
     "quiet": "gray",
@@ -73,6 +86,7 @@ def get_label(stream: str) -> str:
         EVENTS: _("Events"),
         SCAN_CHECK_IN: _("Outbound scan"),
         SCAN_RECORDS: _("Scan records"),
+        IP_BLOCKLIST: _("IP blocklist"),
     }
     return labels[stream]
 
@@ -86,13 +100,17 @@ def indicator(stream: str, state: str, detail: str) -> dict:
 
 def server_status(server: Document) -> dict:
     """``indicators`` holds one ``{stream, state, text, color}`` per kind of telemetry the server
-    sends: metrics and events, and for a node the outbound scan and its records."""
+    sends: metrics and events, and for a node the outbound scan and its records. A node has one
+    more for its IP blocklist, whatever telemetry is set to."""
 
     if not cint(get_config("enable_telemetry")):
-        return {"hostname": server.hostname, "indicators": [indicator(TELEMETRY, "off", _("off"))]}
-    indicators = [metrics_indicator(server), events_indicator(server)]
+        indicators = [indicator(TELEMETRY, "off", _("off"))]
+    else:
+        indicators = [metrics_indicator(server), events_indicator(server)]
+        if server.doctype == "Stalwart Node":
+            indicators.extend(scan_indicators(server))
     if server.doctype == "Stalwart Node":
-        indicators.extend(scan_indicators(server))
+        indicators.append(indicator(IP_BLOCKLIST, *ip_blocklist_state(server)))
     return {"hostname": server.hostname, "indicators": indicators}
 
 
@@ -142,6 +160,50 @@ def records_indicator(seen: datetime) -> dict:
     return indicator(SCAN_RECORDS, "quiet", _("last {0}").format(pretty_date(seen)))
 
 
+def ip_blocklist_state(node: Document) -> tuple[str, str]:
+    """``(state, detail)`` from what the node's script last reported. Only a running node is
+    expected to block, and only while the URL is set: a report without the URL comes from a
+    blocklist that was left on the node. A node that never reported has until the silence after
+    its last job, which may still be installing the script."""
+
+    reported = node.ip_blocklist_reported_at and get_datetime(node.ip_blocklist_reported_at)
+    if not get_config("ip_blocklist_url"):
+        is_left = reported and is_recent(reported)
+        return ("outdated", _("still on the node")) if is_left else ("off", _("off"))
+    if node.status not in server_token.RUNNING_STATUSES:
+        return "off", _("node not running")
+    if not reported:
+        return ("unknown", _("not reported yet")) if has_recent_job(node) else ("failed", _("never reported"))
+    return blocking_state(node)
+
+
+def blocking_state(node: Document) -> tuple[str, str]:
+    """ok while the list loads, outdated while the node still blocks the list of an older run,
+    failed once it blocks nothing: the table is gone, or the blocks ended a day after the run."""
+
+    loaded = node.ip_blocklist_loaded_at and get_datetime(node.ip_blocklist_loaded_at)
+    if not (loaded and node.ip_blocklist_has_table) or now_datetime() - loaded >= BLOCKS_LAST:
+        return "failed", _("not blocking")
+    if is_recent(loaded):
+        return "ok", _("{0} networks, {1}").format(node.ip_blocklist_networks, pretty_date(loaded))
+    return "outdated", _("old list, loaded {0}").format(pretty_date(loaded))
+
+
+def has_recent_job(node: Document) -> bool:
+    """A Server Job of the node waits, runs or ended within the silence."""
+
+    jobs = frappe.get_all(
+        "Server Job",
+        filters={"server_doctype": "Stalwart Node", "server": node.name},
+        or_filters={
+            "status": ("in", ("Pending", "Running")),
+            "ended_at": (">", now_datetime() - get_silence()),
+        },
+        limit=1,
+    )
+    return bool(jobs)
+
+
 def cluster_summary(cluster: Document) -> dict:
     """One indicator per kind of telemetry over the servers that report; each takes the worst state
     of its servers and names the servers in a state that needs a look. None for an external
@@ -163,6 +225,7 @@ def summarize(entries: list[tuple[str, dict]]) -> dict:
     words = {
         "ok": _("{0} reporting"),
         "silent": _("{0} silent ({1})"),
+        "failed": _("{0} failing ({1})"),
         "outdated": _("{0} out of date ({1})"),
         "unknown": _("{0} not reported yet ({1})"),
         "quiet": _("{0} quiet"),

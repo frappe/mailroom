@@ -1,7 +1,8 @@
 """The IP blocklist on each Stalwart Node: a timer loads the networks that Mailroom Settings' IP
 Blocklist URL lists into the node's own nftables table, which drops their new connections to the
 client ports. Mailroom renders the files and ``install-ip-blocklist.yml`` writes them, or removes
-them while the URL is blank."""
+them while the URL is blank. The node's script reports each run, which Mailroom keeps on the node
+for its form and the alerts (``mailroom.mail_telemetry.status``)."""
 
 import ipaddress
 import json
@@ -11,8 +12,9 @@ from typing import TYPE_CHECKING
 
 import frappe
 from frappe import _
+from frappe.utils import cint, now_datetime
 
-from mailroom.mail_service.cluster import server_token
+from mailroom.mail_service.cluster import server_token, telemetry
 from mailroom.mailroom.doctype.server_job.server_job import create_server_job
 from mailroom.utils import get_config
 
@@ -25,6 +27,8 @@ SOURCE = Path(__file__).resolve().parents[2] / "provisioning" / "ip_blocklist" /
 SCRIPT_PATH = "/usr/local/lib/mailroom/update_ip_blocklist.py"
 CONFIG_PATH = "/etc/mailroom/ip-blocklist.json"
 UNIT = "mailroom-ip-blocklist"
+REPORT_METHOD = "/api/v2/method/mailroom.api.ip_blocklist.report"
+ERROR_LIMIT = 2000  # the script sends at most five lines of 300 characters
 # Where people sign in. Port 25 stays open: a listed mail server would only see its mail time out.
 BLOCKED_PORTS = (465, 587, 143, 993, 110, 995, 443, 4190)
 SETTINGS = ("ip_blocklist_url", "ip_blocklist_trusted_networks")
@@ -40,6 +44,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/stalwart/stalwart.env
 ExecStart=/usr/bin/python3 {SCRIPT_PATH} {CONFIG_PATH}
 TimeoutStartSec=90
 NoNewPrivileges=yes
@@ -78,6 +83,7 @@ def get_files(cluster: Document) -> dict[str, str]:
 
     config = {
         "url": get_config("ip_blocklist_url") or "",
+        "report_url": f"{telemetry.public_url()}{REPORT_METHOD}",
         "ports": list(BLOCKED_PORTS),
         "trusted": get_trusted_networks(cluster),
     }
@@ -115,6 +121,20 @@ def parse_networks(text: str | None) -> list[str]:
             raise ValueError(f"{line!r} is not an address or a network")
         networks.append(str(ipaddress.ip_network(line)))
     return networks
+
+
+def record_report(node: str, networks: int, error: str | None, has_table: bool) -> None:
+    """What a node's script said about its last run. A run without an error loaded the list."""
+
+    now = now_datetime()
+    values = {
+        "ip_blocklist_reported_at": now,
+        "ip_blocklist_error": (error or "")[:ERROR_LIMIT] or None,
+        "ip_blocklist_has_table": cint(bool(has_table)),
+    }
+    if not error:
+        values.update({"ip_blocklist_loaded_at": now, "ip_blocklist_networks": cint(networks)})
+    frappe.db.set_value("Stalwart Node", node, values, update_modified=False)
 
 
 def install(node: Document) -> Document:

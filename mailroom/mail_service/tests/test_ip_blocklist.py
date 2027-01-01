@@ -23,6 +23,7 @@ from mailroom.tests.fixtures import configure_settings
 
 EXECUTE = "mailroom.mailroom.doctype.server_job.server_job.ServerJob.execute"
 URL = "https://lists.example.test/api/method/ip_blocklist.get"
+REPORT_URL = "https://mailroom.example.test/api/v2/method/mailroom.api.ip_blocklist.report"
 SERVICE = f"/etc/systemd/system/{ip_blocklist.UNIT}.service"
 TIMER = f"/etc/systemd/system/{ip_blocklist.UNIT}.timer"
 
@@ -71,6 +72,9 @@ class TestNodeFiles(IpBlocklistTestCase):
             files[SERVICE],
         )
         self.assertIn("OnUnitActiveSec=5min", files[TIMER])
+        # Each run is reported to Mailroom with the node's token, which Stalwart's environment holds.
+        self.assertTrue(config["report_url"].endswith("/api/v2/method/mailroom.api.ip_blocklist.report"))
+        self.assertIn("EnvironmentFile=-/etc/stalwart/stalwart.env\n", files[SERVICE])
         # Ansible templates the variables it is given, so no file may hold Jinja.
         for path, content in files.items():
             with self.subTest(path):
@@ -258,8 +262,8 @@ class TestNodeScript(UnitTestCase):
         self.loaded.append(ruleset)
         return self.errors.pop(0) if self.errors else ""
 
-    def run_script(self, listed: list[str], trusted: tuple[str, ...] = ()) -> None:
-        config = {"url": URL, "ports": [993, 443], "trusted": list(trusted)}
+    def run_script(self, listed: list[str], trusted: tuple[str, ...] = (), **config) -> None:
+        config = {"url": URL, "ports": [993, 443], "trusted": list(trusted), **config}
         with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
             json.dump(config, file)
             file.flush()
@@ -404,6 +408,66 @@ class TestNodeScript(UnitTestCase):
         self.assertEqual(len(self.loaded), 3)
         self.assertEqual(self.loaded[1], "delete table inet mailroom_ip_blocklist\n")
         self.assertEqual("delete table inet mailroom_ip_blocklist\n" + self.loaded[2], self.loaded[0])
+
+    def token(self, token: str = "key.secret"):
+        return patch.dict(self.script.os.environ, {"MAILROOM_TOKEN": token})
+
+    def posted(self, opener: MagicMock) -> list[dict]:
+        return [json.loads(call.args[0].data) for call in opener.open.call_args_list]
+
+    def test_every_run_is_reported_to_mailroom(self) -> None:
+        with self.token(), patch.object(self.script.urllib.request, "build_opener") as build_opener:
+            opener = build_opener.return_value
+            self.run_script(["192.0.2.0/24", "198.51.100.0/24"], report_url=REPORT_URL)
+            request = opener.open.call_args.args[0]
+            self.assertEqual((request.get_method(), request.full_url), ("POST", REPORT_URL))
+            self.assertEqual(request.get_header("Authorization"), "Bearer key.secret")
+            self.assertEqual(self.posted(opener), [{"networks": 2, "error": "", "has_table": True}])
+
+            opener.open.reset_mock()
+            self.assertRaises(SystemExit, self.run_script, [], report_url=REPORT_URL)
+            self.assertRaises(ValueError, self.run_script, ["not a network"], report_url=REPORT_URL)
+            self.assertEqual(
+                self.posted(opener),
+                [
+                    {"networks": 0, "error": "The list is empty. The old blocks stay", "has_table": True},
+                    {
+                        "networks": 0,
+                        "error": "ValueError: 'not a network' is not a network",
+                        "has_table": True,
+                    },
+                ],
+            )
+
+    def test_a_failed_run_says_whether_the_node_still_blocks(self) -> None:
+        """After a boot the table is gone, without nf_tables nft cannot even list the tables, and
+        a node whose install failed may have no nft."""
+
+        error = "mnl.c:61: Unable to initialize Netlink socket: Protocol not supported"
+        with self.token(), patch.object(self.script.urllib.request, "build_opener") as build_opener:
+            self.has_table.return_value = False
+            self.assertRaises(SystemExit, self.run_script, [], report_url=REPORT_URL)
+            self.has_table.side_effect = SystemExit(error)
+            self.assertRaises(SystemExit, self.run_script, ["192.0.2.0/24"], report_url=REPORT_URL)
+            self.has_table.side_effect = FileNotFoundError(2, "No such file or directory: 'nft'")
+            self.assertRaises(FileNotFoundError, self.run_script, ["192.0.2.0/24"], report_url=REPORT_URL)
+        reports = self.posted(build_opener.return_value)
+        self.assertEqual([report["has_table"] for report in reports], [False, False, False])
+        self.assertEqual(reports[1]["error"], error)
+        self.assertTrue(reports[2]["error"].startswith("FileNotFoundError: "))
+
+    def test_a_report_that_cannot_be_sent_never_fails_the_run(self) -> None:
+        with self.token(), patch.object(self.script.urllib.request, "build_opener") as build_opener:
+            build_opener.return_value.open.side_effect = OSError("Connection refused")
+            self.run_script(["192.0.2.0/24"], report_url=REPORT_URL)
+        self.assertEqual(len(self.loaded), 1)
+        # A node without its token, or with a config from before the report, sends nothing.
+        with patch.object(self.script.urllib.request, "build_opener") as build_opener:
+            with self.token(""):
+                self.run_script(["192.0.2.0/24"], report_url=REPORT_URL)
+            with self.token():
+                self.run_script(["192.0.2.0/24"])
+        build_opener.assert_not_called()
 
     def fetch(self, body: bytes) -> list:
         response = MagicMock()
