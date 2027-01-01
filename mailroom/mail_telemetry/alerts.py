@@ -1,5 +1,6 @@
 """Server alerts: a server whose metrics stopped, a node whose outbound scan shipper stopped, a
-server that logs too many errors, and a sending address on a blocklist.
+server that logs too many errors, a sending address on a blocklist, and a node whose IP blocklist
+stopped loading.
 
 Every five minutes the checker opens a Server Alert for each condition it finds, resolves the open
 alerts whose condition cleared, and mails the configured recipients about both. Metrics and the
@@ -7,7 +8,8 @@ shipper report every minute even on an idle server, so their silence is a fault;
 when something happens, so they raise an alert only by their error count. A silence alert stays
 open until the server reports again, so the alert of a server taken out of service is resolved by
 hand. Blocklisted alerts come from the hourly blocklist check of the sending addresses
-(``mailroom.mail_service.doctype.blocklist_check``), which syncs only its own type.
+(``mailroom.mail_service.doctype.blocklist_check``), which syncs only its own type. IP Blocklist
+Failing alerts come from the run reports the nodes keep, so they need no Insights and sync on their own.
 """
 
 from dataclasses import dataclass
@@ -24,7 +26,7 @@ from frappe.utils import (
     now_datetime,
 )
 
-from mailroom.mail_service.cluster import rspamd
+from mailroom.mail_service.cluster import rspamd, server_token
 from mailroom.mail_telemetry import status
 from mailroom.mail_telemetry.warehouse import Warehouse, is_insights_installed
 from mailroom.utils import get_config, local_datetime, log_exception, utc_now
@@ -34,6 +36,7 @@ METRICS_SILENT = "Metrics Silent"
 SCAN_SILENT = "Outbound Scan Silent"
 ERROR_RATE = "Error Rate"
 BLOCKLISTED = "Blocklisted"
+IP_BLOCKLIST_FAILING = "IP Blocklist Failing"
 TELEMETRY_TYPES = (METRICS_SILENT, SCAN_SILENT, ERROR_RATE)  # what ``check`` finds and resolves
 SILENCES = (METRICS_SILENT, SCAN_SILENT)  # stay open until the server reports again
 LOOKBACK = timedelta(hours=24)  # a server that reported this recently is expected to keep reporting
@@ -46,6 +49,12 @@ def check_server_alerts() -> None:
 
     if is_insights_installed():
         Alerts().check()
+
+
+def check_ip_blocklists() -> None:
+    """Scheduled every five minutes, as often as a node's script runs."""
+
+    Alerts().check_ip_blocklists()
 
 
 @dataclass(frozen=True)
@@ -237,6 +246,29 @@ class Alerts:
             for host_ip, hostname, errors in rows
         ]
 
+    def check_ip_blocklists(self) -> dict[str, int]:
+        open_alerts = self.get_open_alerts((IP_BLOCKLIST_FAILING,))
+        return self.sync(self.find_failing_ip_blocklists(), open_alerts)
+
+    def find_failing_ip_blocklists(self) -> list[Finding]:
+        """Running nodes whose last good run is older than the silence, or that never reported one.
+        Nothing while the URL is blank: no node is expected to block."""
+
+        if not get_config("ip_blocklist_url"):
+            return []
+        nodes = frappe.get_all(
+            "Stalwart Node",
+            {"status": ("in", server_token.RUNNING_STATUSES)},
+            ["name", "status", "hostname", "ipv4_address", *status.IP_BLOCKLIST_FIELDS],
+        )
+        findings = []
+        for node in nodes:
+            state, _detail = status.ip_blocklist_state(node)
+            if state in ("outdated", "failed"):
+                details = get_ip_blocklist_details(node, state)
+                findings.append(Finding(IP_BLOCKLIST_FAILING, node.ipv4_address, node.hostname, details))
+        return findings
+
     def open(self, finding: Finding) -> None:
         alert = frappe.get_doc(
             {
@@ -305,6 +337,26 @@ def get_recipients() -> list[str]:
 
     text = (get_config("telemetry_alert_recipients") or "").replace("\n", ",")
     return [address.strip() for address in text.split(",") if address.strip()]
+
+
+def get_ip_blocklist_details(node: frappe._dict, state: str) -> str:
+    """What an operator needs first: since when, whether the node still blocks, and why."""
+
+    if not node.ip_blocklist_reported_at:
+        return _("The node never reported a run. Install IP Blocklist writes the script that reports.")
+    loaded, reported = node.ip_blocklist_loaded_at, node.ip_blocklist_reported_at
+    parts = [_("No good run since {0}.").format(format_seen(loaded)) if loaded else _("No good run yet.")]
+    if state == "outdated":
+        parts.append(
+            _("The node blocks that list until {0}.").format(format_seen(loaded + status.BLOCKS_LAST))
+        )
+    else:
+        parts.append(_("The node blocks nothing."))
+    if not status.is_recent(reported):
+        parts.append(_("No report since {0}.").format(format_seen(reported)))
+    elif node.ip_blocklist_error:
+        parts.append(_("Last error: {0}").format(node.ip_blocklist_error))
+    return " ".join(parts)
 
 
 def get_icon() -> dict:

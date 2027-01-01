@@ -4,8 +4,8 @@ sending usage; each node's scan shipper pushes what its Rspamd scored.
 Stalwart and the shipper send ``Authorization: Bearer <key>.<secret>``, the Mailroom token of the
 one node or gateway that sent the request (``server_token``). ``webhook``, ``otlp`` and
 ``outbound_scans`` take any server's token
-while telemetry is on; the sending-usage WebHook (``mailroom.api.send_usage``) takes it
-whatever telemetry is set to. The ``authenticate`` auth hook checks the token and runs the
+while telemetry is on; the sending-usage WebHook (``mailroom.api.send_usage``) and the IP blocklist
+report (``mailroom.api.ip_blocklist``) take it whatever telemetry is set to. The ``authenticate`` auth hook checks the token and runs the
 request as the telemetry user, which holds no role, so a token opens nothing but these methods. A
 batch is staged as one parquet file and acknowledged; the warehouse loads it later. The cache notes
 when each host last sent each kind of telemetry, for the status on the node forms.
@@ -42,7 +42,12 @@ from mailroom.mail_telemetry.spool import Spool
 from mailroom.utils import get_config, log_error, utc_now
 
 API_PATHS = ("/api/v2/method/mailroom.api.telemetry.", "/api/method/mailroom.api.telemetry.")
-HOOK_PATHS = ("/api/v2/method/mailroom.api.send_usage.", "/api/method/mailroom.api.send_usage.")
+# Taken whatever telemetry is set to: billing counts either way, and so does a node that stopped blocking.
+HOOK_PATHS = tuple(
+    f"{prefix}mailroom.api.{module}."
+    for prefix in ("/api/v2/method/", "/api/method/")
+    for module in ("send_usage", "ip_blocklist")
+)
 DEFAULT_REQUESTS_PER_MINUTE = 300  # the settings' defaults, used until the site has them
 WEBHOOK_EVENT_LIMIT = 65536  # what one request may stage; Stalwart sends every waiting event at once
 SCAN_LIMIT = 5000  # the shipper sends 2000 records per request
@@ -50,8 +55,8 @@ SOURCE = "stalwart"
 
 
 def authenticate() -> None:
-    """Frappe auth hook: a bearer token on the telemetry API or the sending-usage WebHook is a
-    server's Mailroom token.
+    """Frappe auth hook: a bearer token on the telemetry API, the sending-usage WebHook or the IP
+    blocklist report is a server's Mailroom token.
 
     Elsewhere a bearer token is Frappe's own OAuth business, so the hook leaves it alone.
     """
@@ -74,8 +79,8 @@ def authenticate() -> None:
 
 
 def get_caller(token: str, is_hook: bool) -> frappe._dict | None:
-    """The usage WebHook takes a server's token whether telemetry is on or not, since billing
-    counts either way. The telemetry API takes it only while telemetry is on."""
+    """The usage WebHook and the IP blocklist report take a server's token whether telemetry is on
+    or not. The telemetry API takes it only while telemetry is on."""
 
     server = server_token.get_server(token)
     if not server:

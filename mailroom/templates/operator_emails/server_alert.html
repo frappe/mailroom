@@ -14,6 +14,12 @@
 {% set heading = "The outbound scan on " ~ server ~ " stopped reporting" %}
 {% set message = "The scan shipper on " ~ server ~ " checks in every minute and sends the scan records. It has not checked in for longer than the settings allow, so the records wait on the node. Check the mailroom-scans service on the node." %}
 {% set fine_print = "If you took this node out of service, resolve the alert by hand. It stays resolved until the node reports again." %}
+{% elif alert_type == "IP Blocklist Failing" and resolved %}
+{% set heading = "The IP blocklist on " ~ server ~ " is loading again" %}
+{% set message = server ~ " loaded its IP blocklist again, so the alert is resolved." %}
+{% elif alert_type == "IP Blocklist Failing" %}
+{% set heading = "The IP blocklist on " ~ server ~ " stopped loading" %}
+{% set message = server ~ " loads the IP blocklist every five minutes and reports each run. No run has succeeded for longer than the settings allow. The node keeps the blocks of its last good run for a day and blocks nothing after that. Check the mailroom-ip-blocklist service on the node." %}
 {% elif resolved %}
 {% set heading = "Errors on " ~ server ~ " are back under the threshold" %}
 {% set message = "The error events " ~ server ~ " logged in the last hour are under the threshold again, so the alert is resolved." %}

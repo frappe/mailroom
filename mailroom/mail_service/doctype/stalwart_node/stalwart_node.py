@@ -39,6 +39,11 @@ class StalwartNode(Document):
         hostname: DF.Data
         in_ingress_dns: DF.Check
         installed_version: DF.Data | None
+        ip_blocklist_error: DF.SmallText | None
+        ip_blocklist_has_table: DF.Check
+        ip_blocklist_loaded_at: DF.Datetime | None
+        ip_blocklist_networks: DF.Int
+        ip_blocklist_reported_at: DF.Datetime | None
         ipv4_address: DF.Data
         ipv6_address: DF.Data | None
         is_bootstrap_node: DF.Check

@@ -4,19 +4,22 @@ only, for Python 3.8 and later.
 
 Only new inbound connections to the blocked ports are dropped, so the node still reaches every
 address and gets its replies. A run that fails leaves the blocks of the last good run, which end a
-day after it: a node that cannot reach the list does not block forever.
+day after it: a node that cannot reach the list does not block forever. Each run, good or failed,
+is reported to Mailroom, which shows it on the node's form and alerts when the good runs stop.
 
 Ansible reads this file as a template, so it holds no doubled brace.
 """
 
 import ipaddress
 import json
+import os
 import re
 import subprocess
 import sys
 import urllib.request
 
 REQUEST_TIMEOUT_SECONDS = 20
+REPORT_TIMEOUT_SECONDS = 10
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # a list of 7,000 networks is about 130 kB
 MAX_ERROR_LINES = 5  # nft repeats the line it refuses, and a line of networks is about 100 kB
 MAX_ERROR_LINE_LENGTH = 300
@@ -48,6 +51,18 @@ add rule inet mailroom_ip_blocklist incoming ct state new tcp dport { PORTS } ip
 def main(config_path):
     with open(config_path) as file:
         config = json.load(file)
+    try:
+        blocked = update(config)
+    except (Exception, SystemExit) as failure:
+        report(config, error=describe(failure))
+        raise
+    report(config, networks=blocked)
+    print(f"Blocking {blocked} networks")
+
+
+def update(config):
+    """Loads the list and returns the number of networks it blocks."""
+
     blocked = merge(parse_networks(fetch(config["url"])))
     if not blocked:
         sys.exit("The list is empty. The old blocks stay")
@@ -58,7 +73,40 @@ def main(config_path):
     error = replace_table(get_ruleset(blocked, trusted, config["ports"]))
     if error:
         sys.exit(shorten(error))
-    print(f"Blocking {len(blocked)} networks")
+    return len(blocked)
+
+
+def describe(failure):
+    """A failed run's reason: what sys.exit was given, or the exception with its type."""
+
+    if isinstance(failure, SystemExit):
+        return str(failure.code)
+    return shorten(f"{type(failure).__name__}: {failure}")
+
+
+def report(config, networks=0, error=""):
+    """Tells Mailroom how the run went and, after a failed one, whether the table of the last
+    good run is still there. A report that cannot be sent never fails the run."""
+
+    url, token = config.get("report_url"), os.environ.get("MAILROOM_TOKEN")
+    if not (url and token):
+        return
+    try:
+        blocking = not error or has_table()
+    except (Exception, SystemExit):  # nft cannot list the tables, or is not installed
+        blocking = False
+    body = json.dumps({"networks": networks, "error": error, "has_table": blocking}).encode()
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+        "User-Agent": "mailroom-ip-blocklist",
+    }
+    request = urllib.request.Request(url, data=body, method="POST", headers=headers)
+    try:
+        with urllib.request.build_opener(HttpsRedirects).open(request, timeout=REPORT_TIMEOUT_SECONDS):
+            pass
+    except Exception as problem:
+        print(f"Mailroom did not take the report: {problem}", file=sys.stderr)
 
 
 class HttpsRedirects(urllib.request.HTTPRedirectHandler):

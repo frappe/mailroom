@@ -5,7 +5,7 @@ from datetime import datetime
 import frappe
 from frappe.tests import UnitTestCase
 
-from mailroom.api import client, send_usage, telemetry, tenant
+from mailroom.api import client, ip_blocklist, send_usage, telemetry, tenant
 from mailroom.api.client import domains as client_domains
 from mailroom.api.client import tenants as client_tenants
 from mailroom.api.mail import (
@@ -29,7 +29,7 @@ from mailroom.mail_service.stalwart.errors import (
 
 MODULES = (tenant, domains, accounts, groups, mailing_lists, meta, delivery, dmarc, tls, suppressions)
 CLIENT_MODULES = (client, client_tenants, client_domains)  # called by apps that manage tenants
-SERVER_MODULES = (telemetry, send_usage)  # called by Stalwart, not by tenants
+SERVER_MODULES = (telemetry, send_usage, ip_blocklist)  # called by the servers, not by tenants
 VERB_BY_PREFIX = {
     "list_": "GET",
     "get_": "GET",
@@ -90,7 +90,7 @@ class TestApiVerbs(UnitTestCase):
             names.add(name)
             with self.subTest(path):
                 self.assertTrue(getattr(function, "is_telemetry_api", False))
-        self.assertEqual(names, {"webhook", "otlp", "outbound_scans", "record"})
+        self.assertEqual(names, {"webhook", "otlp", "outbound_scans", "record", "report"})
 
 
 class TestApiInput(UnitTestCase):
